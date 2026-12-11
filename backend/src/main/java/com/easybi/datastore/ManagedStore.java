@@ -93,6 +93,12 @@ public class ManagedStore implements DisposableBean {
         return client;
     }
 
+    /** The read-only pool itself, for work that needs a raw connection (a read-only transaction, metadata). */
+    public DataSource readerDataSource() {
+        reader();
+        return reader;
+    }
+
     /** The account queries run as (for grants after a load), or null when it is the writer's own. */
     public String readUsername() {
         return properties.readUsername() == null || properties.readUsername().isBlank() ? null

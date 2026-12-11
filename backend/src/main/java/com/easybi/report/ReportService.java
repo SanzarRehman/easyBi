@@ -73,7 +73,7 @@ public class ReportService {
         ReportRow r = v.report();
         return new ReportDetail(r.id(), r.workspaceId(), v.role().name(), v.version(), r.latestVersionNo(),
                 r.publishedVersionNo(), r.createdBy(), r.createdAt(), r.updatedBy(), r.updatedAt(), r.publishedBy(),
-                r.publishedAt());
+                r.publishedAt(), r.key());
     }
 
     /**

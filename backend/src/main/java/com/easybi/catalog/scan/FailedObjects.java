@@ -25,9 +25,10 @@ public class FailedObjects {
 
     public enum Status { FAILED, RESOLVED }
 
-    public record FailedObject(long id, String connectionKey, String canonicalId, IssueObjectType objectType,
-                               String schema, String name, IssueStage stage, String reason, Status status,
-                               int attempts, Long lastFailedScanId, OffsetDateTime firstFailedAt,
+    /** {@code connectionId} is null when the connection has been deleted since. */
+    public record FailedObject(long id, String connectionKey, Long connectionId, String canonicalId,
+                               IssueObjectType objectType, String schema, String name, IssueStage stage, String reason,
+                               Status status, int attempts, Long lastFailedScanId, OffsetDateTime firstFailedAt,
                                OffsetDateTime lastFailedAt, OffsetDateTime resolvedAt) {
     }
 
@@ -96,13 +97,15 @@ public class FailedObjects {
     /** Failed objects, newest failure first; null arguments mean "any". */
     public List<FailedObject> list(String sourceId, Status status) {
         return jdbc.sql("""
-                        select * from bi_scan_failed_object
-                        where (cast(:source as varchar) is null or source_id = :source)
-                          and (cast(:status as varchar) is null or status = :status)
-                        order by last_failed_at desc, id desc limit 5000""")
+                        select f.*, c.id as connection_id from bi_scan_failed_object f
+                        left join data_connection c on c.key = f.source_id
+                        where (cast(:source as varchar) is null or f.source_id = :source)
+                          and (cast(:status as varchar) is null or f.status = :status)
+                        order by f.last_failed_at desc, f.id desc limit 5000""")
                 .param("source", sourceId).param("status", status == null ? null : status.name())
                 .query((rs, i) -> new FailedObject(rs.getLong("id"), rs.getString("source_id"),
-                        rs.getString("canonical_id"), IssueObjectType.valueOf(rs.getString("object_type")),
+                        rs.getObject("connection_id", Long.class), rs.getString("canonical_id"),
+                        IssueObjectType.valueOf(rs.getString("object_type")),
                         rs.getString("schema_name"), rs.getString("object_name"),
                         IssueStage.valueOf(rs.getString("stage")), rs.getString("reason"),
                         Status.valueOf(rs.getString("status")), rs.getInt("attempts"),

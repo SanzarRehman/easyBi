@@ -112,11 +112,19 @@ public class ImportRunner implements SmartInitializingSingleton {
         details.put("trigger", job.trigger().name());
         details.put("runId", runId);
         try {
-            long rows = load.run();
-            repository.finishRun(runId, RunStatus.SUCCEEDED, rows, millis(start), null);
+            long rows;
+            try {
+                rows = load.run();
+            } finally {
+                cleanup(job);
+            }
+            long elapsed = millis(start);
+            // The run only counts as SUCCEEDED once its upload is gone and the catalog shows the table, so whoever
+            // polls the run never sees a finished load whose table is not usable yet.
+            rescan(job.connection().key(), job.actor());
+            repository.finishRun(runId, RunStatus.SUCCEEDED, rows, elapsed, null);
             details.put("rows", rows);
             audit.record(job.actor(), "IMPORT_LOADED", "CONNECTION", job.connection().id(), details);
-            rescan(job.connection().key(), job.actor());
         } catch (Exception e) {
             String error = message(e, job.secrets());
             if (!(e instanceof ApiException) && !(e instanceof Values.InvalidValue)) {
@@ -129,9 +137,15 @@ public class ImportRunner implements SmartInitializingSingleton {
             audit.record(job.actor(), "IMPORT_LOADED", "CONNECTION", job.connection().id(), Outcome.FAILURE,
                     details);
             notifyOwner(runId, job, error);
-        } finally {
-            if (job.cleanup() != null) {
+        }
+    }
+
+    private static void cleanup(Job job) {
+        if (job.cleanup() != null) {
+            try {
                 job.cleanup().run();
+            } catch (RuntimeException e) {
+                log.warn("Clean-up after the load of {} failed: {}", job.tableName(), e.getMessage());
             }
         }
     }

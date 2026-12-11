@@ -34,6 +34,11 @@ public interface ConnectorType {
         return List.of();
     }
 
+    /** Whether people create connections of this type (Get data); false for ones EasyBI creates itself. */
+    default boolean creatable() {
+        return true;
+    }
+
     /** Names of the secret settings. */
     default Set<String> secretNames() {
         return fields().stream().filter(FieldDescriptor::secret).map(FieldDescriptor::name)

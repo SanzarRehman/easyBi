@@ -1,5 +1,7 @@
 package com.easybi.dataset;
 
+import com.easybi.connector.ConnectorRegistry;
+import com.easybi.connector.ImportConnector;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import java.sql.Array;
@@ -55,9 +57,20 @@ public class CatalogLookup {
     }
 
     private final JdbcClient jdbc;
+    private final ConnectorRegistry types;
 
-    public CatalogLookup(JdbcClient jdbc) {
+    public CatalogLookup(JdbcClient jdbc, ConnectorRegistry types) {
         this.jdbc = jdbc;
+        this.types = types;
+    }
+
+    /**
+     * Whether the connection's tables live in EasyBI's managed data store (CSV, Excel, API imports and database
+     * copies): those are all one PostgreSQL database, so a dataset can join tables of several of them.
+     */
+    public boolean managedStore(String sourceId) {
+        return jdbc.sql("select type from data_connection where key = ?").param(sourceId).query(String.class)
+                .optional().flatMap(types::find).map(t -> t instanceof ImportConnector).orElse(false);
     }
 
     public Optional<TableInfo> table(long tableId) {

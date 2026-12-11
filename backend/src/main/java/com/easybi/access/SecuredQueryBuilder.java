@@ -37,10 +37,23 @@ public final class SecuredQueryBuilder {
         Map<String, Object> params = new LinkedHashMap<>();
         String sql = "select "
                 + (select.isEmpty() ? "null as " + dialect.quote("(no visible columns)") : String.join(", ", select))
-                + " from " + dialect.table(plan.schema(), plan.table())
+                + " from " + relation(plan, dialect, "v")
                 + " where " + whereClause(plan, null, params, dialect);
         params.put("limit", limit);
         return new SecuredQuery(dialect.limit(sql, "limit"), params);
+    }
+
+    /**
+     * What a query reads for the planned table: {@code schema.table}, or for a custom SQL table its SELECT as a
+     * derived table named {@code alias} (the SQL text on lines of its own, so a trailing comment ends there).
+     * With a null alias a plain table gets none.
+     */
+    public static String relation(TableAccessPlan plan, SqlDialect dialect, String alias) {
+        if (plan.virtual()) {
+            return "(\n" + plan.sourceSql() + "\n) as " + dialect.quote(alias == null ? "v" : alias);
+        }
+        String table = dialect.table(plan.schema(), plan.table());
+        return alias == null || "v".equals(alias) ? table : table + " as " + dialect.quote(alias);
     }
 
     /** The row restriction alone, for embedding in larger queries. Adds its parameters to {@code params}. */

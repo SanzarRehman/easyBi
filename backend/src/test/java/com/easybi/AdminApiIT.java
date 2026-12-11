@@ -60,6 +60,8 @@ class AdminApiIT extends IntegrationTest {
         for (JsonNode schema : schemas) {
             if (schema.get("name").asString().equals("sales")) {
                 salesId = schema.get("id").asLong();
+                assertThat(schema.get("connectionKey").asString()).isEqualTo("test");
+                assertThat(schema.get("connectionId").asLong()).isPositive();
             }
         }
         assertThat(salesId).isPositive();

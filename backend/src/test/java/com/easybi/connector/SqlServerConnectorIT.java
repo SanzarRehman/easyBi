@@ -80,5 +80,9 @@ class SqlServerConnectorIT extends ConnectionTestSupport {
         JsonNode test = body(post(admin, "/api/connections/" + id + "/test", Map.of()), 200);
         assertThat(test.get("ok").asBoolean()).as(test.toString()).isTrue();
         securedQueriesWorkOn(created.get("key").asString(), "shop");
+        customSqlTablesWorkOn(id, created.get("key").asString(), "shop", """
+                select o.order_id, c.[region], o.amount -- orders with the customer's region
+                from shop.orders o join shop.customer c on c.cust_id = o.customer_ref""");
+        copiesWorkOn(id, created.get("key").asString(), "shop");
     }
 }

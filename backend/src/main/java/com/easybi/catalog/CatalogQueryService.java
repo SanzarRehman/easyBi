@@ -90,12 +90,13 @@ public class CatalogQueryService {
     public List<SchemaView> schemas(Long connectionId) {
         String key = connectionKey(connectionId);
         return jdbc.sql("""
-                select s.id, s.name, s.db_comment, s.status, dc.id as connection_id, dc.name as connection_name,
+                select s.id, s.name, s.db_comment, s.status, s.source_id, dc.id as connection_id,
+                       dc.name as connection_name,
                        dc.type as connection_type,
                        count(t.id) filter (where t.status = 'ACTIVE'
                            and t.object_type in ('TABLE', 'PARTITIONED_TABLE', 'FOREIGN_TABLE')) as tables,
                        count(t.id) filter (where t.status = 'ACTIVE'
-                           and t.object_type in ('VIEW', 'MATERIALIZED_VIEW')) as views
+                           and t.object_type in ('VIEW', 'MATERIALIZED_VIEW', 'VIRTUAL')) as views
                 from bi_schema s left join bi_table t on t.schema_id = s.id
                 left join data_connection dc on dc.key = s.source_id
                 where s.status = 'ACTIVE' and (cast(:key as text) is null or s.source_id = cast(:key as text))
@@ -104,7 +105,8 @@ public class CatalogQueryService {
                 .param("key", key)
                 .query((rs, i) -> new SchemaView(rs.getLong("id"), rs.getString("name"), rs.getString("db_comment"),
                         rs.getLong("tables"), rs.getLong("views"), nullableLong(rs, "connection_id"),
-                        rs.getString("connection_name"), rs.getString("connection_type")))
+                        rs.getString("connection_name"), rs.getString("connection_type"),
+                        rs.getString("source_id")))
                 .list();
     }
 

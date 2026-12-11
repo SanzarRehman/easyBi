@@ -8,7 +8,7 @@ package com.easybi.connector;
 public interface ImportConnector extends ConnectorType {
 
     /** How the tables of this connection get their data. */
-    enum SourceKind { CSV, EXCEL, REST_API }
+    enum SourceKind { CSV, EXCEL, REST_API, DATABASE }
 
     SourceKind sourceKind();
 

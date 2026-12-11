@@ -41,9 +41,23 @@ public class AccessPlanner {
         }
     }
 
+    /**
+     * {@code sourceSql} is the SELECT of a custom SQL table (object type VIRTUAL), which queries read as a derived
+     * table instead of {@code schema.table}; null for every other table.
+     */
     public record TableAccessPlan(long tableId, String schema, String table, List<PlannedColumn> columns,
                                   List<String> hiddenColumns, List<RowFilter> rowFilters, boolean noRows,
-                                  String noRowsReason) {
+                                  String noRowsReason, String sourceSql) {
+
+        public TableAccessPlan(long tableId, String schema, String table, List<PlannedColumn> columns,
+                               List<String> hiddenColumns, List<RowFilter> rowFilters, boolean noRows,
+                               String noRowsReason) {
+            this(tableId, schema, table, columns, hiddenColumns, rowFilters, noRows, noRowsReason, null);
+        }
+
+        public boolean virtual() {
+            return sourceSql != null;
+        }
     }
 
     private final JdbcClient jdbc;
@@ -61,19 +75,35 @@ public class AccessPlanner {
 
     public TableAccessPlan plan(AppUser user, long tableId) {
         TableRef table = jdbc.sql("""
-                        select t.canonical_id, s.name as schema_name, t.name
+                        select t.canonical_id, s.name as schema_name, t.name, t.object_type, v.run_sql
                         from bi_table t join bi_schema s on s.id = t.schema_id
+                        left join bi_virtual_table v on v.catalog_table_id = t.id
                         where t.id = ? and t.status = 'ACTIVE'""")
                 .param(tableId)
                 .query((rs, i) -> new TableRef(rs.getString("canonical_id"), rs.getString("schema_name"),
-                        rs.getString("name")))
+                        rs.getString("name"), rs.getString("object_type"), rs.getString("run_sql")))
                 .optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Table not found"));
+        if ("VIRTUAL".equals(table.objectType()) && table.sql() == null) {
+            throw new ApiException(HttpStatus.CONFLICT, "The custom SQL table " + table.schema() + "."
+                    + table.name() + " no longer exists. Update the dataset.");
+        }
 
+        // A copy of a live table (import mode) also carries the source table's policies, so copying never widens
+        // access: its columns are matched by their source names, and the stricter column action wins.
+        Inherited inherited = inherited(table.canonicalId());
         Map<String, ColumnAction> columnActions = new HashMap<>();
         for (ColumnPolicy policy : policies.enabledColumnPolicies(table.canonicalId())) {
             if (!exempt(user, policy.exemptRoles())) {
-                columnActions.put(policy.column(), policy.action());
+                columnActions.merge(policy.column(), policy.action(), AccessPlanner::stricter);
+            }
+        }
+        if (inherited != null) {
+            for (ColumnPolicy policy : policies.enabledColumnPolicies(inherited.sourceCanonicalId())) {
+                String column = inherited.columns().get(policy.column());
+                if (column != null && !exempt(user, policy.exemptRoles())) {
+                    columnActions.merge(column, policy.action(), AccessPlanner::stricter);
+                }
             }
         }
         List<PlannedColumn> columns = new ArrayList<>();
@@ -93,20 +123,40 @@ public class AccessPlanner {
                 });
 
         List<RowPolicy> rowPolicies = policies.enabledRowPolicies(table.canonicalId());
+        List<RowPolicy> sourceRowPolicies = inherited == null ? List.of()
+                : policies.enabledRowPolicies(inherited.sourceCanonicalId());
         List<RowFilter> filters = new ArrayList<>();
-        Map<Long, List<String>> values = rowPolicies.isEmpty() ? Map.of() : attributes.valuesFor(user.id());
+        Map<Long, List<String>> values = rowPolicies.isEmpty() && sourceRowPolicies.isEmpty() ? Map.of()
+                : attributes.valuesFor(user.id());
         for (RowPolicy policy : rowPolicies) {
             if (!exempt(user, policy.exemptRoles())) {
                 filters.add(new RowFilter(policy.column(), policy.attributeName(),
                         values.getOrDefault(policy.attributeId(), List.of())));
             }
         }
+        String missingColumn = null;
+        for (RowPolicy policy : sourceRowPolicies) {
+            if (exempt(user, policy.exemptRoles())) {
+                continue;
+            }
+            String column = inherited.columns().get(policy.column());
+            if (column == null) {
+                missingColumn = policy.column();
+            } else {
+                filters.add(new RowFilter(column, policy.attributeName(),
+                        values.getOrDefault(policy.attributeId(), List.of())));
+            }
+        }
 
         boolean noRows = false;
         String reason = null;
-        if (rowPolicies.isEmpty() && unrestrictedTables == UnrestrictedTables.DENY) {
+        if (rowPolicies.isEmpty() && sourceRowPolicies.isEmpty() && unrestrictedTables == UnrestrictedTables.DENY) {
             noRows = true;
             reason = "This table has no row policy, and tables without one are closed by configuration";
+        } else if (missingColumn != null) {
+            noRows = true;
+            reason = "The source table's row policy needs column '" + missingColumn + "', which this copy does "
+                    + "not have; copy the table again";
         } else {
             for (RowFilter filter : filters) {
                 if (filter.values().isEmpty()) {
@@ -117,13 +167,38 @@ public class AccessPlanner {
             }
         }
         return new TableAccessPlan(tableId, table.schema(), table.name(), List.copyOf(columns), List.copyOf(hidden),
-                List.copyOf(filters), noRows, reason);
+                List.copyOf(filters), noRows, reason, table.sql());
     }
 
     private static boolean exempt(AppUser user, Set<Role> exemptRoles) {
         return exemptRoles.stream().anyMatch(user::hasRole);
     }
 
-    private record TableRef(String canonicalId, String schema, String name) {
+    /** HIDE beats MASK_FULL beats MASK_LAST4. */
+    public static ColumnAction stricter(ColumnAction a, ColumnAction b) {
+        return a.ordinal() <= b.ordinal() ? a : b;
+    }
+
+    /** The source of a copied table: its canonical id and source column name to copy column name; else null. */
+    private Inherited inherited(String canonicalId) {
+        Map<String, String> columns = new HashMap<>();
+        String[] source = {null};
+        jdbc.sql("""
+                        select ct.source_canonical_id, e ->> 'sourceName' as source_name, e ->> 'name' as name
+                        from data_copy_table ct join data_import_table it on it.id = ct.import_table_id
+                        cross join lateral jsonb_array_elements(it.columns) e
+                        where ct.target_canonical_id = ?""")
+                .param(canonicalId)
+                .query(rs -> {
+                    source[0] = rs.getString("source_canonical_id");
+                    columns.put(rs.getString("source_name"), rs.getString("name"));
+                });
+        return source[0] == null ? null : new Inherited(source[0], columns);
+    }
+
+    private record Inherited(String sourceCanonicalId, Map<String, String> columns) {
+    }
+
+    private record TableRef(String canonicalId, String schema, String name, String objectType, String sql) {
     }
 }

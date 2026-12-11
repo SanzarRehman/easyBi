@@ -48,7 +48,7 @@ public class RelationshipController {
     }
 
     @GetMapping
-    public PageResult<Relationship> list(@RequestParam(required = false) State state,
+    public PageResult<Relationship> list(@RequestParam(required = false) String state,
                                          @RequestParam(required = false) Method method,
                                          @RequestParam(required = false) Long tableId,
                                          @RequestParam(required = false) Long schemaId,
@@ -56,11 +56,28 @@ public class RelationshipController {
                                          @RequestParam(required = false) Double minConfidence,
                                          @RequestParam(defaultValue = "false") boolean includeRemoved,
                                          @RequestParam(defaultValue = "0") int page,
-                                         @RequestParam(defaultValue = "50") int size) {
+                                         @RequestParam(defaultValue = "50") int size,
+                                         @RequestParam(required = false) String q) {
         String key = connectionId == null ? null : connections.find(connectionId).map(DataConnection::key)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Connection not found"));
-        return relationships.list(new Filter(state, method, tableId, schemaId, key, minConfidence, includeRemoved),
-                page, size);
+        if (q != null && q.length() > 200) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "q is too long (max 200 characters)");
+        }
+        return relationships.list(new Filter(state(state), method, tableId, schemaId, key, minConfidence,
+                includeRemoved, q), page, size);
+    }
+
+    /** A state, or null for "any" (absent, blank or ALL). */
+    static State state(String value) {
+        if (value == null || value.isBlank() || "ALL".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        try {
+            return State.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "state must be one of "
+                    + java.util.Arrays.toString(State.values()) + " or ALL");
+        }
     }
 
     @GetMapping("/{id}")

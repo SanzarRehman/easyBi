@@ -87,6 +87,9 @@ public class ConnectionService {
     public List<TypeView> types() {
         List<TypeView> views = new ArrayList<>();
         for (ConnectorType t : types.all()) {
+            if (!t.creatable()) {
+                continue;
+            }
             String reason = t instanceof ImportConnector && !store.available()
                     ? "The managed data store is not configured (easybi.datastore.url)" : null;
             views.add(new TypeView(t.id(), t.displayName(), t.description(), t.category(), t.capabilities(),
@@ -138,6 +141,10 @@ public class ConnectionService {
             throw ConnectorFields.bad("The request is empty");
         }
         ConnectorType type = types.require(request.type());
+        if (!type.creatable()) {
+            throw ConnectorFields.bad(type.displayName() + " connections are created by EasyBI; copy tables from "
+                    + "a live database connection instead (import mode)");
+        }
         String name = name(request.name(), null);
         if (type instanceof ImportConnector && !store.available()) {
             throw new ApiException(HttpStatus.CONFLICT, "Imported data needs the managed data store; configure "
@@ -158,6 +165,28 @@ public class ConnectionService {
         audit.record(user.username(), "CONNECTION_CREATED", "CONNECTION", id, Map.of("key", key, "name", name,
                 "type", type.id(), "secrets", List.copyOf(new java.util.TreeSet<>(secretValues.keySet()))));
         return get(id);
+    }
+
+    /**
+     * A connection EasyBI creates itself (the companion of a live connection in import mode): no settings, no
+     * secrets, a name and key derived from {@code baseName} (made unique).
+     */
+    public DataConnection createInternal(AppUser user, String typeId, String baseName) {
+        ConnectorType type = types.require(typeId);
+        if (type instanceof ImportConnector && !store.available()) {
+            throw new ApiException(HttpStatus.CONFLICT, "Imported data needs the managed data store; configure "
+                    + "easybi.datastore.url on the server");
+        }
+        String base = baseName.length() > MAX_NAME - 4 ? baseName.substring(0, MAX_NAME - 4).strip() : baseName;
+        String name = base;
+        for (int i = 2; repository.nameTaken(name, null); i++) {
+            name = base + " " + i;
+        }
+        String key = deriveKey(name);
+        long id = repository.insert(key, name, type.id(), Origin.API, Map.of(), null, null, user.username());
+        audit.record(user.username(), "CONNECTION_CREATED", "CONNECTION", id, Map.of("key", key, "name", name,
+                "type", type.id(), "secrets", List.of()));
+        return require(id);
     }
 
     public ConnectionView update(AppUser user, long id, UpdateRequest request) {

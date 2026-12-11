@@ -383,6 +383,54 @@ The same three endpoints take an optional `calculatedFields` list (at most 200).
   - If the source has changed and a formula no longer works, the field comes back with an `error` (same shape as
     below) and the dataset's warnings say so.
 
+## Custom SQL tables
+
+A custom SQL table (a "virtual table") is one read-only `SELECT` on a connection, saved with a name and used like a
+table: it appears in the catalog as schema `easybi_virtual`, object type `VIRTUAL`; datasets use it (joins are
+manual, there are no keys), and row and column policies attach to it as to any table. Queries embed it as a derived
+table, `(<sql>) as "t0"`, with the caller's security on top, so a row policy on the custom table filters its rows.
+
+**Policies of the tables the SQL reads do not apply inside it** (EasyBI cannot see into the SQL). Creating or
+validating one therefore warns about every table it reads that has row or column policies; add matching policies to
+the custom SQL table. Only authors who could also see those tables' SQL in the catalog should write these.
+
+| Method and path | Roles | Notes |
+|---|---|---|
+| `GET /api/virtual-tables?connectionId=` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `BI_DEVELOPER`, `DATA_STEWARD`, `AUDITOR` | List. |
+| `GET /api/virtual-tables/{id}` | same | `404` unknown. |
+| `POST /api/virtual-tables/validate` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `BI_DEVELOPER` | Body `{connectionId, sql}`. Checks and runs the SQL with no rows; answers `{columns: [{name, dataType, nullable}], tables: ["schema.table"], warnings}`. |
+| `POST /api/virtual-tables` | authors | Body `{connectionId, name, description?, sql}`; `201` view. `409` for a name the connection already has. |
+| `PUT /api/virtual-tables/{id}` | authors | Body `{description?, sql?}` (a missing `sql` keeps the current one, re-checked); status back to `OK`. |
+| `POST /api/virtual-tables/{id}/refresh` | authors | Runs the SQL again: same columns → `OK`; different columns → `SOURCE_CHANGED` with `drift: {added, removed, changed}` and the catalog follows; the SQL fails → `ERROR` with `lastError` (catalog kept). |
+| `DELETE /api/virtual-tables/{id}?force=false` | authors | `204`; `409` while datasets use it unless `force=true` (they then answer `409 … no longer exists`). |
+
+The view: `{id, connectionId, connectionKey, connectionName, name, description, sql, status (OK|SOURCE_CHANGED|ERROR),
+columns, drift, lastError, checkedAt, catalogTableId, schema: "easybi_virtual", datasetCount, warnings, createdBy,
+createdAt, updatedBy, updatedAt}`. `name` matches `[a-z][a-z0-9_]{0,62}`; `description` ≤ 2000 characters; the SQL
+≤ 20,000 characters. Everything is audited (`VIRTUAL_TABLE_CREATED|UPDATED|REFRESHED|DELETED`). Custom SQL tables
+are not profiled, copied or scanned (scans leave the `easybi_virtual` schema alone).
+
+**What SQL is accepted.** Exactly one statement (trailing `;` ignored) that is a `SELECT`, with CTEs, subqueries,
+window functions and set operations, parsed with [JSqlParser](https://github.com/JSQLParser/JSqlParser) 5.3
+(Apache 2.0 / LGPL 2.1, about 2 MB, no further dependencies), per engine (PostgreSQL, MySQL/MariaDB with `#` and
+backtick quoting, SQL Server with `[ ]`). Refused with `400` and `errors: [{code, message, path: "sql",
+position?}]`: `EMPTY_SQL`, `SQL_TOO_LONG`, `INVALID_SQL` (unterminated quote or comment), `MULTIPLE_STATEMENTS`,
+`NOT_A_SELECT` (DML, DDL, `EXPLAIN`, `CALL`, …), `SELECT_INTO`, `LOCKING_CLAUSE` (`FOR UPDATE/SHARE`, `LOCK IN SHARE
+MODE`, SQL Server lock hints), `FORBIDDEN_FUNCTION` (`pg_sleep`, advisory locks, `lo_*`, `dblink`, `xp_*`, `sp_*`,
+`sleep`, `benchmark`, `load_file`, `get_lock`, `openrowset`, …), `EXECUTABLE_COMMENT` (MySQL `/*! */`),
+`PARAMETERS_NOT_ALLOWED` (`:name`, `?`), `UNSUPPORTED_QUOTING` (quoting EasyBI's parameter binding cannot follow, such
+as `$$it's$$` or `'it\'s'`), `PARSE_ERROR`, `UNSUPPORTED_BY_ENGINE` (SQL Server: `WITH`, or `ORDER BY` without
+`TOP`/`OFFSET`), `SQL_FAILED` (the source refused it; its message), `INVALID_COLUMNS` (a computed column without
+`AS`, duplicate names, more than 1000 columns). Keywords are checked on tokens outside strings and comments, so
+`'delete'` in a string is fine.
+
+**Defence in depth.** Besides the parser, the SQL only ever runs through the connection's read-only pool (read-only
+sessions, `set transaction read only` where the engine has it, the connection's read-only account and statement
+timeout), column discovery runs inside a transaction that is always rolled back, with
+`easybi.virtual-tables.discovery-timeout-seconds` (default `30`, `EASYBI_VIRTUAL_TABLE_TIMEOUT`) and at most one row,
+and queries keep their usual row limit. EasyBI embeds and runs the SQL with its comments blanked out (`run_sql`),
+and keeps the text as written for people.
+
 ## Queries
 
 `POST /api/query` runs a query definition. Report queries, dashboard tiles and the Ask agent all use the same
@@ -880,7 +928,8 @@ Each connection gets its own lazy Hikari pool (read-only sessions, statement tim
 when the connection is updated, disabled or deleted. Queries are generated per SQL dialect (quoting, `LIMIT` or
 `TOP`, case-insensitive `CONTAINS`/`STARTS_WITH` with escaped wildcards, time grains with Monday weeks, relative
 dates, masking, boolean literals, emulated `NULLS LAST`, typed parameters). Row and column security is applied
-the same way on every engine. All tables of a dataset must come from one connection (400 otherwise).
+the same way on every engine. All tables of a dataset must come from one connection (400 otherwise); tables
+of the managed data store (CSV, Excel, API imports and database copies) may be mixed in one dataset.
 
 Tests: PostgreSQL, MySQL 8.4 and MariaDB 11 run in Testcontainers on every `verify`. The SQL Server image is
 x86-64 only, so `SqlServerConnectorIT` runs only with `-Deasybi.it.sqlserver=true` (on x86-64 CI); the SQL it
@@ -908,6 +957,44 @@ Refresh schedules (`GET`/`PUT /{id}/tables/{table}/schedule` with `{frequency: M
 `FOR UPDATE SKIP LOCKED`, every load is recorded (`GET /{id}/runs`, `GET /{id}/runs/{runId}`), and a failed
 refresh adds a `DATA_REFRESH_FAILED` item to the table owner's feed. `POST /{id}/tables/{table}/refresh` reloads
 an API table now; `DELETE /{id}/tables/{table}[?force=true]` drops it (409 while datasets use it).
+
+### Import mode (copies of live database tables)
+
+An administrator (`PLATFORM_ADMIN`, `DATA_ADMIN`) can copy chosen tables of a live PostgreSQL, MySQL/MariaDB or SQL
+Server connection into the managed data store, to join them with CSV, Excel and API data or to take load off the
+source. The copies belong to a **companion connection** of type `DATABASE_COPY` that EasyBI creates on the first
+copy (name `<connection name> (copy)`, its own key, schema `conn_<key>`); it is not offered under Get data
+(`POST /api/connections` with that type answers `400`). Its tables are catalogued and queried like other imports.
+
+| Method and path | Notes |
+|---|---|
+| `GET /api/connections/{id}/copy` | `{connectionId, copyConnectionId, copyConnectionKey, tables: [{tableName, sourceTableId, sourceSchema, sourceTable, rowLimit, truncated, sizeBytes, rowCount, lastRefreshAt, lastStatus, lastError, schedule, canonicalId, catalogTableId}], limits: {defaultRowLimit, maxRowLimit, maxTotalMb, usedMb}}`. `copyConnectionId` is null before the first copy. `400` for a connection that is not a live database. |
+| `POST /api/connections/{id}/copy/tables` | Body `{sourceTableId, tableName?, rowLimit?, schedule?: {frequency, time, day}}`; answers `202` with the run (its `connectionId` is the companion's). `sourceTableId` must be an active catalogued table or view of this connection (`404` otherwise; custom SQL tables `400`). `tableName` defaults to the source table's name (`[a-z][a-z0-9_]{0,62}`); `409` if that copy table holds another source table. Posting the same source table again reloads it with the new row limit and schedule. `409` while the connection is disabled. |
+
+Refresh, schedule, delete and load history use the companion's usual endpoints: `POST /api/connections/{copyId}/
+tables/{table}/refresh`, `GET`/`PUT .../schedule` (`MANUAL`, `HOURLY`, `DAILY`, `WEEKLY`), `DELETE
+.../tables/{table}[?force=true]`, `GET /api/connections/{copyId}/runs`. A failed manual or scheduled refresh adds a
+`DATA_REFRESH_FAILED` item to the table owner's feed and keeps the last good copy.
+
+- **Never writes to the source.** The source is read in a read-only transaction of the connection's read-only pool
+  (`set transaction read only` and the pool's own read-only session), `fetch-size` rows at a time (MySQL streams),
+  with `statement-timeout-seconds` per read (the connection's own statement timeout applies too).
+- **Row limit per table**: at most `rowLimit` rows are copied (`SELECT … LIMIT`/`TOP`, no ordering, so a partial copy
+  is an arbitrary subset); `truncated: true` says the source had more. Above `max-row-limit` (or
+  `easybi.connectors.imports.max-rows`) is `400`.
+- **Size cap**: all copies together may use `max-total-mb` in the managed store (measured with
+  `pg_total_relation_size`, plus the size of the rows being loaded); a load that would pass it fails and changes
+  nothing.
+- Each refresh reads the source table's **current catalog columns** (rescan the live connection after the source
+  changes). Column names are made safe (`[a-z][a-z0-9_]`, `Order Id` → `order_id`); types map to `INTEGER`,
+  `NUMBER`, `DATE`, `TIMESTAMP` (zoned values converted to UTC), `BOOLEAN` and `TEXT`.
+- **Security (decision)**: a copy never widens access. The source table's enabled row and column policies apply to
+  its copy as well, live (a change to the source's policies takes effect on the copy at once), matched by source
+  column name, together with any policies attached to the copy itself; for a column with several column policies the
+  stricter action wins (`HIDE` > `MASK_FULL` > `MASK_LAST4`). If a source row policy's column is missing from the
+  copy, the copy shows no rows (fail closed) until it is copied again. `tables-without-row-policy=DENY` applies when
+  neither the copy nor its source has a row policy.
+- Not supported yet: incremental (append or change-based) refresh; every refresh replaces the whole table.
 
 ### SSRF protection
 
@@ -943,6 +1030,11 @@ style egress rules in the network for strict environments.
 | `easybi.connectors.api.max-pages` | `EASYBI_API_MAX_PAGES` | `1000` | Server-wide page cap (the connection's `maxPages` applies too). |
 | `easybi.connectors.api.max-redirects` | `EASYBI_API_MAX_REDIRECTS` | `5` | Redirects followed. |
 | `easybi.connectors.refresh.poll-millis` | `EASYBI_REFRESH_POLL_MILLIS` | `60000` | How often due refreshes are looked for. |
+| `easybi.connectors.copy.default-row-limit` | `EASYBI_COPY_DEFAULT_ROW_LIMIT` | `100000` | Rows copied per table when the request gives no `rowLimit`. |
+| `easybi.connectors.copy.max-row-limit` | `EASYBI_COPY_MAX_ROW_LIMIT` | `1000000` | Largest `rowLimit` (also capped by `imports.max-rows`). |
+| `easybi.connectors.copy.max-total-mb` | `EASYBI_COPY_MAX_TOTAL_MB` | `1024` | Space all database copies together may use in the managed store. |
+| `easybi.connectors.copy.fetch-size` | `EASYBI_COPY_FETCH_SIZE` | `1000` | Rows read from the source per round trip (MySQL streams row by row). |
+| `easybi.connectors.copy.statement-timeout-seconds` | `EASYBI_COPY_STATEMENT_TIMEOUT` | `600` | Timeout of one source read. |
 
 ### Development setup
 
@@ -1044,7 +1136,7 @@ nodes and edges for its own partition name.
 
 | Method and path | Who | Notes |
 |---|---|---|
-| `GET /api/relationships` | readers | Filters: `state`, `method`, `tableId` (either side), `schemaId`, `connectionId`, `minConfidence`, `includeRemoved`. Paging: `page`, `size` ≤ 100. Returns `{items, page, size, total}`. |
+| `GET /api/relationships` | readers | Filters: `state` (or `ALL`, the same as leaving it out; other values `400`), `method`, `tableId` (either side), `schemaId`, `connectionId`, `minConfidence`, `includeRemoved`, `q` (case-insensitive text in either table's `schema.table` or the column names, at most 200 characters). Paging: `page`, `size` ≤ 100. Returns `{items, page, size, total}`. |
 | `GET /api/relationships/{id}` | readers | |
 | `POST /api/relationships/{id}/approve` | reviewers | Body `{note?}` (optional). Sets the state to `VERIFIED`. |
 | `POST /api/relationships/{id}/reject` | reviewers | Sets the state to `REJECTED`, which survives rescans. |
@@ -1094,7 +1186,8 @@ views without `SELECT` (`PRIVILEGES`), views without a readable definition (`VIE
 columns (`COLUMNS`). There is one row per object and stage, with an `attempts` counter. A later scan that reads the
 object marks the row `RESOLVED`.
 
-- `GET /api/catalog/failed-objects?connectionId=&status=FAILED|RESOLVED|ALL` is for catalog readers.
+- `GET /api/catalog/failed-objects?connectionId=&status=FAILED|RESOLVED|ALL` is for catalog readers. Each object
+  carries `connectionKey` and `connectionId` (null if the connection is gone), so a retry needs no connection list.
 - `POST /api/catalog/failed-objects/retry` with the body `{connectionId, ids?}` is for scan operators. It answers
   `202 {id, objects}` and starts a `RETRY` scan job that reads only those schemas and tables.
 
@@ -1157,7 +1250,7 @@ explain gaps: `POLICY`, `HIGH_CARDINALITY`, `UNSUPPORTED_TYPE` or `NOT_ORDERABLE
 | Method and path | Notes |
 |---|---|
 | `POST /api/profiles/jobs` | Body `{tableId}` or `{schemaId}` (exactly one), answers `202 {id}`. A schema job covers at most `max-tables-per-job` tables. Answers `400` when the schema is out of scope, `404` for an unknown table or schema, and `409` while a job of the same connection runs. |
-| `GET /api/profiles/jobs?limit=20`, `GET /api/profiles/jobs/{id}` | Each job is `{id, connectionKey, schemaId, tableId, status (RUNNING\|SUCCEEDED\|FAILED), triggeredBy, totalTables, processed, failed, startedAt, finishedAt, lastError}`. |
+| `GET /api/profiles/jobs?limit=20&tableId=`, `GET /api/profiles/jobs/{id}` | `tableId` keeps the jobs of that table and of its schema; custom SQL tables are not profiled (`POST` answers `400`). Each job is `{id, connectionKey, schemaId, tableId, status (RUNNING\|SUCCEEDED\|FAILED), triggeredBy, totalTables, processed, failed, startedAt, finishedAt, lastError}`. |
 | `GET /api/profiles/tables/{tableId}` | Returns `{tableId, schema, table, sampleRows, sampled, rowEstimate, columnsTotal, columnsProfiled, profiledAt, millis, columns: [{column, dataType, nullCount, nullPct, distinctCount, distinctEstimate, min, max, topValues: [{value, count}], notes}]}`. Answers `404` if the table was never profiled. |
 
 | Property | Environment variable | Default |
@@ -1185,6 +1278,12 @@ numeric id:
 - Relationships by their own `key`, and are matched by their direction-independent signature.
 
 There are no catalog tags in EasyBI yet, so no file carries tags.
+
+The stable `key` is part of the workspace (list and detail), dataset, report and dashboard responses, so clients
+can build `workspaces=` filters for bundle exports. `GET /api/catalog/schemas` gives each schema's `connectionId`
+and `connectionKey`, so readers can choose a connection for an export without the administrators' connection list.
+`GET /api/metadata/imports/limits` (`PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`) answers `{maxImportMb,
+maxImportRows, maxExportRows}`.
 
 ### Imports: dry run, apply, history
 
@@ -1299,11 +1398,12 @@ A JSON document (`easybi-bundle.json`), written without empty values:
 
 ```json
 {"format": "easybi-bundle", "version": 1, "exportedAt": "…", "exportedBy": "bi.admin",
- "sections": ["GLOSSARY", "WORKSPACES", "DATASETS", "REPORTS", "DASHBOARDS", "ACCESS"],
+ "sections": ["GLOSSARY", "VIRTUAL_TABLES", "WORKSPACES", "DATASETS", "REPORTS", "DASHBOARDS", "ACCESS"],
  "connections": [{"key": "sales_db", "name": "Sales", "type": "POSTGRES"}],
  "glossary": {"domains": [{"key", "name", "description", "parentKey", "owner"}],
               "terms": [{"key", "name", "definition", "domainKey", "owner", "certified", "synonyms": [], "status"}],
               "mappings": [{"termKey", "targetType", "connection", "schema", "table", "column", "dataset", "field"}]},
+ "virtualTables": [{"connection", "name", "description", "sql"}],
  "workspaces": [{"key", "name", "description", "color", "icon", "members": [{"username", "role"}]}],
  "datasets": [{"key", "workspace", "name", "description", "status",
                "tables": [{"alias", "connection", "schema", "table", "parentAlias", "joinType", "cardinality",
@@ -1331,12 +1431,14 @@ workspace keys, default all visible):
   `published` says whether that version is the published one), and the glossary.
 - `ACCESS` only for `PLATFORM_ADMIN` and `DATA_ADMIN` (asking for it otherwise is `403`). Users' attribute values
   are never exported.
+- `VIRTUAL_TABLES` (every custom SQL table, with its SQL as written) only for `PLATFORM_ADMIN`, `DATA_ADMIN` and
+  `BI_DEVELOPER`; left out of the default for others, `403` when they ask for it.
 - `members` only with `includeMembers=true`, and only for workspaces the caller administers.
 - **Never** connection settings, passwords, API keys, tokens or numeric ids. `connections` lists the keys the bundle
   uses, with name and type for information.
 
 **Import** (`PLATFORM_ADMIN` only), in this order: connections (checked only), glossary domains and terms,
-attributes, row policies, column policies, workspaces (and members with `includeMembers=true`), datasets, reports,
+custom SQL tables, attributes, row policies, column policies, workspaces (and members with `includeMembers=true`), datasets, reports,
 dashboards, glossary mappings.
 - A connection that does not exist in the target with the same key (or has another type) is an `ERROR` row
   (`Create it under Data → Get data with the key '…' first`); objects using it fail too. Bundles never create
@@ -1349,6 +1451,9 @@ dashboards, glossary mappings.
   list removes them. A changed formula makes the dataset an `UPDATE` (`changes` lists `calculatedFields`).
 - `published` objects are published after import. A dataset whose joins no verified relationship backs is left as a
   draft with a note (`Left as a draft: …`), since publishing it would need an acknowledgement in the app.
+- A custom SQL table is matched by connection key and name. Its SQL is checked and run (`LIMIT 0`) on the target
+  connection exactly as when an author saves it (`ERROR` row if it fails there); a changed SQL or description is an
+  `UPDATE`. Datasets and policies refer to it as schema `easybi_virtual`, table `<name>`.
 - Glossary terms follow the glossary rules (`asApproved`). Policies are matched by table, column (and attribute)
   and brought in line with the bundle.
 

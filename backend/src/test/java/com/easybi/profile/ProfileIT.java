@@ -82,6 +82,10 @@ class ProfileIT extends GraphTestSupport {
         assertThat(job.get("processed").asInt()).isEqualTo(1);
         assertThat(countAudit("PROFILE_JOB_STARTED", job.get("id").asLong())).isEqualTo(1);
         assertThat(countAudit("PROFILE_JOB_FINISHED", job.get("id").asLong())).isEqualTo(1);
+        assertThat(body(get(steward, "/api/profiles/jobs?tableId=" + person), 200))
+                .extracting(j -> j.get("id").asLong()).contains(job.get("id").asLong());
+        assertThat(body(get(steward, "/api/profiles/jobs?tableId=" + tableId("graphprof", "empty_thing")), 200))
+                .extracting(j -> j.get("id").asLong()).doesNotContain(job.get("id").asLong());
 
         JsonNode profile = body(get(steward, "/api/profiles/tables/" + person), 200);
         assertThat(profile.get("sampleRows").asLong()).isEqualTo(30);

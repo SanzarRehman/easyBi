@@ -73,13 +73,14 @@ public final class DashboardApi {
     public record DashboardDetail(long id, long workspaceId, String myRole, VersionView version, int latestVersionNo,
                                   Integer publishedVersionNo, List<TileReport> reports, String createdBy,
                                   OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt,
-                                  String publishedBy, OffsetDateTime publishedAt) {
+                                  String publishedBy, OffsetDateTime publishedAt, String key) {
     }
 
     public record DashboardSummary(long id, long workspaceId, String workspaceName, String name, String description,
                                    int tileCount, int latestVersionNo, Integer publishedVersionNo,
                                    boolean unpublishedChanges, String createdBy, OffsetDateTime createdAt,
-                                   String updatedBy, OffsetDateTime updatedAt, OffsetDateTime publishedAt) {
+                                   String updatedBy, OffsetDateTime updatedAt, OffsetDateTime publishedAt,
+                                   String key) {
     }
 
     /** One tile's data: {@code result}, or {@code errorStatus} and {@code error} when it could not run. */

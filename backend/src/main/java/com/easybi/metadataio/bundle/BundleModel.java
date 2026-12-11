@@ -36,12 +36,19 @@ public final class BundleModel {
     }
 
     /** What a bundle can hold; an export may leave sections out. */
-    public enum Section { GLOSSARY, WORKSPACES, DATASETS, REPORTS, DASHBOARDS, ACCESS }
+    public enum Section { GLOSSARY, VIRTUAL_TABLES, WORKSPACES, DATASETS, REPORTS, DASHBOARDS, ACCESS }
 
     public record Bundle(String format, Integer version, OffsetDateTime exportedAt, String exportedBy,
                          List<Section> sections, List<ConnectionRef> connections, Glossary glossary,
                          List<Workspace> workspaces, List<Dataset> datasets, List<Report> reports,
-                         List<Dashboard> dashboards, Access access) {
+                         List<Dashboard> dashboards, Access access, List<VirtualTable> virtualTables) {
+    }
+
+    /**
+     * A custom SQL table: its SELECT runs on the connection with that key in the target. Datasets and policies
+     * refer to it as schema {@code easybi_virtual}, table {@code name}. Only the SQL travels, never credentials.
+     */
+    public record VirtualTable(String connection, String name, String description, String sql) {
     }
 
     /** A connection the bundle's objects use. It must already exist in the target, with the same key. */

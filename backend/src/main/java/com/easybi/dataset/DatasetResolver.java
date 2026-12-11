@@ -92,8 +92,10 @@ public class DatasetResolver {
             boolean base = i == 0;
             if (!base) {
                 TableInfo first = infos.values().iterator().next();
-                if (!first.sourceId().equals(info.sourceId())) {
-                    throw bad("All tables of a dataset must come from the same data source: " + qualified(first)
+                if (!first.sourceId().equals(info.sourceId())
+                        && !(catalog.managedStore(first.sourceId()) && catalog.managedStore(info.sourceId()))) {
+                    throw bad("All tables of a dataset must come from the same data source (imported and copied "
+                            + "tables can be mixed): " + qualified(first)
                             + " is in '" + first.sourceId() + "', " + qualified(info) + " in '" + info.sourceId()
                             + "'");
                 }

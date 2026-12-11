@@ -94,7 +94,7 @@ public class DashboardService {
         DashboardRow d = v.dashboard();
         return new DashboardDetail(d.id(), d.workspaceId(), v.role().name(), v.version(), d.latestVersionNo(),
                 d.publishedVersionNo(), tileReports, d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(),
-                d.publishedBy(), d.publishedAt());
+                d.publishedBy(), d.publishedAt(), d.key());
     }
 
     private TileReport tileReport(AppUser user, long reportId, VersionChoice choice) {

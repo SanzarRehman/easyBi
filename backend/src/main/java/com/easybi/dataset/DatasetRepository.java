@@ -181,7 +181,8 @@ public class DatasetRepository {
         String like = query == null || query.isBlank() ? null
                 : "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         return jdbc.sql("""
-                        select d.id, d.workspace_id, w.name as workspace_name, d.name, d.description, d.status,
+                        select d.id, d.key, d.workspace_id, w.name as workspace_name, d.name, d.description,
+                               d.status,
                                d.base_table_id, s.name || '.' || t.name as base_table,
                                (select count(*) from bi_dataset_table x where x.dataset_id = d.id) as table_count,
                                (select count(*) from bi_dataset_field x where x.dataset_id = d.id) as field_count,
@@ -207,8 +208,15 @@ public class DatasetRepository {
                         Status.valueOf(rs.getString("status")), rs.getLong("base_table_id"),
                         rs.getString("base_table"), rs.getInt("table_count"), rs.getInt("field_count"),
                         rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class),
-                        rs.getString("updated_by"), rs.getObject("updated_at", OffsetDateTime.class)))
+                        rs.getString("updated_by"), rs.getObject("updated_at", OffsetDateTime.class),
+                        rs.getString("key")))
                 .list();
+    }
+
+    /** The stable key of a dataset (null when it does not exist). */
+    public String key(long id) {
+        return jdbc.sql("select key from bi_dataset where id = ?").param(id).query(String.class).optional()
+                .orElse(null);
     }
 
     public void setStatus(long id, Status status, long userId) {

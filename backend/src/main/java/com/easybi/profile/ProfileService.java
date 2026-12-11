@@ -101,6 +101,10 @@ public class ProfileService {
             if (!table.active()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "The table no longer exists in the source");
             }
+            if ("VIRTUAL".equals(table.objectType())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Custom SQL tables are not profiled; profile the "
+                        + "tables their SQL reads");
+            }
             requireScope(table.schema());
             key = table.sourceId();
             tables = List.of(table.id());
@@ -268,8 +272,21 @@ public class ProfileService {
     }
 
     public List<JobView> jobs(int limit) {
-        return jdbc.sql("select * from bi_profile_job order by id desc limit ?")
-                .param(Math.max(1, Math.min(100, limit))).query(ProfileService::mapJob).list();
+        return jobs(limit, null);
+    }
+
+    /**
+     * The latest jobs, newest first. With {@code tableId}: only jobs that covered that table (jobs of the table
+     * itself and jobs of its schema).
+     */
+    public List<JobView> jobs(int limit, Long tableId) {
+        return jdbc.sql("""
+                        select * from bi_profile_job
+                        where cast(:table as bigint) is null or table_id = :table
+                           or schema_id = (select schema_id from bi_table where id = :table)
+                        order by id desc limit :limit""")
+                .param("table", tableId).param("limit", Math.max(1, Math.min(100, limit)))
+                .query(ProfileService::mapJob).list();
     }
 
     private static JobView mapJob(java.sql.ResultSet rs, int row) throws java.sql.SQLException {

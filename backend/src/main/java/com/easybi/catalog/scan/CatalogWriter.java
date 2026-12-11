@@ -74,8 +74,8 @@ public class CatalogWriter {
         jdbc.sql("""
                         select t.id, t.canonical_id, t.fingerprint, t.status
                         from bi_table t join bi_schema s on s.id = t.schema_id
-                        where s.source_id = ?""")
-                .param(sourceId)
+                        where s.source_id = ? and t.object_type <> 'VIRTUAL' and s.name <> ?""")
+                .params(sourceId, SourceSnapshot.VIRTUAL_SCHEMA)
                 .query(rs -> {
                     existing.put(rs.getString("canonical_id"),
                             new ExistingTable(rs.getLong("id"), rs.getString("fingerprint"), rs.getString("status")));
@@ -144,13 +144,17 @@ public class CatalogWriter {
     private Map<String, Long> applySchemas(String sourceId, long scanJobId, List<SchemaMeta> schemas,
                                            List<Change> changes, boolean complete) {
         Map<String, ExistingSchema> existing = new HashMap<>();
-        jdbc.sql("select id, name, status from bi_schema where source_id = ?").param(sourceId)
+        jdbc.sql("select id, name, status from bi_schema where source_id = ? and name <> ?")
+                .params(sourceId, SourceSnapshot.VIRTUAL_SCHEMA)
                 .query(rs -> {
                     existing.put(rs.getString("name"), new ExistingSchema(rs.getLong("id"), rs.getString("status")));
                 });
 
         Map<String, Long> ids = new HashMap<>();
         for (SchemaMeta schema : schemas) {
+            if (SourceSnapshot.VIRTUAL_SCHEMA.equals(schema.name())) {
+                continue; // reserved for custom SQL tables
+            }
             String canonicalId = CanonicalIds.schema(sourceId, schema.name());
             ExistingSchema current = existing.get(schema.name());
             if (current == null) {

@@ -53,11 +53,13 @@ public class ImportService {
     private final ImportSchedules schedules;
     private final AuditService audit;
     private final IngestProperties.Import limits;
+    private final CopyService copies;
 
     public ImportService(ConnectionService connections, ConnectorRegistry types, ConnectionSecrets secrets,
                          UploadStore uploads, StoreLoader loader, ApiFetcher api, ImportRepository repository,
                          ImportRunner runner, ImportSchedules schedules, AuditService audit,
-                         IngestProperties properties) {
+                         IngestProperties properties, CopyService copies) {
+        this.copies = copies;
         this.connections = connections;
         this.types = types;
         this.secrets = secrets;
@@ -252,10 +254,18 @@ public class ImportService {
                 });
     }
 
-    /** Reloads an API table with its stored request and columns (files must be uploaded again). */
+    /**
+     * Reloads an API table with its stored request and columns, or a database copy from its source (files must be
+     * uploaded again).
+     */
     public RunView refresh(AppUser user, long connectionId, String tableName) {
-        DataConnection c = importConnection(connectionId, SourceKind.CSV, SourceKind.EXCEL, SourceKind.REST_API);
+        DataConnection c = importConnection(connectionId, SourceKind.values());
         ImportTable table = requireTable(c, tableName);
+        if (kind(c) == SourceKind.DATABASE) {
+            audit.record(user.username(), "IMPORT_STARTED", "CONNECTION", c.id(), Map.of("table",
+                    table.tableName(), "trigger", Trigger.MANUAL.name()));
+            return copies.refresh(c, table, Trigger.MANUAL, user.username(), false);
+        }
         if (kind(c) != SourceKind.REST_API) {
             throw new ApiException(HttpStatus.CONFLICT, "Files are not refreshed; upload the file again to "
                     + "replace the table");
@@ -269,10 +279,14 @@ public class ImportService {
     public void refreshScheduled(ImportTable table) {
         try {
             DataConnection c = connections.require(table.connectionId());
-            if (!c.usable() || !(types.find(c.type()).orElse(null) instanceof RestApiConnector)) {
+            if (!c.usable()) {
                 return;
             }
-            runApiRefresh(c, table, Trigger.SCHEDULED, SCHEDULER, true);
+            if (copies.isCopy(c)) {
+                copies.refresh(c, table, Trigger.SCHEDULED, SCHEDULER, true);
+            } else if (types.find(c.type()).orElse(null) instanceof RestApiConnector) {
+                runApiRefresh(c, table, Trigger.SCHEDULED, SCHEDULER, true);
+            }
         } catch (ApiException e) {
             // Gone, or already loading: this turn is skipped.
         }
