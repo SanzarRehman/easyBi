@@ -53,8 +53,22 @@ public class CatalogWriter {
 
     @Transactional
     public WriteResult apply(String sourceId, long scanJobId, boolean fullRewrite, SourceSnapshot snapshot) {
+        return apply(sourceId, scanJobId, fullRewrite, snapshot, true);
+    }
+
+    /**
+     * Applies a snapshot that holds only some objects (a retry of failed objects, META-15): its schemas and tables
+     * are written, nothing else is marked removed.
+     */
+    @Transactional
+    public WriteResult applyPartial(String sourceId, long scanJobId, SourceSnapshot snapshot) {
+        return apply(sourceId, scanJobId, true, snapshot, false);
+    }
+
+    private WriteResult apply(String sourceId, long scanJobId, boolean fullRewrite, SourceSnapshot snapshot,
+                              boolean complete) {
         List<Change> changes = new ArrayList<>();
-        Map<String, Long> schemaIds = applySchemas(sourceId, scanJobId, snapshot.schemas(), changes);
+        Map<String, Long> schemaIds = applySchemas(sourceId, scanJobId, snapshot.schemas(), changes, complete);
 
         Map<String, ExistingTable> existing = new HashMap<>();
         jdbc.sql("""
@@ -115,7 +129,7 @@ public class CatalogWriter {
 
         int removed = 0;
         for (Map.Entry<String, ExistingTable> entry : existing.entrySet()) {
-            if (!seen.contains(entry.getKey()) && "ACTIVE".equals(entry.getValue().status())) {
+            if (complete && !seen.contains(entry.getKey()) && "ACTIVE".equals(entry.getValue().status())) {
                 jdbc.sql("update bi_table set status = 'REMOVED', removed_at = now(), updated_at = now() where id = ?")
                         .param(entry.getValue().id()).update();
                 changes.add(new Change("TABLE", entry.getKey(), "REMOVED"));
@@ -128,7 +142,7 @@ public class CatalogWriter {
     }
 
     private Map<String, Long> applySchemas(String sourceId, long scanJobId, List<SchemaMeta> schemas,
-                                           List<Change> changes) {
+                                           List<Change> changes, boolean complete) {
         Map<String, ExistingSchema> existing = new HashMap<>();
         jdbc.sql("select id, name, status from bi_schema where source_id = ?").param(sourceId)
                 .query(rs -> {
@@ -161,7 +175,7 @@ public class CatalogWriter {
             }
         }
         for (Map.Entry<String, ExistingSchema> entry : existing.entrySet()) {
-            if (!ids.containsKey(entry.getKey()) && "ACTIVE".equals(entry.getValue().status())) {
+            if (complete && !ids.containsKey(entry.getKey()) && "ACTIVE".equals(entry.getValue().status())) {
                 jdbc.sql("update bi_schema set status = 'REMOVED', removed_at = now() where id = ?")
                         .param(entry.getValue().id()).update();
                 changes.add(new Change("SCHEMA", CanonicalIds.schema(sourceId, entry.getKey()), "REMOVED"));

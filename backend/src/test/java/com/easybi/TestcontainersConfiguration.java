@@ -4,6 +4,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.testcontainers.neo4j.Neo4jContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -32,6 +33,17 @@ public class TestcontainersConfiguration {
                 .asCompatibleSubstituteFor("postgres"));
     }
 
+    /** LOCAL ONLY: password of the test Neo4j container. */
+    public static final String NEO4J_PASSWORD = "test-neo4j-password";
+    /** Schemas the graph features may touch in tests; hr and every other schema stay out of scope. */
+    public static final String GRAPH_SCOPE = "sales,inventory,marketing,graph%,shop";
+
+    @Bean
+    Neo4jContainer neo4jContainer() {
+        return new Neo4jContainer(DockerImageName.parse("neo4j:5")).withAdminPassword(NEO4J_PASSWORD)
+                .withNeo4jConfig("server.memory.heap.max_size", "512m");
+    }
+
     @Bean
     SourceFixture sourceFixture(PostgreSQLContainer postgres) {
         if (!postgres.isRunning()) {
@@ -51,8 +63,16 @@ public class TestcontainersConfiguration {
 
     @Bean
     DynamicPropertyRegistrar easybiProperties(PostgreSQLContainer postgres, SourceFixture source,
-                                              DatastoreFixture datastore) {
+                                              DatastoreFixture datastore, Neo4jContainer neo4j) {
+        if (!neo4j.isRunning()) {
+            neo4j.start();
+        }
         return registry -> {
+            registry.add("EASYBI_GRAPH_URI", neo4j::getBoltUrl);
+            registry.add("EASYBI_GRAPH_USERNAME", () -> "neo4j");
+            registry.add("EASYBI_GRAPH_PASSWORD", () -> NEO4J_PASSWORD);
+            registry.add("EASYBI_GRAPH_SCOPE_SCHEMAS", () -> GRAPH_SCOPE);
+            registry.add("EASYBI_GRAPH_HEALTH_CACHE_SECONDS", () -> "0");
             registry.add("EASYBI_DB_URL", postgres::getJdbcUrl);
             registry.add("EASYBI_DB_USERNAME", postgres::getUsername);
             registry.add("EASYBI_DB_PASSWORD", postgres::getPassword);
