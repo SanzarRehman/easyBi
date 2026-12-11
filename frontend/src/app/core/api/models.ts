@@ -1143,12 +1143,32 @@ export interface DashboardRun {
 export type AiProvider = 'OPENAI' | 'GEMINI' | 'OPENAI_COMPATIBLE';
 export type AiFeature = 'TABLE_DESCRIPTIONS' | 'ASK' | 'EXPLAIN';
 
-/** GET /api/ai/status. `features` lists what this user may use (TABLE_DESCRIPTIONS for admins only). */
+export type AiChannelName = 'INTERACTIVE' | 'METADATA';
+
+/**
+ * One AI channel: INTERACTIVE (Ask, Explain) or METADATA (descriptions, glossary drafts, embeddings).
+ * `sharedWithInteractive`: the metadata channel is not configured and uses the interactive settings.
+ */
+export interface AiChannelStatus {
+  name: AiChannelName | string;
+  enabled: boolean;
+  provider: AiProvider | string | null;
+  model: string | null;
+  embeddingModel: string | null;
+  sharedWithInteractive: boolean;
+  features: string[];
+}
+
+/**
+ * GET /api/ai/status. `enabled`: any channel is on. `provider`/`model`: the interactive channel's.
+ * `features` lists what this user may use (TABLE_DESCRIPTIONS for admins only). Older backends send no `channels`.
+ */
 export interface AiStatus {
   enabled: boolean;
   provider: AiProvider | string | null;
   model: string | null;
   features: (AiFeature | string)[];
+  channels?: AiChannelStatus[];
 }
 
 /** POST /api/ai/ask */

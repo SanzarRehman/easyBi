@@ -28,6 +28,28 @@ describe('AiStatusService', () => {
     return TestBed.inject(AiStatusService);
   }
 
+  it('exposes each AI channel, and builds a shared one from an older backend without channels', async () => {
+    const meta = { name: 'METADATA', enabled: true, provider: 'OPENAI_COMPATIBLE', model: 'llama', embeddingModel: 'nomic', sharedWithInteractive: false, features: ['TABLE_DESCRIPTION'] };
+    const ai = setup(() => of({ ...ON, enabled: true, features: ['TABLE_DESCRIPTIONS'], provider: null, model: null, channels: [meta] }));
+    expect(ai.metadata()).toBeNull();
+    TestBed.flushEffects();
+    await ai.load();
+    expect(ai.metadata()).toEqual(meta);
+    expect(ai.channel('METADATA')!.model).toBe('llama');
+    expect(ai.canDescribe()).toBeTrue();
+    expect(ai.canAsk()).toBeFalse();
+    const old = ai.channel('INTERACTIVE')!;
+    expect(old.enabled).toBeTrue();
+    expect(old.sharedWithInteractive).toBeFalse();
+  });
+
+  it('treats a status without channels as one shared channel', async () => {
+    const ai = setup(() => of(ON));
+    TestBed.flushEffects();
+    await ai.load();
+    expect(ai.metadata()).toEqual(jasmine.objectContaining({ name: 'METADATA', enabled: true, provider: 'OPENAI', model: 'm', sharedWithInteractive: true }));
+  });
+
   it('loads once after sign-in and exposes the features', async () => {
     const ai = setup(() => of(ON));
     TestBed.flushEffects();

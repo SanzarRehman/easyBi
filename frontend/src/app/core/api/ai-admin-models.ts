@@ -2,7 +2,7 @@
 // Mirrors com.easybi.ai.embedding.EmbeddingApi and com.easybi.ai.eval.EvalApi. Dates are ISO-8601 strings.
 
 export type RetrievalMode = 'HYBRID' | 'KEYWORD_ONLY';
-export type EmbeddingReason = 'AI_DISABLED' | 'NO_EMBEDDING_MODEL' | 'PROVIDER_UNSUPPORTED' | 'PGVECTOR_MISSING' | 'NOT_EMBEDDED';
+export type EmbeddingReason = 'AI_DISABLED' | 'NO_EMBEDDING_MODEL' | 'PROVIDER_UNSUPPORTED' | 'PGVECTOR_MISSING' | 'NOT_EMBEDDED' | 'REINDEX_REQUIRED';
 export type EmbeddedObjectType = 'TABLE' | 'COLUMN' | 'GLOSSARY_TERM' | 'DATASET' | 'DATASET_FIELD';
 export type AiJobStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
 

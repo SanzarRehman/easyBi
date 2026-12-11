@@ -4,7 +4,7 @@ import { AiStatusService } from '@core/ai/ai-status.service';
 import { fakeAiStatus } from '@core/ai/testing/fake-ai-status';
 import { AiDescriptionsApi } from '@core/api/ai-descriptions-api.service';
 import { CatalogApi } from '@core/api/catalog-api.service';
-import { AiFeature, DescriptionJob, Page, TableSummary } from '@core/api/models';
+import { AiChannelStatus, AiFeature, DescriptionJob, Page, TableSummary } from '@core/api/models';
 import { ApiError } from '@core/http/api-error';
 import { ToastService } from '@core/notify/toast.service';
 import { of, throwError } from 'rxjs';
@@ -31,7 +31,7 @@ describe('AiDescriptionsComponent', () => {
   let api: jasmine.SpyObj<AiDescriptionsApi>;
   let toast: jasmine.SpyObj<ToastService>;
 
-  function setup(features: AiFeature[], jobs: DescriptionJob[] = [], queue: TableSummary[] = [TABLE]): void {
+  function setup(features: AiFeature[], jobs: DescriptionJob[] = [], queue: TableSummary[] = [TABLE], channels?: AiChannelStatus[]): void {
     api = jasmine.createSpyObj<AiDescriptionsApi>('AiDescriptionsApi', ['jobs', 'job', 'startJob', 'cancelJob', 'queue', 'table', 'review', 'generate']);
     api.jobs.and.returnValue(of(jobs));
     api.queue.and.returnValue(of<Page<TableSummary>>({ items: queue, page: 0, size: 25, total: queue.length }));
@@ -45,7 +45,7 @@ describe('AiDescriptionsComponent', () => {
         provideRouter([]),
         { provide: AiDescriptionsApi, useValue: api },
         { provide: CatalogApi, useValue: { schemas: () => of([{ id: 1, name: 'bpa', comment: null, tables: 5, views: 1 }]) } },
-        { provide: AiStatusService, useValue: fakeAiStatus(features) },
+        { provide: AiStatusService, useValue: fakeAiStatus(features, channels) },
         { provide: ToastService, useValue: toast },
       ],
     });
@@ -70,6 +70,28 @@ describe('AiDescriptionsComponent', () => {
     }
     expect(button('Start job')!.disabled).toBeTrue();
     expect(el.textContent).toContain('act_ru_task');
+  }));
+
+  const channel = (over: Partial<AiChannelStatus>): AiChannelStatus => ({
+    name: 'METADATA', enabled: true, provider: 'OPENAI_COMPATIBLE', model: 'llama3.1:8b', embeddingModel: 'nomic-embed-text', sharedWithInteractive: false, features: [], ...over,
+  });
+
+  it('names the model of the metadata channel', fakeAsync(() => {
+    setup(['TABLE_DESCRIPTIONS'], [], [TABLE], [channel({})]);
+    settle();
+    const line = el.querySelector('[data-test="ai-channel"]')!;
+    expect(line.textContent).toContain('Using OPENAI_COMPATIBLE');
+    expect(line.textContent).toContain('llama3.1:8b');
+    expect(line.textContent).toContain('metadata channel');
+    discardPeriodicTasks();
+  }));
+
+  it('explains how to turn the metadata channel on when only Ask is on', fakeAsync(() => {
+    setup(['ASK'], [], [TABLE], [channel({ enabled: false, provider: null, model: null })]);
+    settle();
+    expect(el.querySelector('[data-test="ai-off-hint"]')!.textContent).toContain('EASYBI_AI_METADATA_ENABLED');
+    expect(el.querySelector('[data-test="ai-channel"]')).toBeNull();
+    discardPeriodicTasks();
   }));
 
   it('starts a job for one schema, follows its progress and reloads when done', fakeAsync(() => {
