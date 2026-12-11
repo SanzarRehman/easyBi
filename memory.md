@@ -38,6 +38,16 @@ over the BRD.
     conversations, eval) runs on a hosted API model; ingestion and metadata building (table descriptions,
     glossary drafts, embeddings) may run on a local model. Each channel has its own provider, URL, key, model and
     rate limit.
+    - Built on branch `server/ai-channels`. `easybi.ai.*` (EASYBI_AI_*) stays the interactive channel;
+      `easybi.ai.metadata.*` (EASYBI_AI_METADATA_*) is the metadata channel. Routing is by `AiGateway.Feature`:
+      ASK and EXPLAIN go to interactive; TABLE_DESCRIPTION, GLOSSARY_DRAFT and EMBEDDING go to metadata.
+    - EASYBI_AI_METADATA_ENABLED blank means the metadata features use the interactive settings (only
+      EASYBI_AI_METADATA_EMBEDDING_MODEL applies); `true` gives the channel its own settings; `false` turns it off.
+    - The embedding model is `easybi.ai.metadata.embedding-model`, else `easybi.ai.embedding-model`. Ask's question
+      is embedded on the metadata channel. Vectors of another model or dimension are ignored (status
+      REINDEX_REQUIRED) until a rebuild. The guard keys on the model name only.
+    - A model on the server host is `http://host.docker.internal:<port>/v1`, and it must listen on the docker
+      bridge (Ollama: `OLLAMA_HOST=0.0.0.0`, firewalled). See backend/README.md, "Two AI channels".
 - **Look and feel:**
   - Features inspired by AWS Quick: chat-first Home, Spaces, Library, Feed, Routines.
   - A Power BI-style left rail with large icons.
@@ -86,8 +96,9 @@ over the BRD.
   data is refused while that account is privileged. The backend grants it every existing `conn_*` schema at startup.
 - **Neo4j** runs in the server stack with no published port, a 768 MB memory limit and its own password.
   - `deploy.sh` appends missing new settings to an existing `deploy/.env` and never changes existing values. These
-    are EASYBI_NEO4J_PASSWORD, EASYBI_GRAPH_SCOPE_SCHEMAS, EASYBI_AI_EMBEDDING_MODEL and
-    EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS.
+    are EASYBI_NEO4J_PASSWORD, EASYBI_GRAPH_SCOPE_SCHEMAS, EASYBI_AI_EMBEDDING_MODEL,
+    EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS and (blank) EASYBI_AI_METADATA_ENABLED, _PROVIDER, _BASE_URL, _API_KEY,
+    _MODEL and _EMBEDDING_MODEL.
 - **Secrets** live only in `deploy/.env` (mode 600, gitignored), which `deploy.sh` generates on first run. Losing
   `EASYBI_SECRET_KEY` makes stored connection passwords unreadable.
 - **Demo users** are `bi.admin` (admin), `north.analyst` and `south.viewer`. The password is in `deploy/.env`;
@@ -204,7 +215,9 @@ over the BRD.
     - Copy policy link is written after the data commit; previous-period values read already-filtered rows.
     - Custom SQL warnings vanish after save, and renaming a column drops its policy.
     - Container memory limits (about 4.8 GB) are high for the shared 7.7 GB host.
-  - A real AI provider: the owner chooses one and sets the key in `deploy/.env`.
+  - A real AI provider: the owner chooses one and sets the key in `deploy/.env`, plus (optionally) a local model
+    for the metadata channel.
+  - Review and merge branch `server/ai-channels` (two AI channels).
   - Ask the owner about the default for tables without a row policy (ALLOW or DENY).
 
 ## Rules for working here

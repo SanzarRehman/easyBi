@@ -8,7 +8,8 @@ The AI features (table/column descriptions, "ask a question", "explain this resu
 When off, every AI endpoint answers `503 AI assistant is not configured` and `GET /api/ai/status` returns
 `{"enabled": false, ...}`.
 
-Configure the assistant with environment variables only. Never put keys in property files or in the repository.
+The assistant has **two channels** (see [Two AI channels](#two-ai-channels)): `easybi.ai.*` is the interactive
+channel, `easybi.ai.metadata.*` the metadata channel. Configure them with environment variables only. Never put keys in property files or in the repository.
 The API key is never logged, never returned by any endpoint and never put in a URL.
 
 ### Properties
@@ -20,16 +21,24 @@ The API key is never logged, never returned by any endpoint and never put in a U
 | `easybi.ai.base-url` | `EASYBI_AI_BASE_URL` | per provider | Always overrides the preset. Required for `OPENAI_COMPATIBLE`. |
 | `easybi.ai.api-key` | `EASYBI_AI_API_KEY` | none | Required for `OPENAI` and `GEMINI`, optional for `OPENAI_COMPATIBLE`. |
 | `easybi.ai.model` | `EASYBI_AI_MODEL` | none | Required. There is no default model. |
-| `easybi.ai.embedding-model` | `EASYBI_AI_EMBEDDING_MODEL` | none | Embedding model for hybrid retrieval (see [Hybrid retrieval](#hybrid-retrieval-and-embeddings)). None: Ask is keyword-only. |
+| `easybi.ai.embedding-model` | `EASYBI_AI_EMBEDDING_MODEL` | none | Fallback for `easybi.ai.metadata.embedding-model` (embeddings run on the metadata channel; see [Hybrid retrieval](#hybrid-retrieval-and-embeddings)). None in either: Ask is keyword-only. |
 | `easybi.ai.timeout-seconds` | `EASYBI_AI_TIMEOUT_SECONDS` | `60` | Per-request timeout. A timeout returns 504. |
 | `easybi.ai.max-output-tokens` | `EASYBI_AI_MAX_OUTPUT_TOKENS` | `2048` | Output token limit sent to the provider. |
 | `easybi.ai.temperature` | `EASYBI_AI_TEMPERATURE` | per provider | A number 0–2, or `none` to leave it out. |
 | `easybi.ai.token-limit-param` | `EASYBI_AI_TOKEN_LIMIT_PARAM` | per provider | `MAX_TOKENS`, `MAX_COMPLETION_TOKENS` or `NONE` (OpenAI-style providers). |
 | `easybi.ai.response-format` | `EASYBI_AI_RESPONSE_FORMAT` | per provider | `JSON_OBJECT`, `JSON_SCHEMA` or `NONE`. |
-| `easybi.ai.rate-limit-per-minute` | `EASYBI_AI_RATE_LIMIT_PER_MINUTE` | `30` | AI requests per user per minute; more returns 429. |
+| `easybi.ai.rate-limit-per-minute` | `EASYBI_AI_RATE_LIMIT_PER_MINUTE` | `30` | Interactive requests per user per minute; more returns 429. |
 | `easybi.ai.gemini.api-version` | `EASYBI_AI_GEMINI_API_VERSION` | `v1` | Interactions API version path segment (for example `v1beta`). |
 | `easybi.ai.gemini.api-revision` | `EASYBI_AI_GEMINI_API_REVISION` | none | Sent as the `Api-Revision` header when set (for example `2026-05-20`). |
 | `easybi.ai.gemini.thinking-level` | `EASYBI_AI_GEMINI_THINKING_LEVEL` | none | `minimal`, `low`, `medium`, `high` or `xhigh`; left out when unset. |
+| `easybi.ai.metadata.enabled` | `EASYBI_AI_METADATA_ENABLED` | blank | Metadata channel switch. Blank: not configured, metadata features use the interactive channel. `true`: its own provider with the settings below. `false`: metadata features off. |
+| `easybi.ai.metadata.provider` | `EASYBI_AI_METADATA_PROVIDER` | `OPENAI_COMPATIBLE` | As `easybi.ai.provider`. |
+| `easybi.ai.metadata.base-url` | `EASYBI_AI_METADATA_BASE_URL` | per provider | As `easybi.ai.base-url`. |
+| `easybi.ai.metadata.api-key` | `EASYBI_AI_METADATA_API_KEY` | none | As `easybi.ai.api-key`. |
+| `easybi.ai.metadata.model` | `EASYBI_AI_METADATA_MODEL` | none | Chat model for descriptions and glossary drafts. Required when enabled. |
+| `easybi.ai.metadata.embedding-model` | `EASYBI_AI_METADATA_EMBEDDING_MODEL` | `easybi.ai.embedding-model` | Embedding model for documents and Ask's questions. Applies even while `enabled` is blank. |
+| `easybi.ai.metadata.timeout-seconds`, `max-output-tokens`, `temperature`, `token-limit-param`, `response-format`, `gemini.api-version`, `gemini.api-revision`, `gemini.thinking-level` | `EASYBI_AI_METADATA_TIMEOUT_SECONDS`, `..._MAX_OUTPUT_TOKENS`, `..._TEMPERATURE`, `..._TOKEN_LIMIT_PARAM`, `..._RESPONSE_FORMAT`, `..._GEMINI_API_VERSION`, `..._GEMINI_API_REVISION`, `..._GEMINI_THINKING_LEVEL` | per provider | As the `easybi.ai.*` settings of the same name. Blank means the provider default, not the interactive value. |
+| `easybi.ai.metadata.rate-limit-per-minute` | `EASYBI_AI_METADATA_RATE_LIMIT_PER_MINUTE` | `easybi.ai.rate-limit-per-minute` | Metadata requests per user per minute (its own counter). |
 | `easybi.ai.descriptions.include-sample-values` | `EASYBI_AI_DESCRIPTIONS_SAMPLE_VALUES` | `false` | Send up to 3 short sample values per visible, unmasked column when describing a table. |
 | `easybi.ai.explain.send-result-data` | `EASYBI_AI_EXPLAIN_SEND_RESULT_DATA` | `true` | Send result rows (already secured for the user) when explaining a result. |
 | `easybi.ai.explain.max-rows` | `EASYBI_AI_EXPLAIN_MAX_ROWS` | `200` | Rows sent when explaining. |
@@ -104,6 +113,50 @@ export EASYBI_AI_MODEL=<the model name the server serves>
 
 Requests go to `POST {base-url}/chat/completions`. If the server does not support `response_format`, set
 `EASYBI_AI_RESPONSE_FORMAT=NONE`. EasyBi still reads the first JSON object out of the answer.
+
+### Two AI channels
+
+The server runs Ask on a hosted API model, but ingestion and metadata building may run on a local model. So there
+are two independent channels, each with its own settings, provider client and per-user rate limiter:
+
+| Channel | Properties | Features (`AiGateway.Feature`) |
+|---|---|---|
+| interactive | `easybi.ai.*` | `ASK` (Ask, its table selection and repair loop, conversations, Home, the eval harness), `EXPLAIN` (explain, feed narratives, daily briefing) |
+| metadata | `easybi.ai.metadata.*` | `TABLE_DESCRIPTION` (single tables and description jobs), `GLOSSARY_DRAFT`, `EMBEDDING` (documents **and** Ask's question vector) |
+
+- **Backward compatible.** Existing `EASYBI_AI_*` settings keep working: with `EASYBI_AI_METADATA_ENABLED` blank,
+  the metadata channel uses the interactive settings (still with its own rate counter). Only
+  `EASYBI_AI_METADATA_EMBEDDING_MODEL` applies in that case; other metadata settings are ignored with a warning.
+- **Independent switches.** `EASYBI_AI_ENABLED=false` with `EASYBI_AI_METADATA_ENABLED=true` gives descriptions,
+  drafts and embeddings on a local model while Ask is off; `EASYBI_AI_METADATA_ENABLED=false` turns metadata
+  features off while Ask stays on. An enabled channel with invalid settings stops startup, naming its properties.
+- **Startup log.** One line per channel: provider and models, never keys or URLs.
+- **Audit.** Every `AI_REQUEST` event carries `channel` (`INTERACTIVE` or `METADATA`).
+- **Status.** `GET /api/ai/status` returns `enabled` (any channel on), `provider` and `model` (the interactive
+  channel's), the caller's `features`, and `channels[]`: `name`, `enabled`, `provider`, `model`, `embeddingModel`,
+  `sharedWithInteractive` and the routed `features`. Never a base URL or key.
+- **Embeddings.** Ask's question is embedded on the metadata channel with the same model as the stored documents,
+  or the vectors would not be comparable. See the model guard under [Hybrid retrieval](#hybrid-retrieval-and-embeddings).
+
+**Local model on the server (Ollama example).** Ollama serves an OpenAI-compatible API at `/v1`:
+
+```sh
+# deploy/.env
+EASYBI_AI_METADATA_ENABLED=true
+EASYBI_AI_METADATA_PROVIDER=OPENAI_COMPATIBLE
+EASYBI_AI_METADATA_BASE_URL=http://host.docker.internal:11434/v1
+EASYBI_AI_METADATA_MODEL=llama3.1:8b           # any chat model pulled into Ollama
+EASYBI_AI_METADATA_EMBEDDING_MODEL=nomic-embed-text
+EASYBI_AI_METADATA_TIMEOUT_SECONDS=180          # local models are slower
+# EASYBI_AI_METADATA_RESPONSE_FORMAT=NONE       # if the server rejects response_format
+```
+
+The backend container reaches the host as `host.docker.internal` (`extra_hosts: host.docker.internal:host-gateway`
+in `deploy/docker-compose.prod.yml`). On Linux that address is the docker bridge, so the model server must listen
+there, not only on 127.0.0.1: for Ollama set `OLLAMA_HOST=0.0.0.0:11434` (or the bridge address, e.g.
+`172.17.0.1:11434`) in its systemd unit, and keep the port closed to the internet with the firewall (allow only
+the docker subnets, for example `ufw allow from 172.16.0.0/12 to any port 11434`). vLLM: `--host 0.0.0.0`;
+LM Studio: "Serve on local network". After changing the embedding model, rebuild the embeddings.
 
 ### Errors from the provider
 
@@ -191,7 +244,9 @@ Ask finds candidate tables and datasets with three ranked lists, fused by recipr
 3. **Glossary pins**: tables mapped to approved glossary terms found in the question. Their weight (3 by default)
    keeps them first.
 
-Without an embedding model, or when embedding the question fails, Ask uses lists 1 and 3 only; nothing breaks and
+Embeddings run on the metadata channel (model `easybi.ai.metadata.embedding-model`, else
+`easybi.ai.embedding-model`); the question is embedded there too, with the same model as the documents. Without an
+embedding model, or when embedding the question fails, Ask uses lists 1 and 3 only; nothing breaks and
 `GET /api/ai/embeddings/status` says why (`retrievalMode: KEYWORD_ONLY` with a `reason`).
 
 **What is embedded.** Active catalog tables (name, words of the name, description, up to 120 column names),
@@ -206,6 +261,13 @@ dimension changed, removes the vectors of objects that are gone and of other mod
 index per dimension: HNSW by default (`vector(n)` up to 2,000 dimensions, `halfvec(n)` up to 4,000; above that,
 search is exact). The migration enables the `vector` extension when the database allows it. Without pgvector,
 embeddings are unavailable and Ask stays keyword-only. The platform image `pgvector/pgvector:pg17` has it.
+
+**Model guard.** Search only compares vectors stored under the configured embedding model and with the question's
+length. Vectors of another model (for example after moving embeddings to a local model), or stored with another
+length than `easybi.ai.embeddings.dimensions`, are ignored: the status says `reason: REINDEX_REQUIRED` and Ask stays
+keyword-only until a rebuild, which removes the old rows. A question vector whose length differs from the stored
+one is dropped (logged) rather than compared. The guard keys on the model name: the same name served by another
+provider counts as the same model, so rebuild with `full: true` after such a switch.
 
 **Jobs.** A rebuild is a background job (one at a time). Texts are sent in batches of `batch-size`, at most
 `requests-per-minute` requests, with `max-retries` retries and growing pauses on errors. Bad credentials, a
@@ -255,7 +317,7 @@ Endpoints (`PLATFORM_ADMIN` or `DATA_ADMIN`):
 
 | Method and path | Answer |
 |---|---|
-| `GET /api/ai/embeddings/status` | `{available, retrievalMode: HYBRID\|KEYWORD_ONLY, reason, message, provider, model, configuredDimensions, dimension, pgvector, indexType, indexPresent, scopeSchemas, objects: [{type, total, embedded}], lastJob, retrieval: {rrfK, keywordWeight, vectorWeight, glossaryWeight, vectorPool, minDatasetSimilarity}}`. `reason`: `AI_DISABLED`, `NO_EMBEDDING_MODEL`, `PROVIDER_UNSUPPORTED`, `PGVECTOR_MISSING`, `NOT_EMBEDDED` or null. `type`: `TABLE`, `COLUMN`, `GLOSSARY_TERM`, `DATASET`, `DATASET_FIELD`. |
+| `GET /api/ai/embeddings/status` | `{available, retrievalMode: HYBRID\|KEYWORD_ONLY, reason, message, provider, model, configuredDimensions, dimension, pgvector, indexType, indexPresent, scopeSchemas, objects: [{type, total, embedded}], lastJob, retrieval: {rrfK, keywordWeight, vectorWeight, glossaryWeight, vectorPool, minDatasetSimilarity}}`. `reason`: `AI_DISABLED`, `NO_EMBEDDING_MODEL`, `PROVIDER_UNSUPPORTED`, `PGVECTOR_MISSING`, `NOT_EMBEDDED`, `REINDEX_REQUIRED` or null; `provider` and `model` are the metadata channel's. `type`: `TABLE`, `COLUMN`, `GLOSSARY_TERM`, `DATASET`, `DATASET_FIELD`. |
 | `POST /api/ai/embeddings/rebuild` | Body optional `{"full": true}` (re-embed everything). 202 with the job: `{id, status: RUNNING\|SUCCEEDED\|FAILED\|CANCELLED, model, fullRebuild, triggeredBy, total, processed, embedded, unchanged, removed, failed, requests, dimension, cancelRequested, startedAt, finishedAt, lastError}`. 409 when a job is running, no embedding model is configured or pgvector is missing; 503 when the assistant is off. |
 | `GET /api/ai/embeddings/jobs?limit=20` | Latest jobs, newest first. |
 | `GET /api/ai/embeddings/jobs/{id}` | One job (404 if unknown). |
