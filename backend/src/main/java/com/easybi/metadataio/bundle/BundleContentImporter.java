@@ -188,7 +188,8 @@ class BundleContentImporter {
             TableRef table = catalog.requireTable(t.connection(), t.schema(), t.table());
             boolean base = t.parentAlias() == null;
             tables.add(new TableRequest(t.alias(), table.id(), t.parentAlias(), base ? null : t.joinType(),
-                    base ? null : t.cardinality(), base ? null : t.joinColumns()));
+                    base ? null : t.cardinality(), base ? null : t.joinColumns(),
+                    base ? null : t.rangeConditions()));
         }
         return tables;
     }
@@ -220,7 +221,8 @@ class BundleContentImporter {
     /** What makes two dataset table lists the same, ignoring catalog state. */
     static List<List<Object>> tableShape(List<DatasetTable> tables) {
         return tables.stream().map(t -> List.<Object>of(t.alias(), t.tableId(), Objects.toString(t.parentAlias()),
-                Objects.toString(t.joinType()), Objects.toString(t.cardinality()), t.joinColumns())).toList();
+                Objects.toString(t.joinType()), Objects.toString(t.cardinality()), t.joinColumns(),
+                t.rangeConditions())).toList();
     }
 
     static List<List<Object>> fieldShape(List<DatasetField> fields) {

@@ -215,6 +215,10 @@ export interface UnverifiedJoin {
   relationship: string | null;
   relationshipId: number | null;
   relationshipState: RelState | null;
+  /** EQUALITY for key joins; RANGE and CROSS joins can never be verified (absent from older servers). */
+  kind?: 'EQUALITY' | 'RANGE' | 'CROSS';
+  /** For RANGE and CROSS joins: the join conditions in words. */
+  conditions?: string[];
 }
 
 export type DatasetWithJoins = Dataset & { unverifiedJoins?: UnverifiedJoin[] };

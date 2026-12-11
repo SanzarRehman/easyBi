@@ -87,6 +87,14 @@ public final class CustomSql {
         if (sql.indexOf('\0') >= 0) {
             throw error("INVALID_SQL", "The SQL contains a NUL character", null);
         }
+        // Engines disagree on what control characters end (MySQL: '--' then any control character starts a
+        // comment), so the checks here could read the SQL differently from the engine: none are allowed.
+        for (int i = 0; i < sql.length(); i++) {
+            char c = sql.charAt(i);
+            if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r') || c == 0x7f) {
+                throw error("INVALID_SQL", "The SQL contains a control character", i);
+            }
+        }
         Flavor flavor = flavor(dialect);
         String text = withoutTrailingSemicolons(sql);
         checkReadings(text, flavor);
@@ -324,10 +332,29 @@ public final class CustomSql {
         return tag.length() > 2 && Character.isDigit(tag.charAt(1)) ? null : tag;
     }
 
+    /** {@code U&} directly followed by a quoted name or string, as PostgreSQL reads a Unicode escape. */
+    private static boolean unicodeEscaped(List<Token> tokens, int i) {
+        if (i + 2 >= tokens.size()) {
+            return false;
+        }
+        Token u = tokens.get(i);
+        Token amp = tokens.get(i + 1);
+        Token quoted = tokens.get(i + 2);
+        return u.kind() == Kind.WORD && u.text().equalsIgnoreCase("u") && amp.symbol('&')
+                && (quoted.kind() == Kind.QUOTED || quoted.kind() == Kind.STRING)
+                && amp.position() == u.position() + 1 && quoted.position() == amp.position() + 1;
+    }
+
     private static void checkTokens(List<Token> tokens) {
         for (int i = 0; i < tokens.size(); i++) {
             Token t = tokens.get(i);
             Token next = i + 1 < tokens.size() ? tokens.get(i + 1) : null;
+            if (unicodeEscaped(tokens, i)) {
+                // PostgreSQL U&"..." / U&'...' decode escapes (U&"pg_read\005ffile"), so a name checked here as
+                // written could name a different function: they are not allowed at all.
+                throw error("UNICODE_ESCAPE", "Unicode escape strings and names (U&\"...\", U&'...') are not "
+                        + "allowed in custom SQL; write the characters themselves", t.position());
+            }
             if (t.symbol(';')) {
                 throw error("MULTIPLE_STATEMENTS", "Write exactly one statement (no ';' between statements)",
                         t.position());

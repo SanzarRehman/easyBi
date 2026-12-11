@@ -12,7 +12,6 @@ import {
   FIELD_ROLES,
   FieldFormat,
   FieldRole,
-  JOIN_TYPES,
   JoinType,
   SuggestedJoin,
 } from '@core/api/models';
@@ -51,6 +50,9 @@ import {
   fieldKey,
   formulaRequest,
   joinColumnsText,
+  joinText,
+  joinTypeChoices,
+  joinTypeLabel,
   openSuggestions,
   removeFormula,
   putFormula,
@@ -141,9 +143,11 @@ export class DatasetBuilderComponent {
   protected readonly roles = FIELD_ROLES;
   protected readonly aggregations = AGGREGATIONS;
   protected readonly formats = FIELD_FORMATS;
-  protected readonly joinTypes = JOIN_TYPES;
   protected readonly cardLabel = cardinalityLabel;
   protected readonly columnsText = joinColumnsText;
+  protected readonly joinLabel = joinTypeLabel;
+  protected readonly joinChoices = joinTypeChoices;
+  protected readonly onText = joinText;
   protected readonly key = fieldKey;
   protected readonly kindLabels = KIND_LABELS;
 
@@ -398,7 +402,8 @@ export class DatasetBuilderComponent {
     if (!d) return;
     const data: ManualJoinData = {
       parentAlias,
-      parents: d.tables.map((t) => ({
+      // No table can be joined below a FULL OUTER joined one.
+      parents: d.tables.filter((t) => t.joinType !== 'FULL').map((t) => ({
         alias: t.alias,
         label: `${t.alias} (${t.schema}.${t.table})`,
         columns: d.fields.filter((f) => f.tableAlias === t.alias).map((f) => f.column),

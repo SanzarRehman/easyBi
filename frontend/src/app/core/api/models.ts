@@ -480,7 +480,10 @@ export interface ApiFieldError {
 // ---- Semantic layer: datasets (/api/datasets) --------------------------------------------------------------------
 
 export type DatasetStatus = 'DRAFT' | 'PUBLISHED';
-export type JoinType = 'INNER' | 'LEFT';
+/** FULL keeps unmatched rows of both tables; CROSS pairs every row with every row of a small table. */
+export type JoinType = 'INNER' | 'LEFT' | 'FULL' | 'CROSS';
+/** How a range condition compares: `parent <op> child`, or BETWEEN `child.start <= parent < child.end`. */
+export type RangeOperator = 'BETWEEN' | 'LT' | 'LTE' | 'GT' | 'GTE';
 export type Cardinality = 'MANY_TO_ONE' | 'ONE_TO_MANY' | 'ONE_TO_ONE';
 export type Relationship = 'FOREIGN_KEY' | 'MANUAL';
 export type FieldRole = 'DIMENSION' | 'MEASURE';
@@ -491,6 +494,9 @@ export type FieldAccess = 'VISIBLE' | 'MASKED' | 'HIDDEN';
 export type JoinDirection = 'OUTGOING' | 'INCOMING';
 
 export const JOIN_TYPES: readonly JoinType[] = ['LEFT', 'INNER'];
+/** Every join type a hand-declared join can use. */
+export const MANUAL_JOIN_TYPES: readonly JoinType[] = ['LEFT', 'INNER', 'FULL', 'CROSS'];
+export const RANGE_OPERATORS: readonly RangeOperator[] = ['BETWEEN', 'LT', 'LTE', 'GT', 'GTE'];
 export const CARDINALITIES: readonly Cardinality[] = ['MANY_TO_ONE', 'ONE_TO_MANY', 'ONE_TO_ONE'];
 export const FIELD_ROLES: readonly FieldRole[] = ['DIMENSION', 'MEASURE'];
 export const AGGREGATIONS: readonly Aggregation[] = ['NONE', 'SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'COUNT_DISTINCT'];
@@ -499,6 +505,18 @@ export const FIELD_FORMATS: readonly FieldFormat[] = ['NUMBER', 'CURRENCY', 'PER
 export interface JoinColumn {
   parentColumn: string;
   childColumn: string;
+}
+
+/**
+ * A non-equality join condition between columns (numbers, or dates and timestamps). BETWEEN uses `childEndColumn`:
+ * the end is exclusive unless `endInclusive`, and an empty end is open-ended.
+ */
+export interface RangeCondition {
+  parentColumn: string;
+  operator: RangeOperator;
+  childColumn: string;
+  childEndColumn?: string | null;
+  endInclusive?: boolean | null;
 }
 
 export interface DatasetListItem {
@@ -531,6 +549,8 @@ export interface DatasetTable {
   relationship: Relationship | null;
   constraintName: string | null;
   joinColumns: JoinColumn[];
+  /** Range conditions of the join (absent from older servers). */
+  rangeConditions?: RangeCondition[];
 }
 
 export interface DatasetField {
@@ -644,6 +664,8 @@ export interface DatasetTableRequest {
   joinType?: JoinType | null;
   cardinality?: Cardinality | null;
   joinColumns?: JoinColumn[] | null;
+  /** INNER or LEFT joins only; sent only when there are some. */
+  rangeConditions?: RangeCondition[] | null;
 }
 
 export interface DatasetFieldRequest {

@@ -354,6 +354,34 @@ reserved first, so a generated name never takes one.
 If two fields are given the same name explicitly, the request fails with 400. The message names both fields, for
 example `Two fields are named 'name': p.name (wf.procdef) and t.name (wf.task); give them different names`.
 
+### Join types and range conditions
+
+Each joined table in `tables` is `{alias, tableId, parentAlias, joinType, cardinality, joinColumns,
+rangeConditions}`. A table that one foreign key links to its parent needs only `alias`, `tableId` and
+`parentAlias`. Every other join is `MANUAL` and needs `joinType` (and `cardinality`, except as noted below).
+
+| `joinType` | Conditions | Security | Limits |
+|---|---|---|---|
+| `LEFT`, `INNER` | `joinColumns` (key equality) and/or `rangeConditions` | The joined table's row policy goes in its `ON` clause | — |
+| `FULL` | `joinColumns` only | Each side is read as a derived table that applies its own row policy and leaves hidden columns out; the two filtered results are then full-joined on the keys alone, so rows outside either policy never appear, matched or not, and the base table's policy is not put in `WHERE` (rows only the joined side has are kept) | The FULL-joined table must be a leaf (no table joins to it). Not on MySQL or MariaDB, which have no `FULL OUTER JOIN`: saving such a dataset there answers `400`, and a query of an older dataset answers `400 JOIN_NOT_SUPPORTED`. We reject rather than emulate (a `LEFT … UNION … RIGHT` rewrite would have to repeat every policy and filter twice). |
+| `CROSS` | none (`joinColumns` and `rangeConditions` must be empty) | The crossed table's row policy goes in `ON` (`on <policy>`, else `on true`); like `INNER`, a restricted crossed table that a query does not use still restricts it through `EXISTS` | At most `easybi.dataset.cross-join-max-rows` rows (default 1,000), checked when the dataset is saved: from the catalog row estimate, or else with a capped count on the source (`select count(*) from (select 1 … limit cap + 1)`). Larger tables answer `400`. `cardinality` defaults to `ONE_TO_MANY`. |
+
+A **range condition** is `{parentColumn, operator, childColumn, childEndColumn, endInclusive}` and compares columns
+only, never expressions:
+
+- `LT`, `LTE`, `GT`, `GTE` read `parent.parentColumn <op> child.childColumn`.
+- `BETWEEN` reads `child.childColumn <= parent.parentColumn < child.childEndColumn`. The start is inclusive. The
+  end is exclusive unless `endInclusive: true`. A `NULL` end is open-ended (for example "valid until further
+  notice"); a `NULL` start never matches. `childEndColumn` is required for `BETWEEN` and refused otherwise.
+- Both sides must be numbers, or dates and timestamps (`400` otherwise). At most 5 conditions per join.
+- Range joins are `INNER` or `LEFT`, always `MANUAL`. Their cardinality defaults to `MANY_TO_ONE`, but EasyBI treats
+  it as unknown: a SUM, AVG or COUNT on either side of a range or CROSS join gets the fan-out warning.
+
+Every column a join compares (key columns, range columns, both ends of `BETWEEN`) goes through the column policy
+check: a hidden or masked one makes queries that need the join fail with `403 JOIN_KEY_RESTRICTED`. Range and CROSS
+joins are never backed by a verified relationship, so publishing needs a reviewer's acknowledgement (see
+[Dataset publish guard](#dataset-publish-guard)).
+
 ### Calculated fields on a dataset
 
 The same three endpoints take an optional `calculatedFields` list (at most 200). Each one is written in the
@@ -942,7 +970,14 @@ CSV, Excel and API data is loaded into the **managed data store**, a PostgreSQL 
 (`easybi.datastore.url`), one schema `conn_<key>` per connection. A load streams rows with `COPY` into a new
 table and swaps it in within one transaction, so readers see the old or the new data and a failed load changes
 nothing. Queries on imported data use a separate read-only pool (optionally a separate account,
-`easybi.datastore.read-username`, granted `SELECT` after each load). After a successful load the connection's
+`easybi.datastore.read-username`, granted `SELECT` after each load, and at startup on every table imported before).
+**Custom SQL tables on imported data need that separate account, and it must not be a superuser** (nor a member of
+`pg_read_all_data`, `pg_read_server_files` or `pg_execute_server_program`): custom SQL runs as written, so as a
+superuser it could read password hashes or server files. Until then they are refused with 409, at save and at
+query time. The server stack (`deploy.sh`) creates `easybi_reader` for this. For local dev, create it once in the
+store database and set `EASYBI_DATASTORE_READ_USERNAME` / `_PASSWORD`:
+`create role easybi_reader login password '…'; grant connect on database easybi_data to easybi_reader;`.
+After a successful load the connection's
 catalog is rescanned. Uploaded files live in `easybi.connectors.files.temp-dir` only until imported (or
 `upload-ttl-minutes`); originals are never kept and leftovers are deleted at startup.
 
@@ -1015,7 +1050,7 @@ style egress rules in the network for strict environments.
 | `easybi.secrets.key` | `EASYBI_SECRET_KEY` | none | Base64 32-byte key for connection secrets. |
 | `easybi.datastore.url` | `EASYBI_DATASTORE_URL` | none | PostgreSQL JDBC URL of the managed data store; blank disables file and API connections. |
 | `easybi.datastore.username` / `password` | `EASYBI_DATASTORE_USERNAME` / `_PASSWORD` | none | Owner account (creates schemas and tables). |
-| `easybi.datastore.read-username` / `read-password` | `EASYBI_DATASTORE_READ_USERNAME` / `_PASSWORD` | none | Optional query account. |
+| `easybi.datastore.read-username` / `read-password` | `EASYBI_DATASTORE_READ_USERNAME` / `_PASSWORD` | none | Query account, without superuser rights; required for custom SQL on imported data. |
 | `easybi.datastore.max-pool-size` | `EASYBI_DATASTORE_MAX_POOL` | `4` | Read pool size. |
 | `easybi.datastore.statement-timeout-seconds` | `EASYBI_DATASTORE_STATEMENT_TIMEOUT` | `120` | Query timeout on imported data. |
 | `spring.servlet.multipart.max-file-size`, `easybi.connectors.files.max-upload-mb` | `EASYBI_UPLOAD_MAX_MB` | `100` | Upload limit (413 above it). |
@@ -1168,7 +1203,8 @@ Unbacked joins are handled as follows:
 
 - **Reporting:** they appear in the dataset detail and in `validate` as `unverifiedJoins`, plus a `warnings` entry.
   Each entry is `{alias, parentAlias, parentTableId, parentTable, parentColumns, tableId, table, columns,
-  cardinality, relationship, relationshipId, relationshipState}`.
+  cardinality, relationship, relationshipId, relationshipState, kind, conditions}`. `kind` is `EQUALITY` for key
+  joins, `RANGE` or `CROSS` otherwise; `conditions` describes range and CROSS joins in words.
 - **Publishing:** `POST /api/datasets/{id}/publish` then answers `409` with the same list in the problem's
   `unverifiedJoins` property. Publishing with the body `{"acknowledgeUnverifiedJoins": true}` records each join
   instead:
@@ -1177,6 +1213,11 @@ Unbacked joins are handled as follows:
 
   This is audited as `RELATIONSHIP_ACKNOWLEDGED`.
 - **Rejected joins:** a join a reviewer rejected cannot be acknowledged (`409`).
+- **Range and CROSS joins:** the registry and the graph hold key equality only, so these joins are always
+  unverified. Acknowledging them records nothing in the registry, and each publish needs the acknowledgement again.
+- **Who acknowledges:** only a data steward, data administrator or platform administrator (`403` otherwise).
+- **Edits:** editing a published dataset cannot add a join that is not backed, including a new or changed range or
+  CROSS join (`409` with `unverifiedJoins`). Unpublish it first, or have the join verified.
 
 The body is optional, so existing clients that publish foreign-key joins are unaffected.
 
@@ -1408,7 +1449,9 @@ A JSON document (`easybi-bundle.json`), written without empty values:
  "workspaces": [{"key", "name", "description", "color", "icon", "members": [{"username", "role"}]}],
  "datasets": [{"key", "workspace", "name", "description", "status",
                "tables": [{"alias", "connection", "schema", "table", "parentAlias", "joinType", "cardinality",
-                           "joinColumns": [{"parentColumn", "childColumn"}]}],
+                           "joinColumns": [{"parentColumn", "childColumn"}],
+                           "rangeConditions": [{"parentColumn", "operator", "childColumn", "childEndColumn",
+                                                "endInclusive"}]}],
                "fields": [{"name", "tableAlias", "column", "label", "description", "role", "aggregation", "format"}],
                "calculatedFields": [{"name", "label", "description", "expression", "role", "aggregation",
                                      "format"}]}],

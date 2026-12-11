@@ -117,6 +117,18 @@ describe('UnverifiedJoinsDialogComponent', () => {
     expect(ref.close).toHaveBeenCalledWith(false);
   });
 
+  it('labels range and cross joins, which no relationship can back', () => {
+    const { el } = render([
+      unverified({ kind: 'RANGE', conditions: ['s.sold_on BETWEEN r.valid_from AND r.valid_to'] }),
+      unverified({ alias: 'c', kind: 'CROSS', conditions: [] }),
+    ]);
+    const list = el.querySelector('[data-test="uj-list"]')!.textContent!;
+    expect(list).toContain('Range join');
+    expect(list).toContain('s.sold_on BETWEEN r.valid_from AND r.valid_to');
+    expect(list).toContain('Cross join');
+    expect(list).not.toContain('Not in the registry');
+  });
+
   it('words a single join', () => {
     const { el } = render([unverified()]);
     expect(el.textContent).toContain('One join of “Tasks” is not backed');
@@ -148,6 +160,15 @@ describe('UnverifiedJoinsComponent', () => {
     expect(box.textContent).toContain('Not in the registry');
     expect(box.querySelector('a[href="/catalog/relationships?state=ALL&tableId=78"]')).not.toBeNull();
   }));
+
+  it('describes range and cross joins by their conditions', () => {
+    const el = render(['VIEWER'], [unverified({ kind: 'RANGE', conditions: ['s.day >= r.start'] }), unverified({ alias: 'c', kind: 'CROSS' })]);
+    const box = el.querySelector('[data-test="unverified-joins"]')!;
+    expect(box.textContent).toContain('s.day >= r.start');
+    expect(box.textContent).toContain('Range join');
+    expect(box.textContent).toContain('Cross join');
+    expect(box.textContent).toContain('each publish needs a reviewer');
+  });
 
   it('hides the link for others and everything when there is nothing to say', () => {
     let el = render(['VIEWER'], [unverified()]);

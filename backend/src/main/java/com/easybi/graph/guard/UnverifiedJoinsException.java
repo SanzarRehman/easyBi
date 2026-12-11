@@ -10,8 +10,13 @@ public class UnverifiedJoinsException extends RuntimeException {
 
     public UnverifiedJoinsException(List<UnverifiedJoin> joins) {
         super(joins.size() + (joins.size() == 1 ? " join is" : " joins are") + " not backed by a verified "
-                + "relationship. Ask a data steward to approve them, or publish again with "
-                + "acknowledgeUnverifiedJoins: true to record them as human-defined relationships.");
+                + "relationship. Ask a data steward to approve them, or (as a data steward or administrator) publish "
+                + "again with acknowledgeUnverifiedJoins: true to record them as human-defined relationships.");
+        this.joins = List.copyOf(joins);
+    }
+
+    public UnverifiedJoinsException(List<UnverifiedJoin> joins, String message) {
+        super(message);
         this.joins = List.copyOf(joins);
     }
 

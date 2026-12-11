@@ -4,6 +4,7 @@ import com.easybi.access.AccessPolicyService.ColumnAction;
 import com.easybi.access.AccessPolicyService.ColumnPolicy;
 import com.easybi.access.AccessPolicyService.RowPolicy;
 import com.easybi.common.ApiException;
+import com.easybi.connection.SourceRegistry;
 import com.easybi.identity.AppUser;
 import com.easybi.identity.Role;
 import java.util.ArrayList;
@@ -64,10 +65,13 @@ public class AccessPlanner {
     private final AccessPolicyService policies;
     private final AccessAttributeService attributes;
     private final UnrestrictedTables unrestrictedTables;
+    private final SourceRegistry sources;
 
     public AccessPlanner(JdbcClient jdbc, AccessPolicyService policies, AccessAttributeService attributes,
-                         @Value("${easybi.access.tables-without-row-policy:ALLOW}") UnrestrictedTables unrestricted) {
+                         @Value("${easybi.access.tables-without-row-policy:ALLOW}") UnrestrictedTables unrestricted,
+                         SourceRegistry sources) {
         this.jdbc = jdbc;
+        this.sources = sources;
         this.policies = policies;
         this.attributes = attributes;
         this.unrestrictedTables = unrestricted;
@@ -75,18 +79,22 @@ public class AccessPlanner {
 
     public TableAccessPlan plan(AppUser user, long tableId) {
         TableRef table = jdbc.sql("""
-                        select t.canonical_id, s.name as schema_name, t.name, t.object_type, v.run_sql
+                        select t.canonical_id, s.source_id, s.name as schema_name, t.name, t.object_type, v.run_sql
                         from bi_table t join bi_schema s on s.id = t.schema_id
                         left join bi_virtual_table v on v.catalog_table_id = t.id
                         where t.id = ? and t.status = 'ACTIVE'""")
                 .param(tableId)
-                .query((rs, i) -> new TableRef(rs.getString("canonical_id"), rs.getString("schema_name"),
+                .query((rs, i) -> new TableRef(rs.getString("canonical_id"), rs.getString("source_id"),
+                        rs.getString("schema_name"),
                         rs.getString("name"), rs.getString("object_type"), rs.getString("run_sql")))
                 .optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Table not found"));
         if ("VIRTUAL".equals(table.objectType()) && table.sql() == null) {
             throw new ApiException(HttpStatus.CONFLICT, "The custom SQL table " + table.schema() + "."
                     + table.name() + " no longer exists. Update the dataset.");
+        }
+        if (table.sql() != null) {
+            sources.requireCustomSqlAllowed(table.sourceId());
         }
 
         // A copy of a live table (import mode) also carries the source table's policies, so copying never widens
@@ -199,6 +207,7 @@ public class AccessPlanner {
     private record Inherited(String sourceCanonicalId, Map<String, String> columns) {
     }
 
-    private record TableRef(String canonicalId, String schema, String name, String objectType, String sql) {
+    private record TableRef(String canonicalId, String sourceId, String schema, String name, String objectType,
+                            String sql) {
     }
 }

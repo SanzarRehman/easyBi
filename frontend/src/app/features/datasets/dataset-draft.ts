@@ -20,6 +20,7 @@ import {
   FieldRole,
   JoinColumn,
   JoinType,
+  RangeCondition,
   Relationship,
   SuggestedField,
   SuggestedJoin,
@@ -36,6 +37,8 @@ export interface DraftTable {
   relationship: Relationship | null;
   constraintName: string | null;
   joinColumns: JoinColumn[];
+  /** Non-equality conditions of a hand-declared join (absent or empty for key joins). */
+  rangeConditions?: RangeCondition[];
 }
 
 export interface DraftField {
@@ -193,6 +196,8 @@ export interface ManualJoin {
   joinColumns: JoinColumn[];
   joinType: JoinType;
   cardinality: Cardinality;
+  /** INNER and LEFT joins only. */
+  rangeConditions?: RangeCondition[];
 }
 
 /** Adds a hand-declared join (no foreign key). */
@@ -208,7 +213,8 @@ export function addManualJoin(draft: Draft, join: ManualJoin): Draft {
     cardinality: join.cardinality,
     relationship: 'MANUAL',
     constraintName: null,
-    joinColumns: join.joinColumns.map((c) => ({ ...c })),
+    joinColumns: join.joinType === 'CROSS' ? [] : join.joinColumns.map((c) => ({ ...c })),
+    rangeConditions: join.joinType === 'CROSS' ? [] : (join.rangeConditions ?? []).map((r) => ({ ...r })),
   };
   return {
     ...draft,
@@ -312,6 +318,7 @@ export function buildRequest(draft: Draft): DatasetRequest {
             joinType: t.joinType,
             cardinality: t.cardinality,
             joinColumns: t.joinColumns.map((c) => ({ ...c })),
+            ...(t.rangeConditions?.length ? { rangeConditions: t.rangeConditions.map((r) => ({ ...r })) } : {}),
           },
     ),
     fields,
@@ -381,6 +388,7 @@ export function draftFromDataset(dataset: Dataset): Draft {
       relationship: t.relationship,
       constraintName: t.constraintName,
       joinColumns: t.joinColumns.map((c) => ({ ...c })),
+      ...(t.rangeConditions?.length ? { rangeConditions: t.rangeConditions.map((r) => ({ ...r })) } : {}),
     })),
     fields: dataset.fields.map(fieldFromDataset),
     calculatedFields: (dataset.calculatedFields ?? []).map((c) => ({
@@ -449,4 +457,36 @@ export function cardinalityLabel(c: Cardinality | null): string {
 
 export function joinColumnsText(columns: readonly JoinColumn[]): string {
   return columns.map((c) => `${c.parentColumn} = ${c.childColumn}`).join(', ');
+}
+
+const JOIN_TYPE_LABEL: Record<JoinType, string> = { LEFT: 'Left', INNER: 'Inner', FULL: 'Full outer', CROSS: 'Cross' };
+
+export function joinTypeLabel(t: JoinType | null): string {
+  return t ? JOIN_TYPE_LABEL[t] : '';
+}
+
+const RANGE_SYMBOL: Record<Exclude<RangeCondition['operator'], 'BETWEEN'>, string> = { LT: '<', LTE: '<=', GT: '>', GTE: '>=' };
+
+/** `parent.col BETWEEN child.from AND child.to (end exclusive)`, `parent.col < child.col`, … */
+export function rangeConditionText(parentAlias: string, childAlias: string, r: RangeCondition): string {
+  const p = `${parentAlias}.${r.parentColumn}`;
+  const c = `${childAlias}.${r.childColumn}`;
+  if (r.operator === 'BETWEEN') {
+    return `${p} between ${c} and ${childAlias}.${r.childEndColumn} (end ${r.endInclusive ? 'inclusive' : 'exclusive'}, open when empty)`;
+  }
+  return `${p} ${RANGE_SYMBOL[r.operator]} ${c}`;
+}
+
+/** The ON clause of a joined table in words: key columns, then range conditions; CROSS has none. */
+export function joinText(t: Pick<DraftTable, 'alias' | 'parentAlias' | 'joinType' | 'joinColumns' | 'rangeConditions'>): string {
+  if (t.joinType === 'CROSS') return 'every row (cross join)';
+  const parts = t.joinColumns.map((c) => `${t.parentAlias}.${c.parentColumn} = ${t.alias}.${c.childColumn}`);
+  for (const r of t.rangeConditions ?? []) parts.push(rangeConditionText(t.parentAlias ?? '', t.alias, r));
+  return parts.join(' and ');
+}
+
+/** The join types a table of the tree can switch to: CROSS stays CROSS, range joins are INNER or LEFT. */
+export function joinTypeChoices(t: Pick<DraftTable, 'joinType' | 'rangeConditions'>): JoinType[] {
+  if (t.joinType === 'CROSS') return ['CROSS'];
+  return t.rangeConditions?.length ? ['LEFT', 'INNER'] : ['LEFT', 'INNER', 'FULL'];
 }

@@ -11,6 +11,7 @@ import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.DatasetModel.RangeCondition;
 import com.easybi.dataset.DatasetModel.Relationship;
 import com.easybi.dataset.DatasetModel.Status;
 import com.easybi.dataset.DatasetResolver.Resolved;
@@ -25,15 +26,21 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Storage of datasets. A save replaces the dataset's tables and fields as a whole. */
 @Repository
 public class DatasetRepository {
 
-    private final JdbcClient jdbc;
+    private static final TypeReference<List<RangeCondition>> RANGES = new TypeReference<>() { };
 
-    public DatasetRepository(JdbcClient jdbc) {
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+
+    public DatasetRepository(JdbcClient jdbc, JsonMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
     }
 
     public long insert(long workspaceId, String name, String description, Resolved resolved, long userId) {
@@ -64,14 +71,15 @@ public class DatasetRepository {
             jdbc.sql("""
                             insert into bi_dataset_table (dataset_id, alias, table_id, ordinal, parent_alias, join_type,
                                                           cardinality, relationship, constraint_name, parent_columns,
-                                                          child_columns)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                                          child_columns, range_conditions)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb))""")
                     .params(id, t.alias(), t.tableId(), ordinal++, t.parentAlias(), name(t.joinType()),
                             name(t.cardinality()), name(t.relationship()), t.constraintName(),
                             t.base() ? null : t.joinColumns().stream().map(JoinColumn::parentColumn)
                                     .toArray(String[]::new),
                             t.base() ? null : t.joinColumns().stream().map(JoinColumn::childColumn)
-                                    .toArray(String[]::new))
+                                    .toArray(String[]::new),
+                            json.writeValueAsString(t.rangeConditions()))
                     .update();
         }
         ordinal = 0;
@@ -134,7 +142,7 @@ public class DatasetRepository {
         return jdbc.sql("""
                         select dt.alias, dt.table_id, s.name as schema_name, t.name as table_name, t.status,
                                dt.parent_alias, dt.join_type, dt.cardinality, dt.relationship, dt.constraint_name,
-                               dt.parent_columns, dt.child_columns
+                               dt.parent_columns, dt.child_columns, dt.range_conditions
                         from bi_dataset_table dt
                         join bi_table t on t.id = dt.table_id
                         join bi_schema s on s.id = t.schema_id
@@ -152,7 +160,7 @@ public class DatasetRepository {
                             rs.getString("parent_alias"), enumOrNull(rs, "join_type", JoinType::valueOf),
                             enumOrNull(rs, "cardinality", Cardinality::valueOf),
                             enumOrNull(rs, "relationship", Relationship::valueOf), rs.getString("constraint_name"),
-                            columns);
+                            columns, json.readValue(rs.getString("range_conditions"), RANGES));
                 })
                 .list();
     }

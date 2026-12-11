@@ -152,6 +152,24 @@ public class SourceRegistry implements DisposableBean {
         }
     }
 
+    /**
+     * Custom SQL runs as written, so on imported data it must not run as an account that can read beyond the
+     * imported tables (password hashes, other databases' catalogs, server files): refused (409) while the managed
+     * store's read account is privileged. Live connections use their own read-only accounts.
+     */
+    public void requireCustomSqlAllowed(DataConnection connection) {
+        if (types.require(connection.type()) instanceof ImportConnector && store.readerIsPrivileged()) {
+            throw new ApiException(HttpStatus.CONFLICT, "Custom SQL on imported data is turned off: the data "
+                    + "store's query account has superuser rights. An administrator must set "
+                    + "easybi.datastore.read-username to a separate account without them.");
+        }
+    }
+
+    /** {@link #requireCustomSqlAllowed(DataConnection)} for the connection with this key, if it still exists. */
+    public void requireCustomSqlAllowed(String connectionKey) {
+        connections.findByKey(connectionKey).ifPresent(this::requireCustomSqlAllowed);
+    }
+
     /** Whether the connection is a live database (as opposed to imported data). */
     public boolean isLive(DataConnection connection) {
         return types.find(connection.type()).map(t -> t instanceof LiveDatabaseConnector).orElse(false);

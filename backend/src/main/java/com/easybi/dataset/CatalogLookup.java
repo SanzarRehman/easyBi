@@ -2,6 +2,9 @@ package com.easybi.dataset;
 
 import com.easybi.connector.ConnectorRegistry;
 import com.easybi.connector.ImportConnector;
+import com.easybi.connector.LiveDatabaseConnector;
+import com.easybi.connector.dialect.PostgresDialect;
+import com.easybi.connector.dialect.SqlDialect;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import java.sql.Array;
@@ -71,6 +74,18 @@ public class CatalogLookup {
     public boolean managedStore(String sourceId) {
         return jdbc.sql("select type from data_connection where key = ?").param(sourceId).query(String.class)
                 .optional().flatMap(types::find).map(t -> t instanceof ImportConnector).orElse(false);
+    }
+
+    /**
+     * The SQL dialect queries on the connection's tables are written in: the managed store's (PostgreSQL) for imported
+     * and copied data, the engine's for live databases, PostgreSQL for a connection that is not registered (the
+     * property-configured source).
+     */
+    public SqlDialect dialect(String sourceId) {
+        return jdbc.sql("select type from data_connection where key = ?").param(sourceId).query(String.class)
+                .optional().flatMap(types::find)
+                .map(t -> t instanceof LiveDatabaseConnector live ? live.dialect() : PostgresDialect.INSTANCE)
+                .orElse(PostgresDialect.INSTANCE);
     }
 
     public Optional<TableInfo> table(long tableId) {

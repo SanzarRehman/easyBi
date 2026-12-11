@@ -1,7 +1,10 @@
 package com.easybi.graph.guard;
 
 import com.easybi.common.ApiException;
+import com.easybi.dataset.DatasetApi.JoinKind;
 import com.easybi.dataset.DatasetApi.UnverifiedJoin;
+import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.RangeConditions;
 import com.easybi.dataset.DatasetModel.DatasetTable;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.graph.relationship.RelationshipModel;
@@ -11,10 +14,12 @@ import com.easybi.graph.relationship.RelationshipModel.State;
 import com.easybi.graph.relationship.RelationshipRepository;
 import com.easybi.graph.relationship.RelationshipService;
 import com.easybi.identity.AppUser;
+import com.easybi.identity.Role;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -28,6 +33,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class JoinGuard {
+
+    /** The roles that may review relationships (as {@code RelationshipController.REVIEWERS}). */
+    static final Set<Role> REVIEWER_ROLES = Set.of(Role.PLATFORM_ADMIN, Role.DATA_ADMIN, Role.DATA_STEWARD);
 
     private final JdbcClient jdbc;
     private final RelationshipRepository relationships;
@@ -46,7 +54,14 @@ public class JoinGuard {
         List<UnverifiedJoin> result = new ArrayList<>();
         for (DatasetTable child : tables) {
             DatasetTable parent = child.parentAlias() == null ? null : byAlias.get(child.parentAlias());
-            if (parent == null || !child.active() || !parent.active() || child.joinColumns().isEmpty()) {
+            if (parent == null || !child.active() || !parent.active()) {
+                continue;
+            }
+            if (child.joinType() == JoinType.CROSS || child.rangeJoin()) {
+                result.add(unregistrable(parent, child));
+                continue;
+            }
+            if (child.joinColumns().isEmpty()) {
                 continue;
             }
             List<String> parentColumns = child.joinColumns().stream().map(JoinColumn::parentColumn).toList();
@@ -68,12 +83,34 @@ public class JoinGuard {
         return result;
     }
 
+    /**
+     * A range or CROSS join: the relationship registry (and the graph) only holds key equality, so no relationship
+     * can back it. It is always reported, and acknowledging it records nothing in the registry.
+     */
+    private static UnverifiedJoin unregistrable(DatasetTable parent, DatasetTable child) {
+        boolean cross = child.joinType() == JoinType.CROSS;
+        List<String> conditions = new ArrayList<>();
+        child.joinColumns().forEach(c -> conditions.add(parent.alias() + "." + c.parentColumn() + " = "
+                + child.alias() + "." + c.childColumn()));
+        conditions.addAll(RangeConditions.describe(child));
+        return new UnverifiedJoin(child.alias(), parent.alias(), parent.tableId(), parent.qualifiedName(),
+                child.joinColumns().stream().map(JoinColumn::parentColumn).toList(), child.tableId(),
+                child.qualifiedName(), child.joinColumns().stream().map(JoinColumn::childColumn).toList(),
+                child.cardinality(), child.relationship(), null, null, cross ? JoinKind.CROSS : JoinKind.RANGE,
+                conditions);
+    }
+
     /** A warning text per unverified join. */
     public static List<String> warnings(List<UnverifiedJoin> joins) {
-        return joins.stream().map(j -> "Join '" + j.alias() + "' (" + j.parentTable() + j.parentColumns() + " = "
+        return joins.stream().map(j -> j.kind() == JoinKind.EQUALITY
+                ? "Join '" + j.alias() + "' (" + j.parentTable() + j.parentColumns() + " = "
                 + j.table() + j.columns() + ") is not backed by a verified relationship"
                 + (j.relationshipState() == null ? "" : " (the registry has it as " + j.relationshipState() + ")")
-                + "; publishing needs an acknowledgement").toList();
+                + "; publishing needs an acknowledgement"
+                : "Join '" + j.alias() + "' (" + j.parentTable() + " to " + j.table() + ") is a "
+                + (j.kind() == JoinKind.CROSS ? "CROSS join" : "range join (" + String.join("; ", j.conditions())
+                + ")") + ", which no relationship can verify; publishing needs a reviewer's acknowledgement")
+                .toList();
     }
 
     /**
@@ -81,6 +118,15 @@ public class JoinGuard {
      * reviewer rejected one of them.
      */
     public void acknowledge(AppUser user, long datasetId, List<UnverifiedJoin> joins) {
+        if (joins.isEmpty()) {
+            return;
+        }
+        // An acknowledged join becomes a VERIFIED relationship for everyone (Ask plans joins from them), so only the
+        // roles that review relationships may vouch for one; a workspace administrator is not enough.
+        if (REVIEWER_ROLES.stream().noneMatch(user::hasRole)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only a data steward or a data or platform administrator "
+                    + "can acknowledge joins that no verified relationship backs; ask one to verify them");
+        }
         for (UnverifiedJoin j : joins) {
             if (State.REJECTED.name().equals(j.relationshipState())) {
                 throw new ApiException(HttpStatus.CONFLICT, "Join '" + j.alias() + "' uses relationship "
@@ -89,6 +135,9 @@ public class JoinGuard {
             }
         }
         for (UnverifiedJoin j : joins) {
+            if (j.kind() != JoinKind.EQUALITY) {
+                continue; // nothing to record: the registry holds key equality only
+            }
             Cardinality cardinality = j.cardinality() == null ? Cardinality.MANY_TO_ONE
                     : Cardinality.valueOf(j.cardinality().name());
             service.acknowledge(user, j.parentTableId(), j.parentColumns(), j.tableId(), j.columns(), cardinality,

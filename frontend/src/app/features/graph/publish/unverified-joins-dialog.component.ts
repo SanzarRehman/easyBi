@@ -37,7 +37,12 @@ export interface UnverifiedJoinsData {
             <span class="eb-mono">{{ j.parentTable }}({{ j.parentColumns.join(', ') }})</span>
             <eb-icon name="arrow-right" [size]="12" />
             <span class="eb-mono">{{ j.table }}({{ j.columns.join(', ') }})</span>
-            @if (j.relationshipState) {
+            @if (j.kind === 'RANGE' || j.kind === 'CROSS') {
+              <span class="eb-badge eb-badge--warning">{{ j.kind === 'RANGE' ? 'Range join' : 'Cross join' }}</span>
+              @if (j.conditions?.length) {
+                <span class="eb-mono eb-subtle">{{ j.conditions!.join('; ') }}</span>
+              }
+            } @else if (j.relationshipState) {
               <span class="eb-badge" [class.eb-badge--danger]="j.relationshipState === 'REJECTED'" [class.eb-badge--warning]="j.relationshipState !== 'REJECTED'">
                 {{ stateLabels[j.relationshipState] || j.relationshipState }}
               </span>

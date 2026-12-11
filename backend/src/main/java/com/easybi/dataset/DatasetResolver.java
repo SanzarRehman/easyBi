@@ -21,6 +21,7 @@ import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.DatasetModel.RangeCondition;
 import com.easybi.dataset.FieldSuggester.Suggestion;
 import com.easybi.query.QueryCompiler;
 import com.easybi.query.QueryCompiler.FormulaInfo;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -56,9 +58,14 @@ public class DatasetResolver {
     }
 
     private final CatalogLookup catalog;
+    private final TableSizeProbe sizes;
+    private final long crossJoinMaxRows;
 
-    public DatasetResolver(CatalogLookup catalog) {
+    public DatasetResolver(CatalogLookup catalog, TableSizeProbe sizes,
+                           @Value("${easybi.dataset.cross-join-max-rows:1000}") long crossJoinMaxRows) {
         this.catalog = catalog;
+        this.sizes = sizes;
+        this.crossJoinMaxRows = crossJoinMaxRows;
     }
 
     public Resolved resolve(DatasetRequest request) {
@@ -111,6 +118,7 @@ public class DatasetResolver {
                     null, null, List.of())
                     : join(t, alias, infos.get(t.parentAlias()), info, warnings));
         }
+        checkFullJoins(tables, infos.values().iterator().next());
         List<DatasetField> fields = request.fields() == null ? defaultFields(tables, infos)
                 : fields(request.fields(), infos);
         List<CalculatedFieldRequest> calculated = request.calculatedFields() != null ? request.calculatedFields()
@@ -222,9 +230,16 @@ public class DatasetResolver {
     }
 
     private DatasetTable join(TableRequest t, String alias, TableInfo parent, TableInfo child, List<String> warnings) {
+        List<JoinColumn> columns = t.joinColumns() == null ? List.of() : t.joinColumns();
+        List<RangeCondition> ranges = t.rangeConditions() == null ? List.of() : t.rangeConditions();
+        if (t.joinType() == JoinType.CROSS) {
+            return cross(t, alias, child, columns, ranges, warnings);
+        }
+        if (!ranges.isEmpty()) {
+            return rangeJoin(t, alias, parent, child, columns, ranges, warnings);
+        }
         List<Relationship> candidates = catalog.relationships(parent.id()).stream()
                 .filter(r -> r.otherTableId() == child.id()).toList();
-        List<JoinColumn> columns = t.joinColumns() == null ? List.of() : t.joinColumns();
         Relationship fk;
         if (columns.isEmpty()) {
             if (candidates.isEmpty()) {
@@ -242,19 +257,7 @@ public class DatasetResolver {
             List<JoinColumn> requested = columns;
             fk = candidates.stream().filter(r -> r.joinColumns().equals(requested)).findFirst().orElse(null);
         }
-        for (JoinColumn c : columns) {
-            if (c == null || c.parentColumn() == null || c.childColumn() == null) {
-                throw bad("Join columns need both a parentColumn and a childColumn");
-            }
-            ColumnInfo p = parent.column(c.parentColumn()).orElseThrow(() ->
-                    bad(qualified(parent) + " has no column '" + c.parentColumn() + "'"));
-            ColumnInfo ch = child.column(c.childColumn()).orElseThrow(() ->
-                    bad(qualified(child) + " has no column '" + c.childColumn() + "'"));
-            if (DataKind.of(p.dataType()) != DataKind.of(ch.dataType())) {
-                throw bad("Cannot join " + p.name() + " (" + p.dataType() + ") to " + ch.name() + " ("
-                        + ch.dataType() + "): the types differ");
-            }
-        }
+        checkJoinColumns(columns, parent, child);
         if (fk == null) {
             if (t.cardinality() == null || t.joinType() == null) {
                 throw bad("The join of '" + alias + "' follows no foreign key; declare its join type and cardinality");
@@ -272,6 +275,91 @@ public class DatasetResolver {
         return new DatasetTable(alias, child.id(), child.schema(), child.name(), true, t.parentAlias(),
                 t.joinType() == null ? JoinType.LEFT : t.joinType(), cardinality,
                 DatasetModel.Relationship.FOREIGN_KEY, fk.constraintName(), columns);
+    }
+
+    private static void checkJoinColumns(List<JoinColumn> columns, TableInfo parent, TableInfo child) {
+        for (JoinColumn c : columns) {
+            if (c == null || c.parentColumn() == null || c.childColumn() == null) {
+                throw bad("Join columns need both a parentColumn and a childColumn");
+            }
+            ColumnInfo p = parent.column(c.parentColumn()).orElseThrow(() ->
+                    bad(qualified(parent) + " has no column '" + c.parentColumn() + "'"));
+            ColumnInfo ch = child.column(c.childColumn()).orElseThrow(() ->
+                    bad(qualified(child) + " has no column '" + c.childColumn() + "'"));
+            if (DataKind.of(p.dataType()) != DataKind.of(ch.dataType())) {
+                throw bad("Cannot join " + p.name() + " (" + p.dataType() + ") to " + ch.name() + " ("
+                        + ch.dataType() + "): the types differ");
+            }
+        }
+    }
+
+    /**
+     * A join with range conditions (and optionally key columns): always MANUAL, INNER or LEFT. How many child rows
+     * match a parent row cannot be known, so the cardinality defaults to MANY_TO_ONE (the intent of a validity
+     * period) and queries warn whenever measures of the parent side may repeat.
+     */
+    private static DatasetTable rangeJoin(TableRequest t, String alias, TableInfo parent, TableInfo child,
+                                          List<JoinColumn> columns, List<RangeCondition> ranges,
+                                          List<String> warnings) {
+        if (t.joinType() != JoinType.INNER && t.joinType() != JoinType.LEFT) {
+            throw bad("The join of '" + alias + "' has range conditions, so its join type must be INNER or LEFT"
+                    + (t.joinType() == null ? "" : " (not " + t.joinType() + ")"));
+        }
+        checkJoinColumns(columns, parent, child);
+        List<RangeCondition> checked = RangeConditions.check(alias, parent, child, ranges);
+        Cardinality cardinality = t.cardinality() == null ? Cardinality.MANY_TO_ONE : t.cardinality();
+        DatasetTable table = new DatasetTable(alias, child.id(), child.schema(), child.name(), true, t.parentAlias(),
+                t.joinType(), cardinality, DatasetModel.Relationship.MANUAL, null, columns, checked);
+        warnings.add("The join of '" + alias + "' uses range conditions (" + String.join("; ",
+                RangeConditions.describe(table)) + "). EasyBI cannot tell how many '" + alias + "' rows match each '"
+                + t.parentAlias() + "' row: make sure the ranges do not overlap. Queries warn when measures of '"
+                + t.parentAlias() + "' may be repeated.");
+        return table;
+    }
+
+    /** A CROSS join: no conditions, and only a table of at most {@code crossJoinMaxRows} rows. */
+    private DatasetTable cross(TableRequest t, String alias, TableInfo child, List<JoinColumn> columns,
+                               List<RangeCondition> ranges, List<String> warnings) {
+        if (!columns.isEmpty() || !ranges.isEmpty()) {
+            throw bad("'" + alias + "' is CROSS joined: a CROSS join pairs every row with every row, so it takes no "
+                    + "joinColumns or rangeConditions");
+        }
+        Long estimate = child.rowEstimate();
+        boolean estimated = estimate != null && estimate > 0;
+        long rows = estimated ? estimate : sizes.rowsUpTo(child, crossJoinMaxRows);
+        if (rows > crossJoinMaxRows) {
+            throw bad("'" + alias + "' (" + qualified(child) + ") has " + (estimated ? "about " + rows : "more than "
+                    + crossJoinMaxRows) + " rows. A CROSS join is only allowed for tables of at most "
+                    + crossJoinMaxRows + " rows (easybi.dataset.cross-join-max-rows).");
+        }
+        warnings.add("'" + alias + "' is CROSS joined: every '" + t.parentAlias() + "' row repeats once per '"
+                + alias + "' row (" + (estimated ? "about " : "") + rows + " rows). EasyBi warns when measures may "
+                + "be overstated.");
+        return new DatasetTable(alias, child.id(), child.schema(), child.name(), true, t.parentAlias(),
+                JoinType.CROSS, t.cardinality() == null ? Cardinality.ONE_TO_MANY : t.cardinality(),
+                DatasetModel.Relationship.MANUAL, null, List.of(), List.of());
+    }
+
+    /**
+     * FULL joins: a FULL-joined table must be a leaf (each side is filtered by its own row policy before the join,
+     * which only works for a single table on the outer side), and the source engine must support FULL OUTER JOIN.
+     */
+    private void checkFullJoins(List<DatasetTable> tables, TableInfo base) {
+        Set<String> full = new HashSet<>();
+        tables.stream().filter(t -> t.joinType() == JoinType.FULL).forEach(t -> full.add(t.alias()));
+        if (full.isEmpty()) {
+            return;
+        }
+        for (DatasetTable t : tables) {
+            if (t.parentAlias() != null && full.contains(t.parentAlias())) {
+                throw bad("'" + t.parentAlias() + "' is FULL OUTER joined, so no table can join to it ('" + t.alias()
+                        + "' does). Join '" + t.alias() + "' to another table, or use a LEFT join for '"
+                        + t.parentAlias() + "'.");
+            }
+        }
+        if (!catalog.dialect(base.sourceId()).supportsFullOuterJoin()) {
+            throw bad("The source of this dataset (MySQL or MariaDB) has no FULL OUTER JOIN; use LEFT joins instead");
+        }
     }
 
     private List<DatasetField> fields(List<FieldRequest> requests, Map<String, TableInfo> infos) {

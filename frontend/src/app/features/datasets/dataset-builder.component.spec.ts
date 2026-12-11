@@ -282,6 +282,31 @@ describe('DatasetBuilderComponent', () => {
     expect(el.querySelector('[data-alias="calendar"]')!.textContent).toContain('Manual');
   }));
 
+  it('joins a range join by hand, shows its conditions and keeps FULL tables out of the parents', fakeAsync(() => {
+    const child: DatasetSuggestion = { ...TASK, tableId: 31, table: 'fx_rate', alias: 'rate', fields: [sf('valid_from'), sf('valid_to')] };
+    const range = { parentColumn: 'priority_', operator: 'BETWEEN' as const, childColumn: 'valid_from_', childEndColumn: 'valid_to_', endInclusive: false };
+    const join: ManualJoin = { parentAlias: 'task', child, joinColumns: [], joinType: 'LEFT', cardinality: 'MANY_TO_ONE', rangeConditions: [range] };
+    dialogs.open.and.returnValue({ closed: of(join) } as never);
+    setup();
+    button(/Join by hand/).click();
+    settle();
+    expect(lastValidated().tables[1]).toEqual(jasmine.objectContaining({ alias: 'rate', joinType: 'LEFT', rangeConditions: [range] }));
+    expect(el.querySelector('[data-test="on-rate"]')!.textContent).toContain('task.priority_ between rate.valid_from_ and rate.valid_to_');
+    const types = Array.from((el.querySelector('#jt-rate') as HTMLSelectElement).options).map((o) => o.value);
+    expect(types).toEqual(['LEFT', 'INNER']);
+
+    const full: ManualJoin = { parentAlias: 'task', child: { ...child, tableId: 32, table: 'goal', alias: 'goal' }, joinColumns: [{ parentColumn: 'name_', childColumn: 'valid_from_' }], joinType: 'FULL', cardinality: 'MANY_TO_ONE' };
+    dialogs.open.and.returnValue({ closed: of(full) } as never);
+    button(/Join by hand/).click();
+    settle();
+    expect(el.querySelector('#jt-goal option:checked')!.textContent).toContain('Full outer');
+    button(/Join by hand/).click();
+    settle();
+    const parents = (dialogs.open.calls.mostRecent().args[1] as { parents: { alias: string }[] }).parents.map((p) => p.alias);
+    expect(parents).toContain('rate');
+    expect(parents).not.toContain('goal');
+  }));
+
   it('publishes and unpublishes for workspace admins', fakeAsync(() => {
     setup();
     button(/Publish/).click();

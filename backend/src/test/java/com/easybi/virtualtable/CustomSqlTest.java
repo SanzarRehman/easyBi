@@ -52,6 +52,19 @@ class CustomSqlTest {
                 .isEqualTo("OK");
     }
 
+    @Test
+    void unicodeEscapesAndControlCharactersAreRejected() {
+        // U&"pg_read\005ffile" is pg_read_file to PostgreSQL, but not to a check reading names as written.
+        assertThat(code("select U&\"pg_read\\005ffile\"('/etc/passwd') as x", PG)).isEqualTo("UNICODE_ESCAPE");
+        assertThat(code("select u&'\\0061' as x from t", PG)).isEqualTo("UNICODE_ESCAPE");
+        assertThat(code("select a & b as x from t", PG)).as("a bitwise AND is fine").isEqualTo("OK");
+        assertThat(code("select \"u\" & 1 as x from t", PG)).isEqualTo("OK");
+        // MySQL reads '--' followed by any control character as a comment; the check would not.
+        assertThat(code("select 1 --\u0001'\n, load_file('/etc/passwd') f --\u0001'", MySqlDialect.INSTANCE))
+                .isEqualTo("INVALID_SQL");
+        assertThat(code("select 1 as x\tfrom t\r\n", PG)).as("tabs and line breaks are fine").isEqualTo("OK");
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "''|EMPTY_SQL",

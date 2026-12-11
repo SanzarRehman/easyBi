@@ -9,6 +9,7 @@ import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.DatasetModel.RangeCondition;
 import com.easybi.dataset.DatasetModel.Status;
 import com.easybi.identity.Role;
 import com.easybi.query.QueryDefinition;
@@ -88,9 +89,17 @@ public final class BundleModel {
                           List<DatasetTable> tables, List<Field> fields, List<CalculatedField> calculatedFields) {
     }
 
-    /** The first table is the base table; joined tables name their parent by alias. */
+    /**
+     * The first table is the base table; joined tables name their parent by alias. {@code rangeConditions} is absent
+     * (null) for joins on key equality only.
+     */
     public record DatasetTable(String alias, String connection, String schema, String table, String parentAlias,
-                               JoinType joinType, Cardinality cardinality, List<JoinColumn> joinColumns) {
+                               JoinType joinType, Cardinality cardinality, List<JoinColumn> joinColumns,
+                               List<RangeCondition> rangeConditions) {
+        public DatasetTable(String alias, String connection, String schema, String table, String parentAlias,
+                            JoinType joinType, Cardinality cardinality, List<JoinColumn> joinColumns) {
+            this(alias, connection, schema, table, parentAlias, joinType, cardinality, joinColumns, null);
+        }
     }
 
     public record Field(String name, String tableAlias, String column, String label, String description,

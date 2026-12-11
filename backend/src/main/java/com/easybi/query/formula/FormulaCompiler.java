@@ -41,6 +41,12 @@ import org.springframework.http.HttpStatus;
 public final class FormulaCompiler {
 
     public static final int MAX_REFERENCE_DEPTH = 10;
+    /** Nodes compiled for one formula, counting every expansion of a referenced calculated field. */
+    static final int MAX_EXPANDED_NODES = 5_000;
+    /** Characters of SQL one formula may produce once expanded. */
+    static final int MAX_SQL_LENGTH = 100_000;
+    /** Nesting of one formula once expanded (one formula alone stays far below it), so the stack cannot overflow. */
+    static final int MAX_EXPANDED_DEPTH = 600;
     static final int MAX_IN_VALUES = 1000;
 
     /** Every function of the formula language with its number of arguments (min, max). */
@@ -92,6 +98,8 @@ public final class FormulaCompiler {
     private final LocalDate today;
     private final Deque<String> expanding = new ArrayDeque<>();
     private final Set<String> references = new LinkedHashSet<>();
+    private int nodes;
+    private int depth;
 
     private FormulaCompiler(Scope scope, SqlDialect dialect, LocalDate today) {
         this.scope = scope;
@@ -114,7 +122,33 @@ public final class FormulaCompiler {
 
     // ---- nodes --------------------------------------------------------------------------------------------------
 
+    /**
+     * Compiles one node. Referenced calculated fields are expanded in place, so a formula's size can multiply with
+     * every level of references: the node count and the SQL length are bounded across the whole expansion.
+     */
     private Frag compile(Expr e, boolean countable) {
+        if (++nodes > MAX_EXPANDED_NODES || depth >= MAX_EXPANDED_DEPTH) {
+            throw tooLarge(e);
+        }
+        depth++;
+        Frag f;
+        try {
+            f = node(e, countable);
+        } finally {
+            depth--;
+        }
+        if (f.sql().length() > MAX_SQL_LENGTH) {
+            throw tooLarge(e);
+        }
+        return f;
+    }
+
+    private static ApiErrorsException tooLarge(Expr e) {
+        return FormulaErrors.at("FORMULA_TOO_COMPLEX", e, "The formula is too large once the calculated fields it "
+                + "refers to are expanded; simplify it or refer to fewer fields");
+    }
+
+    private Frag node(Expr e, boolean countable) {
         return switch (e) {
             case Literal l -> literal(l);
             case FieldRef r -> field(r, countable);
