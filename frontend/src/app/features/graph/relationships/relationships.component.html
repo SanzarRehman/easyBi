@@ -9,6 +9,7 @@
     </ng-container>
     <ng-container actions>
       <a class="eb-btn" routerLink="/catalog/graph" [queryParams]="{ tab: 'join-path' }"><eb-icon name="route" [size]="14" /> Find a join path</a>
+      <eb-metadata-io-menu artifact="RELATIONSHIPS" />
       @if (isReviewer()) {
         <button type="button" class="eb-btn eb-btn--primary" (click)="create()" data-test="rel-create"><eb-icon name="plus" [size]="14" /> New relationship</button>
       }

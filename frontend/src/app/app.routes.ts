@@ -80,6 +80,12 @@ export const routes: Routes = [
         loadChildren: () => import('@features/glossary/glossary.routes').then((m) => m.GLOSSARY_ROUTES),
       },
       {
+        path: 'metadata',
+        canActivate: [roleGuard(CATALOG_READERS)],
+        data: { breadcrumb: 'Import & export' },
+        loadChildren: () => import('@features/metadata-io/metadata-io.routes').then((m) => m.METADATA_IO_ROUTES),
+      },
+      {
         path: 'workspaces',
         data: { breadcrumb: 'Spaces' },
         loadChildren: () => import('@features/workspaces/workspaces.routes').then((m) => m.WORKSPACE_ROUTES),

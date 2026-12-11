@@ -18,6 +18,7 @@ import { ErrorStateComponent } from '@shared/components/states/error-state.compo
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { AgoPipe, CountPipe, DateTimePipe } from '@shared/pipes/format.pipes';
+import { MetadataIoMenuComponent } from '@features/metadata-io/shortcut/metadata-io-menu.component';
 import { Observable, catchError, firstValueFrom, forkJoin, map, of } from 'rxjs';
 import {
   CARDINALITY_SHORT,
@@ -69,6 +70,7 @@ export function isUnreviewed(rel: Pick<RelationshipItem, 'state'>): boolean {
     AgoPipe,
     CountPipe,
     DateTimePipe,
+    MetadataIoMenuComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './relationships.component.html',

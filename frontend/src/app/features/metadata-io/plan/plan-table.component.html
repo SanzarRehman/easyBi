@@ -1,0 +1,69 @@
+<div class="toolbar">
+  <div class="chips" role="group" aria-label="Show rows by action">
+    @for (a of actions; track a) {
+      <button
+        type="button"
+        class="chip"
+        [class]="'chip chip--' + meta[a].badge"
+        [attr.aria-pressed]="selected().includes(a)"
+        [disabled]="count(a) === 0"
+        (click)="toggle(a)"
+        [attr.data-test]="'count-' + a"
+      >
+        <eb-icon [name]="meta[a].icon" [size]="12" [stroke]="2.4" />
+        {{ meta[a].label }} <span class="n eb-num">{{ count(a) }}</span>
+      </button>
+    }
+  </div>
+  <div class="search">
+    <eb-icon name="search" [size]="14" />
+    <label class="eb-visually-hidden" [for]="idPrefix() + '-filter'">Filter rows</label>
+    <input [id]="idPrefix() + '-filter'" class="eb-input" type="search" placeholder="Filter by reference, type or reason" [value]="text()" (input)="search($any($event.target).value)" />
+  </div>
+</div>
+
+<div class="eb-table-wrap">
+  <table class="eb-table eb-table--compact" data-test="plan-table">
+    <caption class="eb-visually-hidden">Import plan, errors and conflicts first</caption>
+    <thead>
+      <tr>
+        <th scope="col">Sheet</th>
+        <th scope="col" class="is-num">Row</th>
+        <th scope="col">Object</th>
+        <th scope="col">Reference</th>
+        <th scope="col">Action</th>
+        <th scope="col">Reason</th>
+        <th scope="col">Changes</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (r of visible(); track $index) {
+        <tr [attr.data-action]="r.action" data-test="plan-row">
+          <td>{{ r.sheet }}</td>
+          <td class="is-num">{{ r.row }}</td>
+          <td>{{ r.objectType }}</td>
+          <td class="ref eb-mono">{{ r.ref }}</td>
+          <td>
+            <span [class]="'eb-badge eb-badge--' + meta[r.action].badge"><eb-icon [name]="meta[r.action].icon" [size]="11" [stroke]="2.4" /> {{ meta[r.action].label }}</span>
+          </td>
+          <td class="reason">{{ r.reason }}</td>
+          <td>{{ r.changes.join(', ') }}</td>
+        </tr>
+      } @empty {
+        <tr>
+          <td colspan="7" class="empty eb-muted">{{ rows().length ? 'No rows match the filter.' : 'The file has no rows.' }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@if (filtered().length > pageSize) {
+  <nav class="pager" [attr.aria-label]="'Plan pages'">
+    <span class="eb-subtle eb-num" role="status">{{ range() }}</span>
+    <button type="button" class="eb-btn eb-btn--sm" [disabled]="page() === 0" (click)="go(page() - 1)" data-test="plan-prev"><eb-icon name="chevron-left" [size]="14" /> Previous</button>
+    <button type="button" class="eb-btn eb-btn--sm" [disabled]="page() >= pages() - 1" (click)="go(page() + 1)" data-test="plan-next">Next <eb-icon name="chevron-right" [size]="14" /></button>
+  </nav>
+} @else if (filtered().length) {
+  <p class="pager eb-subtle eb-num" role="status">{{ range() }}</p>
+}

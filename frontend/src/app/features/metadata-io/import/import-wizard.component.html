@@ -1,0 +1,169 @@
+@let s = state();
+<ol class="steps" aria-label="Progress">
+  @for (st of steps; track st.id; let i = $index) {
+    <li [class.done]="i < stepIndex()" [class.current]="i === stepIndex()" [attr.aria-current]="i === stepIndex() ? 'step' : null">
+      <span class="dot" aria-hidden="true">
+        @if (i < stepIndex()) {
+          <eb-icon name="check" [size]="12" [stroke]="2.6" />
+        } @else {
+          {{ i + 1 }}
+        }
+      </span>
+      {{ st.label }}
+    </li>
+  }
+</ol>
+
+<!-- 1. What to import -->
+<section class="panel" aria-labelledby="import-artifact-heading">
+  <h2 id="import-artifact-heading" class="title"><span class="num" aria-hidden="true">1</span> What to import</h2>
+  <div class="artifacts" role="radiogroup" aria-labelledby="import-artifact-heading">
+    @for (a of artifacts(); track a) {
+      <label class="artifact" [class.is-selected]="s.artifact === a" [attr.data-test]="'artifact-' + a">
+        <input type="radio" name="import-artifact" class="eb-visually-hidden" [checked]="s.artifact === a" [disabled]="!!s.running" (change)="pick(a)" />
+        <eb-icon [name]="meta[a].icon" [size]="20" />
+        <span class="artifact-text">
+          <strong>{{ meta[a].label }}</strong>
+          <span class="eb-subtle">{{ meta[a].formats }}</span>
+        </span>
+      </label>
+    }
+  </div>
+  @if (s.artifact) {
+    <p class="eb-muted desc">{{ meta[s.artifact].description }}</p>
+  }
+</section>
+
+<!-- 2. File -->
+@if (s.artifact) {
+  <section class="panel" aria-labelledby="import-file-heading">
+    <h2 id="import-file-heading" class="title"><span class="num" aria-hidden="true">2</span> File</h2>
+    @if (!s.file || s.fileError) {
+      <label class="drop" tabindex="-1" [class.over]="dragging()" (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)" data-test="dropzone">
+        <input #picker class="eb-visually-hidden" type="file" [attr.accept]="accept()" aria-describedby="import-drop-hint" (change)="onPick(picker)" data-test="import-file-input" />
+        <span class="drop-icon" aria-hidden="true"><eb-icon name="upload" [size]="24" /></span>
+        <span class="drop-title">Drop a file here or <span class="link">choose one</span></span>
+        <span class="eb-subtle" id="import-drop-hint">{{ meta[s.artifact].formats }} · up to {{ maxMb }} MB and {{ maxRows | ebCount }} rows</span>
+      </label>
+    } @else {
+      <div class="file-row" data-test="import-file">
+        <eb-icon name="file" [size]="20" />
+        <div class="file-name">
+          <strong>{{ s.file.name }}</strong>
+          <span class="eb-subtle">{{ s.file.size | ebBytes }}</span>
+        </div>
+        <button type="button" class="eb-btn eb-btn--sm" [disabled]="!!s.running" (click)="clearFile()"><eb-icon name="refresh" [size]="14" /> Choose another file</button>
+      </div>
+    }
+    @if (s.fileError) {
+      <div class="eb-banner eb-banner--danger" role="alert" data-test="file-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ s.fileError }}</div></div>
+    }
+  </section>
+}
+
+<!-- 3. Options and dry run -->
+@if (s.artifact && s.file && !s.fileError && !s.result) {
+  <section class="panel" aria-labelledby="import-options-heading">
+    <h2 id="import-options-heading" class="title"><span class="num" aria-hidden="true">3</span> Options</h2>
+    <div class="options">
+      @if (s.artifact === 'GLOSSARY' || s.artifact === 'BUNDLE') {
+        <label class="eb-check">
+          <input type="checkbox" [checked]="s.options.asApproved" [disabled]="!!s.running" (change)="setOption('asApproved', !s.options.asApproved)" data-test="opt-asApproved" />
+          <span>Approve new and changed terms on import <span class="eb-subtle">· otherwise new terms are drafts and changes wait for review</span></span>
+        </label>
+      }
+      @if (s.artifact === 'BUNDLE') {
+        <label class="eb-check">
+          <input type="checkbox" [checked]="s.options.includeMembers" [disabled]="!!s.running" (change)="setOption('includeMembers', !s.options.includeMembers)" data-test="opt-includeMembers" />
+          <span>Import space members <span class="eb-subtle">· users are matched by username</span></span>
+        </label>
+      }
+      <label class="eb-check">
+        <input type="checkbox" [checked]="s.options.skipErrors" [disabled]="!!s.running" (change)="setOption('skipErrors', !s.options.skipErrors)" data-test="opt-skipErrors" />
+        <span>Skip rows with conflicts or errors <span class="eb-subtle">· apply the other rows anyway</span></span>
+      </label>
+    </div>
+    <div class="actions">
+      <button type="button" class="eb-btn" [class.eb-btn--primary]="!s.plan" [disabled]="!canDryRun()" (click)="dryRun()" data-test="dry-run">
+        @if (s.running === 'DRY_RUN') { <eb-spinner [size]="14" /> } @else { <eb-icon name="play" [size]="14" /> }
+        {{ s.plan ? 'Dry run again' : 'Dry run' }}
+      </button>
+      <span class="eb-subtle">A dry run shows exactly what would change. Nothing is saved.</span>
+    </div>
+  </section>
+}
+
+@if (s.running) {
+  <div class="progress-wrap" role="status" aria-live="polite">
+    <div class="progress" role="progressbar" [attr.aria-label]="s.running === 'APPLY' ? 'Applying' : 'Dry run'" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="s.progress">
+      <span [style.width.%]="s.progress ?? 100"></span>
+    </div>
+    <span class="eb-subtle eb-num">
+      {{ s.progress !== null && s.progress < 100 ? 'Uploading… ' + s.progress + '%' : s.running === 'APPLY' ? 'Applying the changes…' : 'Working out the plan…' }}
+    </span>
+  </div>
+}
+@if (s.error) {
+  <div class="eb-banner eb-banner--danger" role="alert" data-test="import-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ s.error }}</div></div>
+}
+
+<!-- 4. Review the plan and apply -->
+@if (s.plan && !s.result) {
+  <section class="panel" aria-labelledby="import-review-heading" data-test="plan">
+    <h2 id="import-review-heading" class="title" tabindex="-1"><span class="num" aria-hidden="true">4</span> Review the plan</h2>
+    @if (nothingToChange()) {
+      <div class="eb-banner eb-banner--success" role="status" data-test="nothing-to-change">
+        <eb-icon name="check-circle" />
+        <div class="eb-banner__body"><strong>Nothing to change.</strong> All {{ s.plan.counts.total | ebCount }} rows match what is already there.</div>
+      </div>
+    } @else {
+      <p class="summary" role="status" data-test="plan-summary">{{ sentence(s.plan.counts) }}.</p>
+      @if (blocking() > 0) {
+        <div class="eb-banner eb-banner--warning" role="note" data-test="plan-blocking">
+          <eb-icon name="alert" />
+          <div class="eb-banner__body">
+            {{ blocking() }} {{ blocking() === 1 ? 'row has' : 'rows have' }} a conflict or error and {{ blocking() === 1 ? 'is' : 'are' }} listed first.
+            {{ s.options.skipErrors ? 'They will be skipped; the other rows are applied.' : 'Fix the file and dry run again, or skip those rows.' }}
+          </div>
+        </div>
+      }
+    }
+    <eb-plan-table [rows]="s.plan.plan" [counts]="s.plan.counts" idPrefix="review" />
+    <div class="actions apply">
+      <button type="button" class="eb-btn eb-btn--primary" [disabled]="!canApply()" (click)="apply()" data-test="apply" [attr.aria-describedby]="applyBlocked() ? 'apply-hint' : null">
+        @if (s.running === 'APPLY') { <eb-spinner [size]="14" /> } @else { <eb-icon name="check" [size]="14" /> }
+        Apply changes
+      </button>
+      @if (applyBlocked(); as reason) {
+        <span id="apply-hint" class="eb-subtle">{{ reason }}</span>
+      }
+    </div>
+  </section>
+}
+
+<!-- 5. Result -->
+@if (s.result; as r) {
+  <section class="panel" aria-labelledby="import-result-heading" data-test="import-result">
+    <h2 id="import-result-heading" class="title" tabindex="-1"><span class="num" aria-hidden="true">5</span> Result</h2>
+    @if (r.applied) {
+      <div class="eb-banner eb-banner--success" role="status" data-test="result-applied">
+        <eb-icon name="check-circle" />
+        <div class="eb-banner__body"><strong>Applied.</strong> {{ sentence(r.counts, true) }}.</div>
+      </div>
+    } @else {
+      <div class="eb-banner eb-banner--danger" role="alert" data-test="result-failed">
+        <eb-icon name="x-circle" />
+        <div class="eb-banner__body"><strong>Nothing was changed.</strong> {{ r.error ?? 'The import did not apply.' }}</div>
+      </div>
+    }
+    <eb-plan-table [rows]="r.plan" [counts]="r.counts" idPrefix="result" />
+    <div class="actions">
+      <button type="button" class="eb-btn" (click)="again()" data-test="dry-run-again"><eb-icon name="refresh" [size]="14" /> Dry run this file again</button>
+      <button type="button" class="eb-btn" (click)="another()" data-test="import-another"><eb-icon name="upload" [size]="14" /> Import another file</button>
+      <a class="eb-btn eb-btn--ghost" [routerLink]="['../history', r.id]" data-test="result-history">View in history</a>
+      @if (r.applied) {
+        <a class="eb-btn eb-btn--ghost" [routerLink]="meta[r.artifact].link">Open {{ meta[r.artifact].label.toLowerCase() }} <eb-icon name="arrow-right" [size]="14" /></a>
+      }
+    </div>
+  </section>
+}

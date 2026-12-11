@@ -124,7 +124,7 @@ describe('SectionPanelComponent', () => {
   it('Data: catalog destinations, the most specific one current', async () => {
     setup();
     await at('/catalog/search?q=x');
-    expect(links()).toEqual(['Get data', 'Connections', 'Data catalog', 'Search', 'Relationships', 'Graph', 'Metadata scans']);
+    expect(links()).toEqual(['Get data', 'Connections', 'Data catalog', 'Search', 'Relationships', 'Graph', 'Metadata scans', 'Import & export']);
     expect(current()).toBe('Search');
     expect(pending.ensureLoaded).toHaveBeenCalled();
     expect(el.querySelector('[data-test="panel-badge-relationships"]')).toBeNull();

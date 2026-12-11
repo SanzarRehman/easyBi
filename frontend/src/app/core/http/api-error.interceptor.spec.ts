@@ -112,4 +112,29 @@ describe('apiErrorInterceptor', () => {
     backend.expectNone('/api/auth/csrf');
     expect(toast.error).toHaveBeenCalled();
   });
+
+  it('reads the ProblemDetail of a Blob error body (a failed download)', async () => {
+    const result: { error?: unknown } = {};
+    const done = new Promise<void>((resolve) =>
+      http.get('/api/file', { responseType: 'blob', context: new HttpContext().set(SILENT_ERRORS, true) }).subscribe({ error: (e) => ((result.error = e), resolve()) }),
+    );
+    const body = new Blob([JSON.stringify({ detail: 'Narrow it down, for example by schema.' })], { type: 'application/problem+json' });
+    backend.expectOne('/api/file').flush(body, { status: 400, statusText: 'Bad Request' });
+    await done;
+    expect(result.error).toEqual(jasmine.any(ApiError));
+    expect((result.error as ApiError).status).toBe(400);
+    expect((result.error as ApiError).message).toBe('Narrow it down, for example by schema.');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the status message when a Blob error body cannot be read', async () => {
+    const body = new Blob(['not json']);
+    spyOn(body, 'text').and.rejectWith(new Error('unreadable'));
+    const result: { error?: unknown } = {};
+    const done = new Promise<void>((resolve) => http.get('/api/file', { responseType: 'blob' }).subscribe({ error: (e) => ((result.error = e), resolve()) }));
+    backend.expectOne('/api/file').flush(body, { status: 413, statusText: 'Payload Too Large' });
+    await done;
+    expect((result.error as ApiError).message).toBe('The request is too large.');
+    expect(toast.error).toHaveBeenCalledWith('The request is too large.');
+  });
 });

@@ -9,7 +9,7 @@ import {
 } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, catchError, switchMap, throwError } from 'rxjs';
+import { Observable, catchError, from, switchMap, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { ToastService } from '../notify/toast.service';
 import { ALLOW_ANONYMOUS, SILENT_ERRORS, toApiError } from './api-error';
@@ -23,6 +23,7 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * - 403 on a write without a problem body: the CSRF token was rejected (e.g. after a server restart), so fetch a
  *   fresh token and retry once;
  * - anything else: show a toast, unless the request opted out with SILENT_ERRORS.
+ * A Blob error body (a failed download) is read as text first, so its ProblemDetail is not lost.
  */
 export const apiErrorInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(AuthService);
@@ -34,6 +35,13 @@ export const apiErrorInterceptor: HttpInterceptorFn = (req, next) => {
   const fail = (request: HttpRequest<unknown>, error: unknown): Observable<never> => {
     if (!(error instanceof HttpErrorResponse)) {
       return throwError(() => error);
+    }
+    if (error.error instanceof Blob) {
+      return from(blobText(error.error)).pipe(
+        switchMap((text) =>
+          fail(request, new HttpErrorResponse({ error: text, headers: error.headers, status: error.status, statusText: error.statusText, url: error.url ?? undefined })),
+        ),
+      );
     }
     const apiError = toApiError(error);
     if (error.status === 401 && !request.context.get(ALLOW_ANONYMOUS)) {
@@ -75,4 +83,13 @@ function isRejectedCsrf(req: HttpRequest<unknown>, error: unknown): boolean {
   const body = error.error;
   const hasDetail = typeof body === 'object' && body !== null && 'detail' in body;
   return !hasDetail;
+}
+
+/** The text of a Blob error body, or null when it cannot be read. */
+async function blobText(blob: Blob): Promise<string | null> {
+  try {
+    return await blob.text();
+  } catch {
+    return null;
+  }
 }

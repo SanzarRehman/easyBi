@@ -87,7 +87,7 @@ export const RAIL_ITEMS: readonly RailItem[] = [
     link: '/catalog',
     roles: CATALOG_READERS,
     hint: 'Get data, connections, catalog and scans',
-    match: ['/catalog', '/scans', '/data'],
+    match: ['/catalog', '/scans', '/data', '/metadata'],
     zone: 'top',
     children: [
       { label: 'Get data', icon: 'plug', link: '/data/get', roles: CONNECTION_ADMINS },
@@ -97,6 +97,7 @@ export const RAIL_ITEMS: readonly RailItem[] = [
       { label: 'Relationships', icon: 'link', link: '/catalog/relationships', roles: CATALOG_READERS, badge: 'pendingRelationships' },
       { label: 'Graph', icon: 'graph', link: '/catalog/graph', roles: CATALOG_READERS },
       { label: 'Metadata scans', icon: 'scan', link: '/scans', roles: SCAN_OPERATORS },
+      { label: 'Import & export', icon: 'upload', link: '/metadata', roles: CATALOG_READERS },
     ],
   },
   { id: 'glossary', label: 'Glossary', icon: 'book', link: '/glossary', roles: GLOSSARY_READERS, hint: 'Business terms, their meaning and where they live in the data', match: ['/glossary'], zone: 'top' },
