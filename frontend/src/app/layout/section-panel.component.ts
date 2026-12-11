@@ -13,6 +13,8 @@ import { forkJoin, map, of } from 'rxjs';
 import { RecentEntry, mergeRecent, recentLink } from '@shared/recent/recent';
 import { SpaceBadgeComponent } from '@shared/spaces/space-badge.component';
 import { ShellNav } from './shell-nav.service';
+import { unreadBadge } from '@core/feed/feed-unread.service';
+import { PendingRelationships } from '@core/graph/pending-relationships.service';
 
 /**
  * Section panel next to the rail: the destinations of the current section (Library, Data, Admin) or the list of
@@ -90,6 +92,10 @@ import { ShellNav } from './shell-nav.service';
             <li>
               <a class="link" [routerLink]="link.link" [class.is-active]="active(link)" [attr.aria-current]="active(link) ? 'page' : null">
                 <eb-icon [name]="link.icon" /> {{ link.label }}
+                @if (link.badge === 'pendingRelationships' && pendingRelationships.count() > 0) {
+                  <span class="count" data-test="panel-badge-relationships" aria-hidden="true">{{ badge(pendingRelationships.count()) }}</span>
+                  <span class="eb-visually-hidden">, {{ pendingRelationships.count() }} pending review</span>
+                }
               </a>
             </li>
           }
@@ -181,6 +187,18 @@ import { ShellNav } from './shell-nav.service';
     .recent {
       font-weight: var(--eb-fw-regular);
     }
+    .count {
+      margin-left: auto;
+      min-width: 20px;
+      padding: 0 6px;
+      border-radius: var(--eb-radius-pill);
+      background: var(--eb-warning-bg);
+      color: var(--eb-text);
+      font-size: var(--eb-fs-2xs);
+      font-weight: var(--eb-fw-bold);
+      line-height: 18px;
+      text-align: center;
+    }
     .none {
       padding: var(--eb-space-1) var(--eb-space-2);
       color: var(--eb-text-3);
@@ -213,10 +231,16 @@ export class SectionPanelComponent {
   });
 
   protected readonly link = recentLink;
+  protected readonly pendingRelationships = inject(PendingRelationships);
+  protected readonly badge = unreadBadge;
 
   constructor() {
     effect(() => {
       if (this.section() === 'ask') untracked(() => this.conversations.reload());
+    });
+    // The pending-review badge of "Relationships" loads the first time the Data section shows it.
+    effect(() => {
+      if (this.item()?.children.some((c) => c.badge)) untracked(() => this.pendingRelationships.ensureLoaded());
     });
     // Moving between space pages (after creating, renaming or archiving one): refresh "Your spaces", keeping the old
     // list on screen meanwhile.

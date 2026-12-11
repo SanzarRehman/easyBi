@@ -48,6 +48,7 @@
             <button type="button" role="radio" class="eb-btn eb-btn--sm" [attr.aria-checked]="version() === 'LATEST'" (click)="setVersion('LATEST')">Latest draft</button>
           </div>
         }
+        <eb-lineage-link type="REPORT" [id]="r.id" />
         <button type="button" class="eb-btn eb-btn--sm" (click)="refresh()"><eb-icon name="refresh" [size]="14" /> Refresh</button>
         <button type="button" class="eb-btn eb-btn--sm" (click)="exportCsv()" [disabled]="!run().result?.rows?.length"><eb-icon name="download" [size]="14" /> Export CSV</button>
         @if (canEdit()) {

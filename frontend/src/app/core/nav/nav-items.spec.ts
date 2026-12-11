@@ -45,14 +45,15 @@ describe('railFor', () => {
 
   it('filters section children by role: analysts do not see Metadata scans', () => {
     const data = rail(['ANALYST']).find((i) => i.id === 'data')!;
-    expect(data.children.map((c) => c.link)).toEqual(['/catalog', '/catalog/search']);
+    expect(data.children.map((c) => c.link)).toEqual(['/catalog', '/catalog/search', '/catalog/relationships', '/catalog/graph']);
+    expect(data.children.find((c) => c.link === '/catalog/relationships')!.badge).toBe('pendingRelationships');
     const adminData = rail(['DATA_ADMIN']).find((i) => i.id === 'data')!;
     expect(adminData.children.map((c) => c.link)).toContain('/scans');
   });
 
   it('data admins get Get data and Connections first in the Data section; /data pages belong to it', () => {
     const data = rail(['DATA_ADMIN']).find((i) => i.id === 'data')!;
-    expect(data.children.map((c) => c.link)).toEqual(['/data/get', '/data/connections', '/catalog', '/catalog/search', '/scans']);
+    expect(data.children.map((c) => c.link)).toEqual(['/data/get', '/data/connections', '/catalog', '/catalog/search', '/catalog/relationships', '/catalog/graph', '/scans']);
     expect(activeRailId('/data/connections/3/upload', rail(['DATA_ADMIN']))).toBe('data');
     expect(activeChildLink('/data/connections/3', data.children)).toBe('/data/connections');
   });

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { CatalogApi } from '@core/api/catalog-api.service';
@@ -17,6 +17,7 @@ import { Subscription } from 'rxjs';
 import { SchemaCache } from '../catalog/schema-cache.service';
 import { pollScan } from './scan-poller';
 import { ConnectionChipComponent } from '@features/data-sources/connection-chip.component';
+import { FailedObjectsComponent } from '@features/graph/failed-objects/failed-objects.component';
 
 /** Source connection status, starting scans with live progress, and scan history. */
 @Component({
@@ -24,6 +25,7 @@ import { ConnectionChipComponent } from '@features/data-sources/connection-chip.
   imports: [
     RouterLink,
     ConnectionChipComponent,
+    FailedObjectsComponent,
     IconComponent,
     PageHeaderComponent,
     EmptyStateComponent,
@@ -60,6 +62,7 @@ export class ScansComponent {
   protected readonly startError = signal<string | null>(null);
   protected readonly busy = computed(() => this.starting() !== null || this.running() !== null);
   private poll: Subscription | null = null;
+  private readonly failed = viewChild(FailedObjectsComponent);
 
   constructor() {
     // A scan started elsewhere (or before a reload) is picked up and followed.
@@ -110,7 +113,13 @@ export class ScansComponent {
     });
   }
 
+  /** A retry of failed objects started a scan job: follow it like any scan. */
+  retried(id: number): void {
+    this.follow(id);
+  }
+
   private finished(job: ScanJob): void {
+    this.failed()?.reload();
     this.schemaCache.invalidate();
     this.history.reload();
     if (job.status === 'SUCCEEDED') {
