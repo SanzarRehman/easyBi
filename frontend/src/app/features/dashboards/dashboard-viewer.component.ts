@@ -10,6 +10,7 @@ import { ApiError } from '@core/http/api-error';
 import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { ToastService } from '@core/notify/toast.service';
 import { AiSlotComponent } from '@shared/ai/ai-slot.component';
+import { LineageLinkComponent } from '@features/graph/lineage/lineage-link.component';
 import { DialogService } from '@shared/components/dialog/dialog.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { EmptyStateComponent } from '@shared/components/states/empty-state.component';
@@ -64,6 +65,7 @@ interface FilterView {
   selector: 'eb-dashboard-viewer',
   imports: [
     RouterLink,
+    LineageLinkComponent,
     IconComponent,
     EmptyStateComponent,
     ErrorStateComponent,

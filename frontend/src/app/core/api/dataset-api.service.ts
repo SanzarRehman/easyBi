@@ -34,8 +34,10 @@ export class DatasetApi {
     return this.http.put<void>(`/api/datasets/${id}`, request, { context: writeContext(options) });
   }
 
-  publish(id: number, options?: WriteOptions): Observable<void> {
-    return this.http.post<void>(`/api/datasets/${id}/publish`, null, { context: writeContext(options) });
+  /** 409 with `unverifiedJoins` when a join is not verified; send `acknowledgeUnverifiedJoins` to publish anyway. */
+  publish(id: number, options?: WriteOptions, acknowledgeUnverifiedJoins = false): Observable<void> {
+    const body = acknowledgeUnverifiedJoins ? { acknowledgeUnverifiedJoins: true } : null;
+    return this.http.post<void>(`/api/datasets/${id}/publish`, body, { context: writeContext(options) });
   }
 
   unpublish(id: number, options?: WriteOptions): Observable<void> {

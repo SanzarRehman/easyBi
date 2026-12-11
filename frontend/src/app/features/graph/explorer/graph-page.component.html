@@ -1,0 +1,90 @@
+<div class="eb-page">
+  <eb-page-header title="Graph and join paths" subtitle="How tables, datasets, reports and dashboards connect. Explore around a table or find how two tables join.">
+    <ng-container actions>
+      <a class="eb-btn" routerLink="/catalog/relationships"><eb-icon name="link" [size]="14" /> Relationships</a>
+    </ng-container>
+  </eb-page-header>
+
+  <eb-tabs [tabs]="tabs" [selected]="activeTab()" (selectedChange)="selectTab($event)" label="Graph views" idPrefix="graph" />
+
+  <div class="panel" role="tabpanel" [id]="'graph-panel-' + activeTab()" [attr.aria-labelledby]="'graph-tab-' + activeTab()">
+    @if (activeTab() === 'join-path') {
+      <eb-join-path [fromId]="from()" [toId]="to()" />
+    } @else {
+      <div class="layout">
+        <div class="main">
+          @if (graphDown()) {
+            <div class="eb-banner eb-banner--warning" role="status" data-test="graph-down">
+              <eb-icon name="alert" />
+              <div class="eb-banner__body">
+                <div class="eb-banner__title">{{ status.value()?.enabled ? 'The graph service is unavailable' : 'The graph service is not configured' }}</div>
+                <div>Exploring needs it. Join paths, lineage and impact still work: they are computed from the catalog.</div>
+              </div>
+            </div>
+          }
+          <div class="controls">
+            <div class="eb-field centre">
+              <label for="graph-centre">Table in the middle</label>
+              <eb-table-picker inputId="graph-centre" [value]="picked()" (valueChange)="pickTable($event)" />
+            </div>
+            <div class="eb-field">
+              <label for="graph-hops">Reach</label>
+              <select id="graph-hops" class="eb-select" (change)="hops.set(+$any($event.target).value)" data-test="graph-hops">
+                @for (h of hopsOptions; track h) {
+                  <option [value]="h" [selected]="h === hops()">{{ h }} {{ h === 1 ? 'hop' : 'hops' }}</option>
+                }
+              </select>
+            </div>
+          </div>
+
+          @if (!centre()) {
+            <eb-empty-state icon="graph" title="Choose a table" message="Pick a table to see its columns, relationships, datasets and reports. Select a node to move the centre there." />
+          } @else if (hood.error()) {
+            @if (hoodUnavailable()) {
+              <eb-empty-state icon="graph" title="Graph unavailable" message="The graph service cannot be reached right now. Try the join path finder or a table's Lineage tab meanwhile." data-test="hood-unavailable">
+                <button type="button" class="eb-btn eb-btn--sm" (click)="selectTab('join-path')">Find a join path</button>
+              </eb-empty-state>
+            } @else {
+              <eb-error-state [error]="hood.error()" title="Could not load the neighbourhood" (retry)="hood.reload()" />
+            }
+          } @else if (!hood.value()) {
+            <eb-skeleton [rows]="6" />
+          } @else {
+            @let h = hood.value()!;
+            <div class="centre-line">
+              <span class="eb-subtle">Centre:</span>
+              <strong>{{ nodeLabel(h.root) }}</strong>
+              @if (link(h.root); as to) {
+                <a [routerLink]="to.path" [queryParams]="to.query" class="eb-btn eb-btn--ghost eb-btn--sm"><eb-icon name="external" [size]="12" /> Open</a>
+              }
+              @if (h.truncated) {
+                <span class="eb-subtle note" data-test="hood-truncated">· only part of the neighbourhood is shown</span>
+              }
+            </div>
+            @if (!neighbours().length) {
+              <eb-empty-state icon="graph" [compact]="true" title="Nothing connected" message="No relationship, column or content links to this object in the graph." />
+            } @else {
+              <eb-graph-canvas class="canvas" [neighbourhood]="h" [label]="'Neighbourhood of ' + title(h.root)" (nodeClick)="recentre($event)" />
+              <details class="node-list">
+                <summary>{{ neighbours().length }} connected {{ neighbours().length === 1 ? 'object' : 'objects' }}</summary>
+                <ul role="list" data-test="hood-nodes">
+                  @for (n of neighbours(); track n.uid) {
+                    <li>
+                      <span class="kind eb-subtle">{{ kind(n) }}</span>
+                      <span class="eb-truncate name">{{ title(n) }}</span>
+                      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="recentre(n.uid)" [attr.aria-label]="'Centre on ' + nodeLabel(n)">Centre</button>
+                      @if (link(n); as to) {
+                        <a [routerLink]="to.path" [queryParams]="to.query" class="eb-btn eb-btn--ghost eb-btn--sm" [attr.aria-label]="'Open ' + nodeLabel(n)">Open</a>
+                      }
+                    </li>
+                  }
+                </ul>
+              </details>
+            }
+          }
+        </div>
+        <eb-graph-status-card class="side" [status]="status.value()" [error]="status.error()" [canRebuild]="isReviewer()" (reload)="status.reload()" />
+      </div>
+    }
+  </div>
+</div>

@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testin
 import { Router, provideRouter } from '@angular/router';
 import { CatalogApi } from '@core/api/catalog-api.service';
 import { DatasetApi } from '@core/api/dataset-api.service';
+import { GlossaryApi } from '@core/api/glossary-api.service';
 import { Dataset, DatasetRequest, DatasetSuggestion, DatasetValidation, Role, WorkspaceView } from '@core/api/models';
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { AuthService } from '@core/auth/auth.service';
@@ -76,6 +77,7 @@ describe('DatasetBuilderComponent', () => {
       providers: [
         provideRouter([]),
         { provide: DatasetApi, useValue: api },
+        { provide: GlossaryApi, useValue: { termsFor: () => of([]) } },
         { provide: WorkspaceApi, useValue: { list: () => of(options.workspaces ?? [ws(5, 'ADMIN')]) } },
         { provide: CatalogApi, useValue: { search: () => of({ query: '', tables: [], columns: [] }) } },
         { provide: AuthService, useValue: { roles, hasAnyRole: (r: readonly Role[]) => hasAnyRole(roles(), r) } },
@@ -265,13 +267,28 @@ describe('DatasetBuilderComponent', () => {
     setup();
     button(/Publish/).click();
     settle();
-    expect(api.publish).toHaveBeenCalledWith(2);
+    expect(api.publish).toHaveBeenCalledWith(2, { silent: true });
     getResponse = () => of(dataset({ status: 'PUBLISHED', publishedAt: '2026-01-02T00:00:00Z', publishedBy: 'bi.admin' }));
     fixture.componentInstance.publish(false);
     settle();
     expect(api.unpublish).toHaveBeenCalledWith(2);
     expect(el.textContent).toContain('Published');
     expect(button('Unpublish')).toBeTruthy();
+  }));
+
+  it('asks before publishing over unverified joins, then sends the acknowledgement', fakeAsync(() => {
+    const joins = [{ alias: 'proc', parentAlias: 'task', relationshipId: 4, relationshipState: 'PENDING_REVIEW', relationship: 'task -> proc' }];
+    api.publish.and.returnValues(
+      throwError(() => new ApiError(409, 'Unverified joins', { status: 409, title: 'Unverified joins', unverifiedJoins: joins } as never)),
+      of(undefined),
+    );
+    dialogs.open.and.returnValue({ closed: of(true) } as never);
+    setup();
+    button(/Publish/).click();
+    settle();
+    expect((dialogs.open.calls.mostRecent().args[1] as { joins: unknown[] }).joins).toEqual(joins);
+    expect(api.publish).toHaveBeenCalledWith(2, { silent: true }, true);
+    expect(toast.success).toHaveBeenCalled();
   }));
 
   it('keeps the page and shows the reason when delete is refused', fakeAsync(() => {

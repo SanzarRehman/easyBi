@@ -36,6 +36,10 @@
   max-width: 820px;
 }
 
+.terms {
+  margin-top: var(--eb-space-2);
+}
+
 .facts {
   display: grid;
   grid-template-columns: repeat(4, auto);
@@ -159,4 +163,8 @@
   align-self: stretch;
   padding: var(--eb-space-4);
   border-color: var(--eb-ai-border);
+}
+
+.rel-more {
+  margin: 0 0 var(--eb-space-3);
 }

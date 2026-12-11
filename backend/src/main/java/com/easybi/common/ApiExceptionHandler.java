@@ -33,7 +33,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ProblemDetail api(ApiException e) {
-        return ProblemDetail.forStatusAndDetail(e.status(), e.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(e.status(), e.getMessage());
+        if (e instanceof ApiErrorsException detailed) {
+            problem.setProperty("errors", detailed.errors());
+        }
+        return problem;
     }
 
     @ExceptionHandler(ScanAlreadyRunningException.class)

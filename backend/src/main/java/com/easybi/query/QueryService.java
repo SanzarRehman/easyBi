@@ -72,6 +72,21 @@ public class QueryService {
     public record DistinctValues(String field, List<Object> values, boolean truncated, boolean masked) {
     }
 
+    /** A definition checked for the caller: the columns it gives, without running it. */
+    public record QueryCheck(Long datasetId, List<QueryCompiler.ResultColumn> columns, List<String> warnings,
+                             QueryCompiler.AppliedSecurity appliedSecurity) {
+    }
+
+    /** The SQL a definition compiles to for the caller, with its parameters (developers and administrators). */
+    public record Explanation(Long datasetId, String dialect, String sql, Map<String, Object> params,
+                              List<QueryCompiler.ResultColumn> columns, List<String> warnings,
+                              QueryCompiler.AppliedSecurity appliedSecurity) {
+    }
+
+    /** Platform roles that may see compiled SQL and its parameters. */
+    static final java.util.Set<Role> EXPLAIN_ROLES = java.util.EnumSet.of(Role.PLATFORM_ADMIN, Role.DATA_ADMIN,
+            Role.BI_DEVELOPER);
+
     private final DatasetService datasets;
     private final AccessPlanner planner;
     private final SourceRegistry sources;
@@ -93,11 +108,44 @@ public class QueryService {
 
     /** An ad-hoc query: the caller must be able to read the dataset (viewers: published datasets only). */
     public QueryResult run(AppUser user, QueryDefinition definition) {
+        Dataset dataset = readableDataset(user, definition);
+        return execute(user, dataset, definition, Origin.AD_HOC, new PlanCache(user));
+    }
+
+    /**
+     * Checks a definition for the caller (fields, formulas, modifiers, their column policies) and returns the
+     * result columns without running it. Errors are the same as {@link #run}'s, with codes and paths.
+     */
+    public QueryCheck check(AppUser user, QueryDefinition definition) {
+        Dataset dataset = readableDataset(user, definition);
+        Compiled compiled = compileFor(user, dataset, definition);
+        return new QueryCheck(dataset.id(), compiled.columns(), compiled.warnings(), compiled.security());
+    }
+
+    /** The compiled SQL and parameters of a definition for the caller, for debugging; nothing is run. */
+    public Explanation explain(AppUser user, QueryDefinition definition) {
+        if (EXPLAIN_ROLES.stream().noneMatch(user::hasRole)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only developers and administrators can see compiled SQL");
+        }
+        Dataset dataset = readableDataset(user, definition);
+        SourceHandle source = sources.forDataset(dataset);
+        Compiled compiled = compileFor(user, dataset, definition);
+        audit.record(user.username(), "QUERY_EXPLAINED", "DATASET", dataset.id(), AuditService.Outcome.SUCCESS,
+                Map.of("dataset", dataset.name(), "definitionHash", hash(definition.withDatasetId(dataset.id()))));
+        return new Explanation(dataset.id(), source.dialect().name(), compiled.sql(), compiled.params(),
+                compiled.columns(), compiled.warnings(), compiled.security());
+    }
+
+    private Dataset readableDataset(AppUser user, QueryDefinition definition) {
         if (definition == null || definition.datasetId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the dataset to query (datasetId)");
         }
-        Dataset dataset = datasets.readable(user, definition.datasetId()).dataset();
-        return execute(user, dataset, definition, Origin.AD_HOC, new PlanCache(user));
+        return datasets.readable(user, definition.datasetId()).dataset();
+    }
+
+    private Compiled compileFor(AppUser user, Dataset dataset, QueryDefinition definition) {
+        return QueryCompiler.compile(dataset, plans(user, dataset, new PlanCache(user)),
+                definition.withDatasetId(dataset.id()), LocalDate.now(clock), sources.forDataset(dataset).dialect());
     }
 
     /** Values of one field for filter dropdowns, with the caller's security applied, optionally by prefix. */
@@ -176,19 +224,7 @@ public class QueryService {
         if (definition == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "A report needs a query");
         }
-        Map<String, TableAccessPlan> open = new HashMap<>();
-        for (DatasetTable table : dataset.tables()) {
-            if (!table.active()) {
-                continue;
-            }
-            List<AccessPlanner.PlannedColumn> columns = dataset.fields().stream()
-                    .filter(f -> f.tableAlias().equals(table.alias()) && f.columnExists())
-                    .map(f -> new AccessPlanner.PlannedColumn(f.column(), f.sourceType(), null))
-                    .distinct().toList();
-            open.put(table.alias(), new TableAccessPlan(table.tableId(), table.schema(), table.table(), columns,
-                    List.of(), List.of(), false, null));
-        }
-        return QueryCompiler.compile(dataset, open, definition.withDatasetId(dataset.id()), LocalDate.now(clock))
+        return QueryCompiler.compile(dataset, QueryCompiler.openPlans(dataset), definition.withDatasetId(dataset.id()), LocalDate.now(clock))
                 .columns();
     }
 

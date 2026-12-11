@@ -16,6 +16,16 @@
     <eb-skeleton [rows]="8" />
   } @else if (result.value()) {
   @let r = result.value()!;
+    @if (r.terms?.length) {
+      <section class="terms" aria-labelledby="term-results">
+        <h2 id="term-results"><eb-icon name="book" [size]="15" /> Business terms</h2>
+        <ul role="list" class="term-list">
+          @for (t of r.terms; track t.id) {
+            <li><a class="term" [routerLink]="['/glossary/terms', t.id]" data-test="search-term">{{ t.name }}</a></li>
+          }
+        </ul>
+      </section>
+    }
     @if (!r.tables.length && !r.columns.length) {
       <eb-empty-state icon="search" [title]="'Nothing matches “' + query() + '”'" message="Try fewer or different words, or browse schemas instead.">
         <a routerLink="/catalog" class="eb-btn">Browse schemas</a>
@@ -31,7 +41,11 @@
                   <a class="hit" [routerLink]="['/catalog/tables', t.id]">
                     <eb-icon [name]="typeIcon(t.objectType)" class="hit-icon" />
                     <span class="hit-main">
-                      <span class="hit-title"><span class="eb-subtle">{{ t.schema }}.</span>{{ t.name }}</span>
+                      <span class="hit-title"><span class="eb-subtle">{{ t.schema }}.</span>{{ t.name }}
+                        @if (t.matchedTerm; as m) {
+                          <span class="via" data-test="via-term"><eb-icon name="book" [size]="11" /> via term {{ m.name }}</span>
+                        }
+                      </span>
                       @if (t.comment || t.aiDescription || t.description) {
                         <eb-description class="hit-desc" [comment]="t.comment ?? (t.aiDescription ? null : t.description)" [ai]="t.aiDescription" [status]="t.aiStatus" [clamp]="true" />
                       }
@@ -63,7 +77,11 @@
                   <a class="hit" [routerLink]="['/catalog/tables', c.tableId]" [queryParams]="{ column: c.name }">
                     <eb-icon name="columns" class="hit-icon" />
                     <span class="hit-main">
-                      <span class="hit-title eb-mono">{{ c.name }}</span>
+                      <span class="hit-title"><span class="eb-mono">{{ c.name }}</span>
+                        @if (c.matchedTerm; as m) {
+                          <span class="via" data-test="via-term"><eb-icon name="book" [size]="11" /> via term {{ m.name }}</span>
+                        }
+                      </span>
                       <span class="hit-desc">in {{ c.schema }}.{{ c.table }}</span>
                     </span>
                     <span class="hit-meta eb-mono">{{ c.dataType }}</span>

@@ -22,6 +22,10 @@ import { AiStatusService } from '@core/ai/ai-status.service';
 import { AuthService } from '@core/auth/auth.service';
 import { AI_DESCRIPTION_ADMINS } from '@core/auth/roles';
 import { DescriptionReviewComponent } from '@features/ai/descriptions/description-review.component';
+import { TermChipsComponent } from '@features/glossary/term-chips.component';
+import { PROFILERS } from '@core/graph/graph-roles';
+import { TableLineageComponent } from '@features/graph/lineage/table-lineage.component';
+import { ProfilePanelComponent } from '@features/graph/profile/profile-panel.component';
 import { ApiError } from '@core/http/api-error';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { EmptyStateComponent } from '@shared/components/states/empty-state.component';
@@ -35,8 +39,8 @@ import { objectTypeIcon, objectTypeLabel } from '../object-type';
 import { PreviewPanelComponent } from '../preview/preview-panel.component';
 import { SchemaCache } from '../schema-cache.service';
 
-export type TableTab = 'columns' | 'keys' | 'relationships' | 'definition' | 'preview';
-const TABS: readonly TableTab[] = ['columns', 'keys', 'relationships', 'definition', 'preview'];
+export type TableTab = 'columns' | 'keys' | 'relationships' | 'definition' | 'preview' | 'lineage' | 'profile';
+const TABS: readonly TableTab[] = ['columns', 'keys', 'relationships', 'definition', 'preview', 'lineage', 'profile'];
 
 const CONSTRAINT_LABELS: Record<string, string> = {
   PRIMARY_KEY: 'Primary key',
@@ -59,6 +63,9 @@ const CONSTRAINT_LABELS: Record<string, string> = {
     DescriptionComponent,
     PreviewPanelComponent,
     DescriptionReviewComponent,
+    TermChipsComponent,
+    TableLineageComponent,
+    ProfilePanelComponent,
     AgoPipe,
     BytesPipe,
     CountPipe,
@@ -100,6 +107,7 @@ export class TableDetailComponent {
     const tab = this.tab() as TableTab | undefined;
     const detail = this.detail.value();
     if (tab === 'definition' && detail && !detail.viewDefinition) return 'columns';
+    if (tab === 'profile' && !this.canProfile()) return 'columns';
     return tab && TABS.includes(tab) ? tab : 'columns';
   });
 
@@ -116,9 +124,13 @@ export class TableDetailComponent {
       items.push({ id: 'definition', label: 'Definition' });
     }
     items.push({ id: 'preview', label: 'Data preview' });
+    items.push({ id: 'lineage', label: 'Lineage' });
+    if (this.canProfile()) items.push({ id: 'profile', label: 'Profile' });
     return items;
   });
 
+  /** Profiles bypass row policies: stewards and admins only (wave 6). */
+  protected readonly canProfile = computed(() => this.auth.hasAnyRole(PROFILERS));
   private readonly ai = inject(AiStatusService);
   private readonly isDescriber = computed(() => this.auth.hasAnyRole(AI_DESCRIPTION_ADMINS));
   /** Admins review AI descriptions here, and generate them when the assistant is on. */

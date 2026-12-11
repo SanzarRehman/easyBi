@@ -1,6 +1,8 @@
 // TypeScript shapes of the EasyBI REST API. Mirrors the Java records in backend/src/main/java/com/easybi/**.
 // Dates are ISO-8601 strings (OffsetDateTime). Keep this file in sync when the backend changes a record.
 
+import { MatchedTerm } from './glossary-models';
+
 // ---- Identity ---------------------------------------------------------------------------------------------------
 
 export const ALL_ROLES = [
@@ -230,6 +232,8 @@ export interface TableHit {
   connectionId?: number | null;
   connectionName?: string | null;
   connectionType?: string | null;
+  /** The approved glossary term this hit was found through (wave 6). */
+  matchedTerm?: MatchedTerm | null;
 }
 
 export interface ColumnHit {
@@ -241,12 +245,15 @@ export interface ColumnHit {
   table: string;
   connectionId?: number | null;
   connectionName?: string | null;
+  matchedTerm?: MatchedTerm | null;
 }
 
 export interface SearchResult {
   query: string;
   tables: TableHit[];
   columns: ColumnHit[];
+  /** Approved glossary terms whose name or a synonym occurs in the query (wave 6). */
+  terms?: MatchedTerm[];
 }
 
 // ---- Data preview -----------------------------------------------------------------------------------------------

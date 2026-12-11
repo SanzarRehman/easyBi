@@ -57,8 +57,13 @@ import {
   withBaseTable,
 } from './dataset-draft';
 import { canBuildDatasets, isContributor, isWorkspaceAdmin, readOnlyReason } from './dataset-permissions';
+import { TermChipsComponent } from '@features/glossary/term-chips.component';
 import { DatasetStatusComponent } from './dataset-status.component';
 import { ManualJoinData, ManualJoinDialogComponent } from './manual-join-dialog.component';
+import { DatasetWithJoins } from '@core/api/graph-models';
+import { LineageLinkComponent } from '@features/graph/lineage/lineage-link.component';
+import { DatasetPublisher } from '@features/graph/publish/dataset-publisher.service';
+import { UnverifiedJoinsComponent } from '@features/graph/publish/unverified-joins.component';
 
 type ValidationState = 'idle' | 'checking' | 'ok' | 'invalid';
 
@@ -96,6 +101,9 @@ function optionalNumber(value: unknown): number | null {
     SkeletonComponent,
     SpinnerComponent,
     DatasetStatusComponent,
+    TermChipsComponent,
+    LineageLinkComponent,
+    UnverifiedJoinsComponent,
     AgoPipe,
     DateTimePipe,
   ],
@@ -112,6 +120,7 @@ export class DatasetBuilderComponent {
   private readonly dialogs = inject(DialogService);
   private readonly breadcrumbs = inject(BreadcrumbService);
   private readonly context = inject(WorkspaceContext);
+  private readonly publisher = inject(DatasetPublisher);
 
   /** Route param (absent on /datasets/new). */
   readonly datasetId = input<number | null, unknown>(null, { transform: optionalNumber });
@@ -131,6 +140,7 @@ export class DatasetBuilderComponent {
     loader: ({ request }) => this.api.get(request),
   });
   protected readonly workspaces = rxResource({ loader: () => this.workspaceApi.list() });
+  protected readonly unverifiedJoins = computed(() => (this.existing.value() as DatasetWithJoins | undefined)?.unverifiedJoins ?? []);
 
   protected readonly draft = signal<Draft | null>(null);
   private readonly savedKey = signal<string | null>(null);
@@ -449,10 +459,19 @@ export class DatasetBuilderComponent {
     const id = this.datasetId();
     if (id === null) return;
     this.pending.set(publish ? 'publish' : 'unpublish');
-    (publish ? this.api.publish(id) : this.api.unpublish(id)).subscribe({
+    if (publish) {
+      // Unverified joins: the publisher asks for an acknowledgement (409) before publishing.
+      void this.publisher.publish(id, this.existing.value()?.name ?? 'Dataset').then((ok) => {
+        this.pending.set(null);
+        if (ok) this.toast.success('Dataset published: viewers can now build on it.');
+        this.existing.reload();
+      });
+      return;
+    }
+    this.api.unpublish(id).subscribe({
       next: () => {
         this.pending.set(null);
-        this.toast.success(publish ? 'Dataset published: viewers can now build on it.' : 'Dataset is a draft again.');
+        this.toast.success('Dataset is a draft again.');
         this.existing.reload();
       },
       error: () => this.pending.set(null),

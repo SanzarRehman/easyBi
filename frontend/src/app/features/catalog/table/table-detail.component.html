@@ -32,6 +32,7 @@
         </div>
         <h1 class="name">{{ d.table.name }}</h1>
         <eb-description class="desc" [comment]="d.table.comment" [ai]="d.table.aiDescription" [status]="d.table.aiStatus ?? d.aiStatus" [showEmpty]="true" />
+        <eb-term-chips class="terms" type="TABLE" [targetId]="d.table.id" />
       </div>
       <dl class="facts">
         <div><dt>Rows (estimate)</dt><dd class="eb-num">{{ d.table.rowEstimate | ebCount }}</dd></div>
@@ -169,6 +170,7 @@
           </section>
         }
         @case ('relationships') {
+          <p class="rel-more"><a [routerLink]="['/catalog/relationships']" [queryParams]="{ state: 'ALL', tableId: d.table.id }" data-test="table-relationships-link">All relationships of this table, including inferred ones</a></p>
           <section class="sub" aria-labelledby="out-heading">
             <h2 id="out-heading">References <span class="eb-subtle eb-num">({{ outgoing().length }})</span></h2>
             <p class="eb-muted">Foreign keys in this table pointing at other tables.</p>
@@ -220,6 +222,12 @@
         }
         @case ('preview') {
           <eb-preview-panel [tableId]="d.table.id" />
+        }
+        @case ('lineage') {
+          <eb-table-lineage [tableId]="d.table.id" [columns]="d.columns" />
+        }
+        @case ('profile') {
+          <eb-profile-panel [tableId]="d.table.id" />
         }
       }
     </div>

@@ -1,6 +1,9 @@
 package com.easybi.dataset;
 
+import com.easybi.common.ApiError;
+import com.easybi.common.ApiErrorsException;
 import com.easybi.common.ApiException;
+import com.easybi.dataset.DatasetApi.CalculatedFieldRequest;
 import com.easybi.dataset.CatalogLookup.ColumnInfo;
 import com.easybi.dataset.CatalogLookup.Relationship;
 import com.easybi.dataset.CatalogLookup.TableInfo;
@@ -8,14 +11,19 @@ import com.easybi.dataset.DatasetApi.DatasetRequest;
 import com.easybi.dataset.DatasetApi.FieldRequest;
 import com.easybi.dataset.DatasetApi.TableRequest;
 import com.easybi.dataset.DatasetModel.Aggregation;
+import com.easybi.dataset.DatasetModel.CalculatedField;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.DataKind;
+import com.easybi.dataset.DatasetModel.Dataset;
 import com.easybi.dataset.DatasetModel.DatasetField;
 import com.easybi.dataset.DatasetModel.DatasetTable;
+import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
 import com.easybi.dataset.FieldSuggester.Suggestion;
+import com.easybi.query.QueryCompiler;
+import com.easybi.query.QueryCompiler.FormulaInfo;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -37,9 +45,14 @@ public class DatasetResolver {
 
     static final int MAX_TABLES = 30;
     static final int MAX_FIELDS = 1000;
+    static final int MAX_CALCULATED = 200;
     private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]{0,39}");
 
-    public record Resolved(List<DatasetTable> tables, List<DatasetField> fields, List<String> warnings) {
+    public record Resolved(List<DatasetTable> tables, List<DatasetField> fields, List<String> warnings,
+                           List<CalculatedField> calculatedFields) {
+        public Resolved(List<DatasetTable> tables, List<DatasetField> fields, List<String> warnings) {
+            this(tables, fields, warnings, List.of());
+        }
     }
 
     private final CatalogLookup catalog;
@@ -49,6 +62,14 @@ public class DatasetResolver {
     }
 
     public Resolved resolve(DatasetRequest request) {
+        return resolve(request, List.of());
+    }
+
+    /**
+     * Resolves a request; when it carries no {@code calculatedFields} (null), {@code current} are kept and checked
+     * against the new fields.
+     */
+    public Resolved resolve(DatasetRequest request, List<CalculatedField> current) {
         validateText(request);
         List<TableRequest> tableRequests = request.tables() == null ? List.of() : request.tables();
         if (tableRequests.isEmpty()) {
@@ -90,7 +111,112 @@ public class DatasetResolver {
         }
         List<DatasetField> fields = request.fields() == null ? defaultFields(tables, infos)
                 : fields(request.fields(), infos);
-        return new Resolved(tables, fields, warnings);
+        List<CalculatedFieldRequest> calculated = request.calculatedFields() != null ? request.calculatedFields()
+                : current.stream().map(c -> new CalculatedFieldRequest(c.name(), c.label(), c.description(),
+                        c.expression(), c.role(), c.aggregation(), c.format())).toList();
+        return new Resolved(tables, fields, warnings, calculated(calculated, tables, fields));
+    }
+
+    // ---- calculated fields ----------------------------------------------------------------------------------------
+
+    /** Checks names and formulas, then fills in role, aggregation, format and label from each formula's type. */
+    private static List<CalculatedField> calculated(List<CalculatedFieldRequest> requests, List<DatasetTable> tables,
+                                                    List<DatasetField> fields) {
+        if (requests.isEmpty()) {
+            return List.of();
+        }
+        if (requests.size() > MAX_CALCULATED) {
+            throw invalid("TOO_MANY_ITEMS", "A dataset can have at most " + MAX_CALCULATED + " calculated fields",
+                    "calculatedFields");
+        }
+        Set<String> names = new HashSet<>();
+        fields.forEach(f -> names.add(f.name()));
+        List<CalculatedField> drafts = new ArrayList<>();
+        for (int i = 0; i < requests.size(); i++) {
+            CalculatedFieldRequest r = requests.get(i);
+            String path = "calculatedFields[" + i + "]";
+            if (r == null || r.name() == null || !FieldSuggester.FIELD_NAME.matcher(r.name()).matches()) {
+                throw invalid("INVALID_NAME", "A calculated field needs a name that starts with a letter and uses only "
+                        + "a-z, 0-9 and _ (max 63)", path + ".name");
+            }
+            if (!names.add(r.name())) {
+                throw invalid("NAME_CONFLICT", "Two fields are named '" + r.name() + "'; give the calculated field "
+                        + "another name", path + ".name");
+            }
+            if (r.expression() == null || r.expression().isBlank()) {
+                throw invalid("EMPTY_FORMULA", "Calculated field '" + r.name() + "' needs a formula",
+                        path + ".expression");
+            }
+            if (r.label() != null && r.label().trim().length() > 200
+                    || r.description() != null && r.description().length() > 2000) {
+                throw invalid("INVALID_NAME", "The label or description of field '" + r.name() + "' is too long",
+                        path);
+            }
+            drafts.add(new CalculatedField(r.name(), r.label(), r.description(), r.expression().trim(), r.role(),
+                    r.aggregation(), r.format()));
+        }
+        Dataset probe = new Dataset(0, 0, "check", null, DatasetModel.Status.DRAFT, 0, tables, fields, null, null,
+                null, null, null, null, drafts);
+        List<CalculatedField> result = new ArrayList<>();
+        for (int i = 0; i < drafts.size(); i++) {
+            CalculatedField c = drafts.get(i);
+            String path = "calculatedFields[" + i + "]";
+            FormulaInfo info;
+            try {
+                info = QueryCompiler.describe(probe, null, c.name());
+            } catch (ApiErrorsException e) {
+                throw e.withPath(path + ".expression");
+            }
+            result.add(complete(c, info, path));
+        }
+        return result;
+    }
+
+    private static CalculatedField complete(CalculatedField c, FormulaInfo info, String path) {
+        DataKind type = info.dataType();
+        FieldRole role;
+        Aggregation aggregation;
+        if (info.aggregate()) {
+            if (c.role() == FieldRole.DIMENSION) {
+                throw invalid("AGGREGATE_AS_DIMENSION", "'" + c.name() + "' is an aggregate formula, so it can only "
+                        + "be a measure", path + ".role");
+            }
+            if (c.aggregation() != null && c.aggregation() != Aggregation.NONE) {
+                throw invalid("INVALID_AGGREGATION", "'" + c.name() + "' is an aggregate formula; its aggregation "
+                        + "must be NONE", path + ".aggregation");
+            }
+            role = FieldRole.MEASURE;
+            aggregation = Aggregation.NONE;
+        } else {
+            role = c.role() != null ? c.role() : type == DataKind.NUMBER ? FieldRole.MEASURE : FieldRole.DIMENSION;
+            aggregation = c.aggregation() != null ? c.aggregation()
+                    : role == FieldRole.DIMENSION ? Aggregation.NONE
+                    : type == DataKind.NUMBER ? Aggregation.SUM : Aggregation.COUNT;
+            if (role == FieldRole.DIMENSION && aggregation != Aggregation.NONE) {
+                throw invalid("INVALID_AGGREGATION", "Field '" + c.name() + "' is a dimension, so its default "
+                        + "aggregation must be NONE", path + ".aggregation");
+            }
+            if (role == FieldRole.MEASURE) {
+                try {
+                    checkAggregation(c.name(), aggregation == Aggregation.NONE ? null : aggregation, type);
+                } catch (ApiException e) {
+                    throw invalid("INVALID_AGGREGATION", aggregation == Aggregation.NONE ? "Measure '" + c.name()
+                            + "' needs a default aggregation" : e.getMessage(), path + ".aggregation");
+                }
+            }
+        }
+        FieldFormat format = c.format() != null ? c.format() : switch (type) {
+            case NUMBER -> FieldFormat.NUMBER;
+            case DATE, TIMESTAMP -> FieldFormat.DATE;
+            case TEXT, BOOLEAN -> FieldFormat.TEXT;
+        };
+        String label = c.label() == null || c.label().isBlank() ? FieldSuggester.label(c.name()) : c.label().trim();
+        return new CalculatedField(c.name(), label, blankToNull(c.description()), c.expression(), role, aggregation,
+                format);
+    }
+
+    private static ApiErrorsException invalid(String code, String message, String path) {
+        return new ApiErrorsException(HttpStatus.BAD_REQUEST, new ApiError(code, message, path, null, null, null));
     }
 
     private DatasetTable join(TableRequest t, String alias, TableInfo parent, TableInfo child, List<String> warnings) {
@@ -236,6 +362,9 @@ public class DatasetResolver {
 
     /** SUM and AVG need numbers; MIN and MAX anything ordered; COUNT and COUNT_DISTINCT work on every type. */
     public static void checkAggregation(String field, Aggregation aggregation, DataKind kind) {
+        if (aggregation == null) {
+            throw bad("Field '" + field + "' needs an aggregation");
+        }
         boolean ok = switch (aggregation) {
             case SUM, AVG -> kind == DataKind.NUMBER;
             case MIN, MAX -> kind != DataKind.BOOLEAN;

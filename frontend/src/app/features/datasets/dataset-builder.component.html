@@ -23,9 +23,13 @@
               · published {{ ds.publishedAt | ebAgo }} by {{ ds.publishedBy }}
             }
           </p>
+          <eb-term-chips class="terms" type="DATASET" [targetId]="ds.id" />
         }
       </div>
       <div class="actions">
+        @if (ds) {
+          <eb-lineage-link type="DATASET" [id]="ds.id" [small]="false" />
+        }
         @if (canReport() && ds) {
           <a class="eb-btn" routerLink="/reports/new" [queryParams]="{ datasetId: ds.id }"><eb-icon name="chart" [size]="14" /> New report</a>
         }
@@ -67,6 +71,7 @@
           <div class="eb-banner__body">{{ message }}</div>
         </div>
       }
+      <eb-unverified-joins [joins]="unverifiedJoins()" />
       <div aria-live="polite" class="validation">
         @if (validation().error; as error) {
           <div class="eb-banner eb-banner--danger" data-test="validation-error">

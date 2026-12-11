@@ -111,3 +111,46 @@ li:last-child .hit {
   font-size: var(--eb-fs-sm);
   white-space: nowrap;
 }
+
+.terms {
+  margin-bottom: var(--eb-space-5);
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+    margin-bottom: var(--eb-space-2);
+    font-size: var(--eb-fs-md);
+  }
+}
+
+.term-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.term {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--eb-space-3);
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-accent-subtle);
+  color: var(--eb-accent-text);
+  font-weight: var(--eb-fw-medium);
+}
+
+.via {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: var(--eb-space-2);
+  color: var(--eb-accent-text);
+  font-family: var(--eb-font-sans);
+  font-size: var(--eb-fs-xs);
+  font-weight: var(--eb-fw-medium);
+}

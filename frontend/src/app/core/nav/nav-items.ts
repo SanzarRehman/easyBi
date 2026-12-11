@@ -4,6 +4,7 @@ import {
   AI_DESCRIPTION_ADMINS,
   CATALOG_READERS,
   CONNECTION_ADMINS,
+  GLOSSARY_READERS,
   SCAN_OPERATORS,
   USER_ADMINS,
   WORKSPACE_CREATORS,
@@ -20,9 +21,11 @@ export interface NavLink {
   roles: readonly Role[];
   /** Match the link exactly instead of as a prefix. */
   exact?: boolean;
+  /** A count shown next to the link in the section panel. */
+  badge?: 'pendingRelationships';
 }
 
-export type RailId = 'home' | 'ask' | 'library' | 'spaces' | 'feed' | 'routines' | 'data' | 'admin';
+export type RailId = 'home' | 'ask' | 'library' | 'spaces' | 'feed' | 'routines' | 'data' | 'glossary' | 'admin';
 
 export interface RailItem extends NavLink {
   id: RailId;
@@ -91,9 +94,12 @@ export const RAIL_ITEMS: readonly RailItem[] = [
       { label: 'Connections', icon: 'server', link: '/data/connections', roles: CONNECTION_ADMINS },
       { label: 'Data catalog', icon: 'database', link: '/catalog', roles: CATALOG_READERS },
       { label: 'Search', icon: 'search', link: '/catalog/search', roles: CATALOG_READERS },
+      { label: 'Relationships', icon: 'link', link: '/catalog/relationships', roles: CATALOG_READERS, badge: 'pendingRelationships' },
+      { label: 'Graph', icon: 'graph', link: '/catalog/graph', roles: CATALOG_READERS },
       { label: 'Metadata scans', icon: 'scan', link: '/scans', roles: SCAN_OPERATORS },
     ],
   },
+  { id: 'glossary', label: 'Glossary', icon: 'book', link: '/glossary', roles: GLOSSARY_READERS, hint: 'Business terms, their meaning and where they live in the data', match: ['/glossary'], zone: 'top' },
   {
     id: 'admin',
     label: 'Admin',

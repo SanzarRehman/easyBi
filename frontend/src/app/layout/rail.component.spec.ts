@@ -49,7 +49,7 @@ describe('RailComponent', () => {
 
   it('renders the top items, Create, Help and the account menu; no Admin for analysts', () => {
     render();
-    expect(railIds()).toEqual(['home', 'ask', 'library', 'spaces', 'feed', 'routines', 'data', 'create', 'help']);
+    expect(railIds()).toEqual(['home', 'ask', 'library', 'spaces', 'feed', 'routines', 'data', 'glossary', 'create', 'help']);
     expect(el.querySelector('eb-user-menu')).not.toBeNull();
     expect(item('library').textContent).toContain('Library');
     expect(item('feed').classList).not.toContain('is-soon');

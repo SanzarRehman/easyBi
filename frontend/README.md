@@ -57,8 +57,8 @@ src/app/
                global search, user menu, Create menu, help (What's new, shortcuts)
   shared/      components (eb-*), catalog pickers, pipes, chart theme
   features/    auth, home, library, workspaces (Spaces), feed, routines, datasets,
-               reports, dashboards, catalog, scans, admin/users, admin/access, system,
-               ai (ask + conversations, explain, descriptions)
+               reports, dashboards, catalog, scans, glossary, admin/users, admin/access,
+               system, ai (ask + conversations, explain, descriptions)
 src/styles/    _tokens.scss, _base.scss, _components.scss (global eb-* classes)
 e2e/           Playwright specs
 ```
@@ -208,7 +208,7 @@ table by `tableId`, and search shows the AI badge from `aiStatus`.
   `decorative`), `public/favicon.svg` plus PNG icons and `site.webmanifest` (regenerate
   the PNGs with `node scripts/generate-icons.mjs`).
 - **Rail** (`layout/rail.component.ts`, `nav aria-label="Main"`): large icon + label per
-  section (Home, Ask, Library, Spaces, Feed, Routines, Data; Admin at the bottom), Create
+  section (Home, Ask, Library, Spaces, Feed, Routines, Data, Glossary; Admin at the bottom), Create
   menu, Help menu, account menu. Arrow keys, Home and End move between items; tooltips
   are linked with `aria-describedby`. The Feed item carries the unread count
   (`data-test="rail-badge-feed"`, from `core/feed/feed-unread.service.ts`, polled every
@@ -278,6 +278,62 @@ the feed has `DATA_REFRESH_FAILED` items with a link to the connection (found by
 in the item body, as feed items carry no connection id). Connector icons
 (`eb-connector-icon`) are inline SVG drawn with the chart palette tokens.
 
+## Business glossary
+
+Agreed business terms, reviewed by stewards and mapped to the data (`features/glossary`, API
+`GlossaryApi` in `core/api/glossary-api.service.ts`, types in `glossary-models.ts`). The rail item
+**Glossary** and the `/glossary` routes are for catalog readers (`GLOSSARY_READERS`); viewers get 403
+from every glossary endpoint, so they see neither. Writes are for `GLOSSARY_STEWARDS`
+(`PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`); other readers never see the buttons.
+
+| Screen | Route | Notes |
+|---|---|---|
+| Glossary home | `/glossary?q=&status=&domainId=&page=` | Domain tree (`domains/domain-tree`, counts include sub-domains, like the filter), search (debounced 300 ms), status chips, paging (20); rows show status, certified mark, domain, first synonyms, mapping count and "Pending change". Stewards: New term, and per domain New sub-domain / Rename / Move / Delete (`domain-dialog`; a 409 delete says the domain still has terms or sub-domains) |
+| Term detail | `/glossary/terms/:id?tab=overview\|mappings\|history` | Definition, synonyms, details, replacement / replaces links, review comment; a pending revision next to the live text with a word diff of the definition; mappings with a link to the table, column (`?column=`) or dataset and a Missing / Removed badge; history from `/versions` (`term-history`) |
+
+**Workflow** (`glossary-meta.ts` `allowedActions`, mirrors the backend state machine): DRAFT → edit,
+submit, delete · IN_REVIEW → approve, reject · APPROVED → edit (saves a revision), deprecate, and for a
+pending revision submit / approve / reject / discard · DEPRECATED → restore. Synonyms and mappings change
+directly except on deprecated terms. Steps go through `terms/term-action-dialog` (comment required to
+reject; deprecate picks an optional replacement among APPROVED terms).
+
+**Editing** (`terms/term-dialog`): sends `expectedVersion`; a stale version (409) shows "This term
+changed" and the page reloads when the dialog closes. Editing an APPROVED term starts from its pending
+revision. "Draft definition with AI" (existing terms only, the endpoint needs a term id) fills the
+definition and offers the suggested synonyms as toggles that are added after Save; nothing is saved
+before. 503 (AI off) shows a friendly note, other AI errors use `aiErrorMessage`.
+
+**Mappings** (`terms/mapping-dialog`): Table / Column through `GET /api/catalog/search`, Dataset /
+Dataset field through `GET /api/datasets?q=` (then the dataset's fields).
+
+**Elsewhere:** `eb-term-chips` (`features/glossary/term-chips.component.ts`) shows the APPROVED terms
+mapped to an object (reverse lookup `GET /api/glossary/mappings`) on the catalog table page (`TABLE`,
+including column mappings) and the dataset builder (`DATASET`), each linking to the term with its
+definition as a tooltip; nothing is shown to viewers or on any error. Catalog search lists the returned
+`terms` as "Business terms" and marks hits with `matchedTerm` as "via term …".
+
+## Relationships, graph, lineage and profiling
+
+How tables join, what depends on what, and per-column statistics (`features/graph`; APIs
+`RelationshipApi`, `GraphApi` and `ProfileApi` in `core/api/graph-api.service.ts`, types in
+`graph-models.ts`). Readers are the catalog readers; reviewing (`RELATIONSHIP_REVIEWERS`) and profiling
+(`PROFILERS`) are for `PLATFORM_ADMIN`, `DATA_ADMIN` and `DATA_STEWARD` (`core/graph/graph-roles.ts`).
+Others never see the buttons, and the Profile tab is not shown to them at all.
+
+| Screen | Route | Notes |
+|---|---|---|
+| Relationships | `/catalog/relationships?state=&method=&tableId=&minConfidence=&page=` | Pending review by default (`state=ALL` for every state). Approve, reject with a note, edit columns or cardinality (declared keys: cardinality only), create by hand (`relationship-dialog`, self-joins on different columns allowed), delete hand-made ones, bulk approve / reject of selected rows. The pending count shows as a badge on the Data panel's Relationships link (`PendingRelationships`) |
+| Graph and join paths | `/catalog/graph?tab=explore\|join-path&table=&from=&to=` | Status card (state, scope, counts, recent failures; reviewers: Rebuild graph, polled until done). Explore: neighbourhood of a table as an echarts force graph; clicking a node re-centres it. Join path: two tables, "Include pending", the hops as a chain, alternatives when ambiguous. 503 (Neo4j down) shows a notice; join paths and lineage keep working from Postgres |
+| Lineage | `/catalog/lineage/:type/:id` | `eb-lineage-panel`: layered echarts graph, depth 1–5, upstream / downstream link lists; quiet notes when `truncated` or computed from Postgres. Tables also get the Impact panel |
+
+**Elsewhere:** the catalog table page has Lineage and Profile tabs (`eb-table-lineage`, `eb-profile-panel`:
+run a profile, follow its progress, per-column nulls, distinct values, min / max and top values as small
+bars; a 400 out-of-scope answer reads as a sentence). Datasets, reports and dashboards have a Lineage link
+(`eb-lineage-link`). The dataset builder lists unverified joins (`eb-unverified-joins`) and publishes
+through `DatasetPublisher`: a 409 with `unverifiedJoins` opens a confirm dialog and re-sends with
+`acknowledgeUnverifiedJoins`; a rejected join cannot be acknowledged. The scans page lists failed objects
+(`eb-failed-objects`) with Retry selected / Retry all for scan operators.
+
 ## Design tokens
 
 All colours, sizes and spacing come from CSS custom properties in
@@ -338,7 +394,9 @@ Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
 `features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
 often: it turns off the persistent build cache, which otherwise grows by gigabytes
 under `.angular/cache`.
-Coverage target: 85% lines or more (currently about 96.1% lines, 844 specs).
+Coverage target: 85% lines or more (currently about 96.5% lines, 1005 specs). Glossary fixtures are in
+`features/glossary/testing/glossary-fixtures.ts`; graph fixtures (with a synchronous echarts provider, `ECHARTS`)
+are in `features/graph/testing/graph-fixtures.ts`.
 
 ## End-to-end tests (Playwright)
 
@@ -354,6 +412,11 @@ already running on 4200. Environment variables: `E2E_BASE_URL` (default
 `E2E_ANALYST` (`north.analyst`), `E2E_VIEWER` (`south.viewer`). The governed-data suite
 creates its own row and column policies and deletes them at the end; the workspace test
 archives the workspace it creates.
+
+`graph.spec.ts`: the admin (a reviewer) defines a self-join on `bpa_final_1.act_business_calendar` by hand
+and deletes it (left-overs are deleted first through the API), finds the join path `act_app_appdef` →
+`act_app_deployment_resource`, opens Lineage on `act_ru_task`, runs a profile on `act_business_calendar`;
+north.analyst sees no Profile tab, also with `?tab=profile`.
 
 `analytics.spec.ts` (serial): admin creates an `e2e-analytics-…` workspace (analyst as
 contributor, viewer as viewer), a dataset on `act_ru_task` joined to `act_re_procdef`, a
@@ -391,3 +454,11 @@ imported, and the table is found in the catalog, the Imported tables tab and Run
 (connections named `E2E …` are deleted with `force` after each test); the server-defined
 source is locked; analysts cannot open `/data`. `data-sources-shots.spec.ts` takes light
 and dark screenshots of the data sources pages, only when `E2E_SHOTS` names a folder.
+
+`glossary.spec.ts` (serial, real backend): the admin acts as steward, creates an `E2E domain …` and an
+`E2E Margin …` term, submits and approves it, adds a synonym and a mapping to
+`bpa_final_1.act_business_calendar`, then finds the term chip (with its tooltip) on that catalog table
+page, the "Business terms" suggestion in catalog search and the history; a viewer has no Glossary rail
+item and `/glossary` sends them to `/denied`. `afterAll` deletes drafts; an approved term cannot be
+deleted, so it is moved out of its domain (revision, submit, approve), its mappings removed and it is
+deprecated, then the domain is deleted.
