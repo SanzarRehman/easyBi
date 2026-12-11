@@ -10,7 +10,21 @@ over the BRD.
 
 ## Decisions made by the owner
 - **Priorities:** AI and the visual report and dashboard builder come first. Catalog and governance are plumbing.
-  Neo4j, the business glossary and approval workflows from the BRD are deferred.
+- **Wave 6 (2026-12-11):** the owner asked for Neo4j, the business glossary, metadata extraction and import/export.
+  - Neo4j is a projection. PostgreSQL stays the system of record, and everything except the graph explorer keeps
+    working without Neo4j.
+  - Import/export moves **metadata only**: glossary, catalog descriptions and term mappings, relationships, and
+    whole-environment bundles. It never exports report data. Email delivery comes later.
+  - In dev, the graph, join inference, profiling and embeddings only cover schema `bpa_final_1` (125 tables, 47
+    foreign keys), never the 4,264-table catalog.
+- **Wave 7 (2026-12-11):** "do all needed to make it accurate and serve complex scenarios".
+  - **The AI never writes SQL.** It fills in a structured query definition; our compiler writes the SQL with
+    security applied.
+  - Joins come from verified relationship paths, never from the AI. When two paths are equally likely, Ask asks
+    which one.
+  - Ask uses keyword plus embedding retrieval. A 68-question accuracy gold set exists for `bpa_final_1`.
+  - Custom SQL tables may be written only by PLATFORM_ADMIN and DATA_ADMIN, because they bypass the policies of
+    the tables they read.
 - **Source data:** PostgreSQL first. Connectors also cover MySQL/MariaDB and SQL Server (queried live), plus CSV,
   Excel and REST API (imported into a managed Postgres store, `easybi_data`).
 - **Identity:** Keycloak via OIDC (the backend-for-frontend pattern, using a session cookie). A LOCAL password
@@ -28,16 +42,24 @@ over the BRD.
 
 ## Stack and layout
 - `backend/` holds Spring Boot 4.2 on Java 25 (Maven wrapper), with:
-  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway (V1–V11).
+  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V24. V14–V19 are
+    unused gaps; never reuse them.
   - Tests: Testcontainers 2 and JaCoCo (target 90% lines). `*IT` classes run under Failsafe.
   - Packages: identity, access, catalog, source, connection, connector(+dialect), ingest, datastore, dataset,
-    query, report, dashboard, ai, conversation, library, feed, routine, home, workspace, audit, common.
+    query (with its formula language), report, dashboard, ai (ask, embedding, eval), conversation, library, feed,
+    routine, home, workspace, audit, common, glossary, graph, profile, metadataio, virtualtable.
+  - Neo4j 5 Community, through the official Java driver.
+  - JSqlParser validates custom SQL.
+  - The accuracy gold set is `backend/src/main/resources/eval/bpa_final_1.v1.json`.
+  - **Build with `./mvnw clean`** after migrations are renamed. Otherwise a stale copy stays in `target/classes`
+    and Flyway fails at startup.
   - `backend/README.md` documents every property, the AI providers, the connectors and the API.
 - `frontend/` holds Angular 19 (standalone components, signals, CDK) with ngx-echarts, Karma unit tests and
   Playwright e2e.
   - `frontend/README.md` documents the shell, tokens and tests.
   - **Run Karma with `CI=1`**, or its webpack cache can grow to more than 12 GB.
-- `docker-compose.yml` and `dev/keycloak/` are the **local dev** stack. Their credentials are throw-away.
+- `docker-compose.yml` and `dev/keycloak/` are the **local dev** stack, including Neo4j on 127.0.0.1:57474 and
+  57687. Their credentials are throw-away.
 - `deploy/` holds the **server** stack: Dockerfiles, `docker-compose.prod.yml`, `nginx.conf`, the Keycloak realm
   template (`${VAR}` placeholders) and `initdb/`.
 - `deploy.sh` is the one-command server deploy.
@@ -55,6 +77,10 @@ over the BRD.
 - **Commands:**
   - `./deploy.sh` builds and restarts everything from the current checkout.
   - The others are `./deploy.sh status | logs backend | creds | backup | down`.
+- **Neo4j** runs in the server stack with no published port, a 768 MB memory limit and its own password.
+  - `deploy.sh` appends missing new settings to an existing `deploy/.env` and never changes existing values. These
+    are EASYBI_NEO4J_PASSWORD, EASYBI_GRAPH_SCOPE_SCHEMAS, EASYBI_AI_EMBEDDING_MODEL and
+    EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS.
 - **Secrets** live only in `deploy/.env` (mode 600, gitignored), which `deploy.sh` generates on first run. Losing
   `EASYBI_SECRET_KEY` makes stored connection passwords unreadable.
 - **Demo users** are `bi.admin` (admin), `north.analyst` and `south.viewer`. The password is in `deploy/.env`;
@@ -94,6 +120,10 @@ over the BRD.
   - `docker compose up -d` from the repo root starts Postgres on 55532 and Keycloak on 58180.
   - Start the backend with `--spring.profiles.active=dev` (port 8090), then `npx ng serve` in `frontend/`
     (4200, with a proxy to 8090).
+  - **Playwright must use port 4200.** The dev Keycloak realm only accepts sign-in redirects to 4200 and 8090,
+    so agents working in worktrees write specs and the main session runs them after merging.
+  - After a backend change, run a scan (Data → Metadata scans) to refresh relationships, then rebuild the graph
+    (Graph → Rebuild).
 
 ## Status (2026-12-11)
 - **Done and verified:**
@@ -103,20 +133,40 @@ over the BRD.
   - The redesign: rail, violet theme, logo.
   - Data connectors: live PostgreSQL, MySQL/MariaDB and SQL Server; imported CSV, Excel and REST API; plus the
     Get data and Connections UI.
-- **Test results:**
-  - Backend `./mvnw verify`: 161 unit and 144 integration tests, 91.6% line coverage. `SqlServerConnectorIT` is
-    skipped on arm64.
-  - Frontend: 844 unit tests, 96% line coverage.
-  - Playwright: 37 passed, 2 skipped (the screenshot spec only runs with `E2E_SHOTS=1`).
+  - **Wave 6:**
+    - The business glossary, with a review workflow, versions, mappings, term chips and AI drafts.
+    - The relationship registry (foreign keys, name inference, review), a Neo4j graph, join paths, lineage and
+      impact, and the dataset publish guard.
+    - Profiling for stewards, and retry of failed scan objects.
+    - Metadata import/export with a dry run, then apply, plus history.
+  - **Wave 7:**
+    - Measure modifiers: % of total, running total, rank, previous period or last year, moving average.
+    - HAVING filters, and top N with Others.
+    - Calculated fields (27 functions), with validate and explain.
+    - Report builder UI for all of these.
+    - Custom SQL tables, and database copies (import mode) for joining different sources.
+    - Hybrid retrieval with embeddings, the accuracy eval harness and pages, and ask-2 (two-step table choice,
+      computed joins, clarification, the new query constructs).
+- **Test results (2026-12-11):**
+  - Backend `./mvnw clean verify`: 312 unit and 226 integration tests, about 93% line coverage.
+    `SqlServerConnectorIT` is skipped on arm64.
+  - Frontend: 1,308 unit tests, 97.1% line coverage.
+  - Playwright: 52 passed, 2 skipped (the screenshot spec only runs with `E2E_SHOTS=1`).
 - **Known gaps:**
   - Feed items have no connectionId. The DATA_REFRESH_FAILED link matches the connection by name.
-  - `catalogTableId` can be null right after an import.
-  - The upload size limit isn't exposed by the API (the UI hard-codes 100 MB).
+  - The upload size limit for data imports isn't exposed by the API (the UI hard-codes 100 MB).
   - The scans page's "Source connection" card still reads `/api/source`.
   - The Home stylesheet is over its 6 kB budget (it's 9.3 kB).
+  - Dataset validation reports only the first broken formula. Report-only formulas can't be used as filters.
+  - Database copies always do a full refresh; there is no incremental refresh yet.
+  - The connection view doesn't give a copy connection's source id; the UI matches it by key or name.
+  - The dev Keycloak has no BI_DEVELOPER user; the e2e spec fakes that role in the UI only.
+  - Each glossary e2e run leaves one deprecated "E2E Margin …" term, because approved terms can't be deleted.
 - **Still to do:**
+  - **Run the accuracy gold set against a real model** once the owner chooses an AI provider and key. Until then
+    there are no real accuracy numbers.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
-  - An independent security and code review.
+  - An independent security and code review, especially of custom SQL, database copies and formulas.
   - A real AI provider: the owner chooses one and sets the key in `deploy/.env`.
   - Ask the owner about the default for tables without a row policy (ALLOW or DENY).
 
