@@ -17,7 +17,7 @@ import { WorkspaceContext } from '@shared/workspace/workspace-context.service';
 import { WorkspaceSwitcherComponent } from '@shared/workspace/workspace-switcher.component';
 import { canBuildDatasets, isContributor } from '@features/datasets/dataset-permissions';
 import { AskActions } from './ask-actions.service';
-import { AskAnswerComponent, clarifiedQuestion } from './ask-answer.component';
+import { AskAnswerComponent } from './ask-answer.component';
 import { AskSession, AskTurn, MAX_QUESTION } from './ask-session.service';
 
 const EXAMPLES = ['How many tasks were created per month this year?', 'Which processes have the most open tasks?', 'Average duration by process'];
@@ -182,11 +182,10 @@ export class ConversationPageComponent {
     this.list.reload();
   }
 
-  /** A clarification option: asked as a follow-up, the question with the choice added. */
-  async choose(turn: AskTurn, option: string): Promise<void> {
-    if (this.asking()) return;
-    this.question.set(clarifiedQuestion(turn.question, option).slice(0, MAX_QUESTION));
-    await this.submit(turn.scopeDatasetId);
+  /** A clarification option (its index): stored in the conversation, and the question asked again that way. */
+  async choose(turn: AskTurn, index: number): Promise<void> {
+    if (this.asking() || this.currentId() === null) return;
+    await this.track(() => this.session.choose(turn.id, index));
   }
 
   onKey(event: KeyboardEvent): void {

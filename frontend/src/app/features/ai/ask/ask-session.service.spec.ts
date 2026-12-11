@@ -5,7 +5,7 @@ import { AskResponse, ConversationDetail } from '@core/api/models';
 import { QueryApi } from '@core/api/query-api.service';
 import { ApiError } from '@core/http/api-error';
 import { Subject, of, throwError } from 'rxjs';
-import { AI_RESULT, askAnswer, conversationDetail, exchange } from '../testing/ai-fixtures';
+import { AI_RESULT, askAnswer, choiceExchange, clarificationAnswer, conversationDetail, exchange } from '../testing/ai-fixtures';
 import { AskSession, MAX_QUESTION } from './ask-session.service';
 
 describe('AskSession', () => {
@@ -16,7 +16,7 @@ describe('AskSession', () => {
   let run: jasmine.Spy;
 
   beforeEach(() => {
-    conversations = jasmine.createSpyObj<ConversationApi>('ConversationApi', ['create', 'ask']);
+    conversations = jasmine.createSpyObj<ConversationApi>('ConversationApi', ['create', 'ask', 'choose']);
     run = jasmine.createSpy('run').and.returnValue(of(AI_RESULT));
     answers = [];
     ask = jasmine.createSpy('ask').and.callFake(() => {
@@ -119,6 +119,54 @@ describe('AskSession', () => {
       expect(session.turnsOf(4).map((t) => t.state)).toEqual(['done']);
       session.forgetConversation(4);
       expect(session.turnsOf(4)).toEqual([]);
+    });
+
+    it('answers a stored clarification by id and index, and retries a failed choice the same way', async () => {
+      const asked = exchange(1, 'Tasks per process?', { answer: clarificationAnswer() });
+      session.loadConversation(conversationDetail(4, asked));
+      const [clarifying] = session.turnsOf(4);
+      const option = clarificationAnswer().clarification!.options[1];
+      conversations.choose.and.returnValue(throwError(() => new ApiError(500, 'Boom')));
+      expect(await session.choose(clarifying.id, 1)).toBeNull();
+      expect(conversations.choose).toHaveBeenCalledWith(4, 31, 1);
+      expect(session.find(clarifying.id)?.chosen).toBe(option);
+      const failed = session.turnsOf(4)[1];
+      expect(failed.state).toBe('failed');
+      expect(failed.choice).toEqual({ clarificationId: 31, index: 1, option });
+
+      conversations.choose.and.returnValue(of(conversationDetail(4, [...asked, ...choiceExchange(3, 'Tasks per process?', option)])));
+      const detail = await session.retrySaved(failed.id);
+      expect(detail?.id).toBe(4);
+      expect(conversations.choose).toHaveBeenCalledTimes(2);
+      expect(conversations.ask).not.toHaveBeenCalled();
+      const answered = session.turnsOf(4)[1];
+      expect(answered.state).toBe('done');
+      expect(answered.question).toBe('Tasks per process?');
+      expect(answered.choice?.option).toBe(option);
+    });
+
+    it('reads choices from a stored conversation, and ignores choices it cannot send', async () => {
+      const option = clarificationAnswer().clarification!.options[0];
+      session.loadConversation(conversationDetail(4, [...exchange(1, 'Q?', { answer: clarificationAnswer() }), ...choiceExchange(3, 'Q?', option)]));
+      const [clarifying, answer] = session.turnsOf(4);
+      expect(clarifying.chosen).toBe(option);
+      expect(answer.choice).toEqual({ clarificationId: 31, index: 0, option });
+      expect(await session.choose(answer.id, 0)).toBeNull();
+      expect(await session.choose(clarifying.id, 7)).toBeNull();
+      expect(await session.choose(999, 0)).toBeNull();
+      expect(conversations.choose).not.toHaveBeenCalled();
+    });
+
+    it('answers a side-panel clarification through Ask with its id', async () => {
+      const id = session.ask(5, 'Tasks per process', 2);
+      answers[0].next(clarificationAnswer());
+      expect(await session.choose(id, 0)).toBeNull();
+      expect(ask.calls.mostRecent().args[0]).toEqual({ workspaceId: 5, question: 'Tasks per process', datasetId: 2, run: true, clarificationId: 31, choice: 0 });
+      const second = session.turns().at(-1)!;
+      expect(second.choice?.option).toBe(clarificationAnswer().clarification!.options[0]);
+      answers[1].error(new ApiError(500, 'Boom'));
+      session.retry(second.id);
+      expect(ask.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({ clarificationId: 31, choice: 0 }));
     });
 
     it('keeps saved turns when the panel history is cleared', async () => {

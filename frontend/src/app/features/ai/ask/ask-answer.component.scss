@@ -22,6 +22,16 @@
   overflow-wrap: anywhere;
 }
 
+.choice {
+  align-self: flex-end;
+  display: flex;
+  gap: var(--eb-space-1);
+  align-items: baseline;
+  max-width: 92%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .answer {
   display: flex;
   flex-direction: column;

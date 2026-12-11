@@ -172,6 +172,8 @@ export interface EvalRunRequest {
 
 /** An Ask answer that needs a choice first (wave 6b/7b). */
 export interface AskClarification {
+  /** The stored clarification a choice refers to (POST /api/ai/ask or the conversation's messages). */
+  id?: number | null;
   question: string;
   options: string[];
 }

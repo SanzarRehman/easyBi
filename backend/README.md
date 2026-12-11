@@ -197,8 +197,19 @@ How the proposal is made (the model never writes SQL and never gives joins):
    join-path service (Neo4j when configured, else the platform database). Tables between them that the model did
    not name (bridge tables) are added, with a warning such as `Joined sales.order_line to link inventory.product`.
    - Several equally short paths: when exactly one uses only tables already named or joined, it is used.
-     Otherwise the answer is a question back: `clarification: {question, options: ["a.x → b.id, then …", …]}`,
+     Otherwise the answer is a question back: `clarification: {id, question, options: ["a.x → b.id, then …", …]}`,
      with no query and no proposed dataset; `explanation` repeats the question.
+   - The clarification is stored (table `ask_clarification`, with the verified path behind each option; the paths
+     never leave the server). The user answers it **by id and option index**: `POST /api/ai/ask` with
+     `{"clarificationId", "choice", "run"?}` (side panel), or `POST /api/conversations/{id}/messages` with the same
+     fields when it belongs to that conversation. Only the owner can answer (else `404`; a conversation's
+     clarification only in its conversation), and `choice` must be an offered option (else `400`). The stored
+     question is asked again, and the planner uses exactly the chosen path, but only while it is still one of the
+     verified paths it finds; otherwise it asks again. Row and column security apply as for any answer.
+   - In a conversation, every path chosen so far applies to later questions too, so the same clarification is not
+     asked again. The answering USER message carries `clarificationId` and `choice` (the option in words); its
+     `question` is the question asked again. Clarifications outside conversations are deleted with the conversation
+     retention (`easybi.conversations.retention-days`).
    - No verified path: a table no field uses is left out with a warning (`… was left out: no verified relationship
      links it to …`); a table the fields use is sent back to the model for correction (repair rounds), and the
      final error says that no verified relationship links the tables.
@@ -590,6 +601,11 @@ function over the grouped result, so row security has already been applied to ev
 - Period comparisons need a date dimension, with or without a time grain (without one, each day is a period).
   - They look up the period by date, so a missing month gives NULL rather than the wrong row.
   - "Last year" means 12 months back, or 52 weeks for `WEEK`, so weekdays line up.
+- A filter on the date a comparison or moving average runs along does not hide the earlier periods it needs: they
+  are read from a look-back aggregate (the same query, row security, other filters and HAVING, with the date
+  filters applied to each row's date moved forward by the offset). Only the filtered periods are returned. So with
+  a 2026 filter, January 2026 still shows December 2025 as its previous period. Running totals start within the
+  filter.
 - Modifiers need a numeric measure, except the ranks.
 - Percentages come back as fractions (0.25) with format `PERCENT`. Division by zero gives NULL.
 - Labels describe the modifier, for example `Revenue (running total)` or `Revenue (% change vs last year)`.
@@ -898,7 +914,7 @@ Lists that page take `page` (0-based, at most 10000) and `size` (1–100) and an
 | `GET /api/conversations` | `q`, `archived` (false), `page`, `size` | page of conversation summaries, newest activity first |
 | `GET /api/conversations/{id}` | | conversation with messages |
 | `POST /api/conversations` | `{"workspaceId", "question", "datasetId"?, "run"?}` | `201` conversation; the title is the first question (one line, ≤80 characters) |
-| `POST /api/conversations/{id}/messages` | `{"question", "datasetId"?, "run"?}` | `200` conversation |
+| `POST /api/conversations/{id}/messages` | `{"question", "datasetId"?, "run"?}`, or `{"clarificationId", "choice", "run"?}` to answer a clarification of this conversation | `200` conversation |
 | `PATCH /api/conversations/{id}` | `{"title"?, "archived"?}` | `200` conversation |
 | `DELETE /api/conversations/{id}` | | `204` |
 | `GET /api/library` | `tab` (`all`, `recent`, `favorites`, `shared`), `type`, `q`, `workspaceId`, `page`, `size` | page of library items |

@@ -117,14 +117,22 @@ public final class PostgresDialect implements SqlDialect {
 
     @Override
     public String addPeriods(TimeGrain grain, String date, int n) {
-        String unit = switch (grain) {
+        return "cast(" + date + " + interval '" + unit(grain) + "' * " + n + " as date)";
+    }
+
+    @Override
+    public String shiftTemporal(TimeGrain grain, String value, int n) {
+        return "(" + value + " + interval '" + unit(grain) + "' * " + n + ")";
+    }
+
+    private static String unit(TimeGrain grain) {
+        return switch (grain) {
             case DAY -> "1 day";
             case WEEK -> "7 days";
             case MONTH -> "1 month";
             case QUARTER -> "3 months";
             case YEAR -> "1 year";
         };
-        return "cast(" + date + " + interval '" + unit + "' * " + n + " as date)";
     }
 
     @Override

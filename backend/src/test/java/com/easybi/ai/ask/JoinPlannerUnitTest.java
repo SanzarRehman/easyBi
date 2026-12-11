@@ -96,6 +96,50 @@ class JoinPlannerUnitTest {
     }
 
     @Test
+    void aChosenPathIsUsedOnlyWhenItIsOneOfTheVerifiedPathsFound() {
+        JoinPath viaB = path(hop(1, 2, "id", "a_id", RelationshipModel.Cardinality.ONE_TO_MANY),
+                hop(2, 4, "d_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE));
+        JoinPath viaC = path(hop(1, 3, "id", "a_id", RelationshipModel.Cardinality.ONE_TO_MANY),
+                hop(3, 4, "d_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE));
+        JoinPlanner planner = new JoinPlanner(paths(Map.of("1>4", found(1, 4, viaB, viaC))));
+        List<Requested> requested = List.of(new Requested("a", 1), new Requested("d", 4));
+
+        Plan asked = planner.plan(requested, Set.of("d"), id -> "s.t" + id);
+        assertThat(asked.clarification().paths()).hasSize(2);
+        assertThat(asked.clarification().paths().get(1).relationshipIds()).containsExactly(103L, 304L);
+        assertThat(asked.clarification().paths().get(1).description())
+                .isEqualTo(asked.clarification().options().get(1));
+        assertThat(asked.clarification().id()).isNull();
+
+        Plan answered = planner.plan(requested, Set.of("d"), id -> "s.t" + id,
+                List.of(asked.clarification().paths().get(0), asked.clarification().paths().get(1)));
+        assertThat(answered.clarification()).isNull();
+        assertThat(answered.tables()).extracting(t -> t.alias() + "<" + t.parentAlias() + ":" + t.tableId())
+                .as("the latest choice wins").containsExactly("a<null:1", "t3<a:3", "d<t3:4");
+
+        // A choice that is not among the paths found now (or no ambiguity) changes nothing.
+        JoinChoice stale = new JoinChoice(List.of(102L, 999L), "gone");
+        assertThat(planner.plan(requested, Set.of("d"), id -> "s.t" + id, List.of(stale)).clarification())
+                .isNotNull();
+        assertThat(JoinPlanner.chosen(found(1, 4, viaB), List.of(JoinChoice.of(viaC)))).isNull();
+        assertThat(JoinPlanner.chosen(found(1, 4, viaB, viaC), null)).isNull();
+    }
+
+    @Test
+    void aChoiceMatchesItsRelationshipsInAnyOrderOrDirection() {
+        JoinPath forward = path(hop(1, 2, "id", "a_id", RelationshipModel.Cardinality.ONE_TO_MANY),
+                hop(2, 4, "d_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE));
+        JoinChoice choice = new JoinChoice(List.of(204L, 102L), "x");
+        assertThat(choice.relationshipIds()).containsExactly(102L, 204L);
+        assertThat(choice.matches(forward)).isTrue();
+        assertThat(choice.matches(path(hop(1, 2, "id", "a_id", RelationshipModel.Cardinality.ONE_TO_MANY))))
+                .isFalse();
+        assertThat(new JoinChoice(null, "none").matches(forward)).isFalse();
+        assertThat(JoinChoice.of(forward)).isEqualTo(new JoinChoice(List.of(102L, 204L),
+                "s.t1.id → s.t2.a_id, then s.t2.d_id → s.t4.id"));
+    }
+
+    @Test
     void manyToManyAndAliasesAndMissingPaths() {
         assertThatThrownBy(() -> JoinPlanner.cardinality(hop(1, 2, "x", "y",
                 RelationshipModel.Cardinality.MANY_TO_MANY))).isInstanceOf(Invalid.class)

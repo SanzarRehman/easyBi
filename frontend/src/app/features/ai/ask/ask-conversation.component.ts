@@ -4,7 +4,7 @@ import { AuthService } from '@core/auth/auth.service';
 import { canBuildDatasets, isContributor } from '@features/datasets/dataset-permissions';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { AskActions } from './ask-actions.service';
-import { AskAnswerComponent, clarifiedQuestion } from './ask-answer.component';
+import { AskAnswerComponent } from './ask-answer.component';
 import { AskSession, AskTurn, MAX_QUESTION } from './ask-session.service';
 
 const EXAMPLES = ['How many tasks were created per month this year?', 'Which processes have the most open tasks?', 'Average duration by process'];
@@ -112,10 +112,10 @@ export class AskConversationComponent {
     this.session.retry(turn.id);
   }
 
-  /** A clarification option: the question is asked again with the choice added. */
-  choose(turn: AskTurn, option: string): void {
+  /** A clarification option (its index): the server asks the question again with that join path. */
+  choose(turn: AskTurn, index: number): void {
     if (this.asking()) return;
-    this.session.ask(turn.workspaceId, clarifiedQuestion(turn.question, option).slice(0, MAX_QUESTION), turn.scopeDatasetId);
+    void this.session.choose(turn.id, index);
   }
 
   open(turn: AskTurn): void {

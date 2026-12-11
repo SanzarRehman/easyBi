@@ -110,6 +110,14 @@ public interface SqlDialect {
     /** The date {@code n} periods of {@code grain} after the date expression ({@code n} may be negative). */
     String addPeriods(TimeGrain grain, String date, int n);
 
+    /**
+     * A date or timestamp expression moved {@code n} periods of {@code grain} later, keeping its time of day (for
+     * comparing a row's date, shifted, with a filter's bounds).
+     */
+    default String shiftTemporal(TimeGrain grain, String value, int n) {
+        return addPeriods(grain, value, n);
+    }
+
     /** A condition used as a value (a select column, a function argument). */
     default String booleanValue(String condition) {
         return "(" + condition + ")";
