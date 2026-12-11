@@ -191,7 +191,11 @@ EOF
 
 deploy() {
   require_root
-  if [[ "${1:-}" == "--pull" ]]; then log "git pull --ff-only"; git -C "$ROOT" pull --ff-only; fi
+  if [[ "${1:-}" == "--pull" ]]; then
+    log "git pull --ff-only"; git -C "$ROOT" pull --ff-only
+    # The pull may have changed this script: run the new version (bash has already read the old one).
+    exec "$ROOT/deploy.sh" deploy
+  fi
   ensure_docker
   ensure_env
   ensure_env_keys
