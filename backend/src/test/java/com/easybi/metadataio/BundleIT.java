@@ -167,6 +167,76 @@ class BundleIT extends SemanticTestSupport {
     }
 
     @Test
+    void customSqlTablesTravelWithTheirSqlAndAreRecreatedBeforeDatasetsAndPolicies() {
+        String name = unique("bundled").toLowerCase();
+        long connection = platform.sql("select id from data_connection where key = 'test'").query(Long.class)
+                .single();
+        JsonNode created = body(post(admin, "/api/virtual-tables", Map.of("connectionId", connection, "name", name,
+                "description", "North accounts", "sql", "select id, region, balance from sales.account "
+                        + "-- the note\nwhere region = 'NORTH'")), 201);
+        long table = created.get("catalogTableId").asLong();
+        long dataset = createDataset(admin, Map.of("workspaceId", workspace, "name", unique("North"),
+                "tables", List.of(Map.of("alias", "acct", "tableId", table))));
+        long region = attribute(unique("region"));
+        id(post(admin, "/api/access/row-policies", Map.of("tableId", table, "column", "region",
+                "attributeId", region)), 201);
+        String wsKey = key("workspace", workspace);
+
+        byte[] file = download(mvc, admin, "/api/metadata/bundle/export?workspaces=" + wsKey
+                + "&sections=VIRTUAL_TABLES,WORKSPACES,DATASETS,ACCESS");
+        JsonNode bundle = json.readTree(file);
+        assertThat(bundle.get("virtualTables")).filteredOn(v -> v.get("name").asString().equals(name))
+                .singleElement().satisfies(v -> {
+                    assertThat(v.get("connection").asString()).isEqualTo("test");
+                    assertThat(v.get("sql").asString()).contains("-- the note").contains("'NORTH'");
+                    assertThat(v.get("description").asString()).isEqualTo("North accounts");
+                });
+        assertThat(bundle.get("datasets").get(0).get("tables").get(0).get("schema").asString())
+                .isEqualTo("easybi_virtual");
+        assertThat(bundle.get("access").get("rowPolicies")).extracting(p -> p.get("table").asString())
+                .contains(name);
+        assertThat(text(file).toLowerCase()).doesNotContain("password", "secret");
+
+        // Gone here, the bundle brings it back first, then the dataset copy that uses it.
+        assertThat(delete(admin, "/api/virtual-tables/" + created.get("id").asLong() + "?force=true"))
+                .hasStatus(204);
+        String copyKey = unique("vcopy");
+        byte[] copy = text(file).replace("\"" + wsKey, "\"" + copyKey).getBytes(StandardCharsets.UTF_8);
+        JsonNode applied = body(upload(mvc, admin, IMPORT, "mode=APPLY", "bundle.json", copy), 200);
+        assertThat(applied.get("counts").get("error").asInt()).as(applied.toString()).isZero();
+        assertThat(applied.get("plan")).filteredOn(r -> r.get("action").asString().equals("CREATE"))
+                .extracting(r -> r.get("objectType").asString()).startsWith("VIRTUAL_TABLE")
+                .contains("WORKSPACE", "DATASET");
+        JsonNode recreated = body(get(admin, "/api/virtual-tables?connectionId=" + connection), 200);
+        assertThat(recreated).filteredOn(v -> v.get("name").asString().equals(name)).singleElement()
+                .satisfies(v -> assertThat(v.get("catalogTableId").asLong()).isEqualTo(table));
+        long copyDataset = idOf("bi_dataset", key("bi_dataset", dataset).replace(wsKey, copyKey));
+        assertThat(body(get(admin, "/api/datasets/" + copyDataset), 200).toString()).contains(name);
+
+        JsonNode again = body(upload(mvc, admin, IMPORT, "mode=APPLY", "bundle.json", copy), 200);
+        assertThat(again.get("plan")).filteredOn(r -> r.get("objectType").asString().equals("VIRTUAL_TABLE"))
+                .extracting(r -> r.get("action").asString()).containsOnly("UNCHANGED");
+        byte[] changed = text(copy).replace("'NORTH'", "'SOUTH'").getBytes(StandardCharsets.UTF_8);
+        JsonNode updated = body(upload(mvc, admin, IMPORT, "mode=APPLY", "bundle.json", changed), 200);
+        assertThat(updated.get("plan")).filteredOn(r -> r.get("ref").asString().equals("test/" + name))
+                .singleElement().satisfies(r -> assertThat(r.get("action").asString()).isEqualTo("UPDATE"));
+        byte[] broken = text(copy).replace("from sales.account", "from sales.nothing_here")
+                .getBytes(StandardCharsets.UTF_8);
+        JsonNode refused = body(upload(mvc, admin, IMPORT, "", "bundle.json", broken), 200);
+        assertThat(refused.get("plan")).filteredOn(r -> r.get("ref").asString().equals("test/" + name))
+                .singleElement().satisfies(r -> assertThat(r.get("action").asString()).isEqualTo("ERROR"));
+
+        MockHttpSession analyst = member("VIEWER", "ANALYST");
+        assertThat(json.readTree(download(mvc, analyst, "/api/metadata/bundle/export")).has("virtualTables"))
+                .isFalse();
+        assertThat(mvc.get().uri("/api/metadata/bundle/export?sections=VIRTUAL_TABLES").session(analyst)
+                .exchange()).hasStatus(403);
+        MockHttpSession developer = member(null, "BI_DEVELOPER");
+        assertThat(json.readTree(download(mvc, developer, "/api/metadata/bundle/export?sections=VIRTUAL_TABLES"))
+                .get("virtualTables").toString()).contains(name);
+    }
+
+    @Test
     void missingConnectionsAndBadFilesAreReportedAndOnlyPlatformAdminsImport() {
         String wsKey = unique("ghost");
         String bundle = """

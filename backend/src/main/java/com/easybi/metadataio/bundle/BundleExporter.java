@@ -32,11 +32,13 @@ import com.easybi.metadataio.bundle.BundleModel.Report;
 import com.easybi.metadataio.bundle.BundleModel.RowPolicy;
 import com.easybi.metadataio.bundle.BundleModel.Section;
 import com.easybi.metadataio.bundle.BundleModel.Tile;
+import com.easybi.metadataio.bundle.BundleModel.VirtualTable;
 import com.easybi.metadataio.bundle.BundleModel.Workspace;
 import com.easybi.metadataio.glossary.GlossaryExporter;
 import com.easybi.report.ReportApi.ReportSummary;
 import com.easybi.report.ReportApi.VersionChoice;
 import com.easybi.report.ReportService;
+import com.easybi.virtualtable.VirtualTableService;
 import com.easybi.workspace.WorkspaceService;
 import com.easybi.workspace.WorkspaceService.MemberRole;
 import com.easybi.workspace.WorkspaceService.WorkspaceView;
@@ -78,10 +80,13 @@ public class BundleExporter {
     private final ContentKeys keys;
     private final CatalogRefs catalog;
     private final JsonMapper json;
+    private final VirtualTableService virtualTables;
 
     public BundleExporter(GlossaryExporter glossary, WorkspaceService workspaces, DatasetService datasets,
                           ReportService reports, DashboardService dashboards, AccessAttributeService attributes,
-                          AccessPolicyService policies, ContentKeys keys, CatalogRefs catalog, JsonMapper json) {
+                          AccessPolicyService policies, ContentKeys keys, CatalogRefs catalog, JsonMapper json,
+                          VirtualTableService virtualTables) {
+        this.virtualTables = virtualTables;
         this.glossary = glossary;
         this.workspaces = workspaces;
         this.datasets = datasets;
@@ -113,6 +118,7 @@ public class BundleExporter {
         }
         Glossary glossarySection = sections.contains(Section.GLOSSARY) ? glossary(user, content) : null;
         Access access = sections.contains(Section.ACCESS) ? access(content) : null;
+        List<VirtualTable> customSql = sections.contains(Section.VIRTUAL_TABLES) ? virtualTables(content) : null;
         List<ConnectionRef> connections = content.connections.keySet().stream()
                 .map(key -> catalog.connection(key).map(c -> new ConnectionRef(c.key(), c.name(), c.type()))
                         .orElse(new ConnectionRef(key, null, null)))
@@ -122,7 +128,17 @@ public class BundleExporter {
                 sections.contains(Section.WORKSPACES) ? content.workspaces : null,
                 sections.contains(Section.DATASETS) ? content.datasets : null,
                 sections.contains(Section.REPORTS) ? content.reports : null,
-                sections.contains(Section.DASHBOARDS) ? content.dashboards : null, access);
+                sections.contains(Section.DASHBOARDS) ? content.dashboards : null, access, customSql);
+    }
+
+    /** Every custom SQL table, with the SQL as written. */
+    private List<VirtualTable> virtualTables(Content content) {
+        List<VirtualTable> out = new ArrayList<>();
+        for (var v : virtualTables.all()) {
+            content.connections.put(v.connectionKey(), true);
+            out.add(new VirtualTable(v.connectionKey(), v.name(), v.description(), v.sql()));
+        }
+        return out;
     }
 
     static Map<String, Integer> counts(Bundle b) {
@@ -132,6 +148,9 @@ public class BundleExporter {
             counts.put("domains", size(b.glossary().domains()));
             counts.put("terms", size(b.glossary().terms()));
             counts.put("mappings", size(b.glossary().mappings()));
+        }
+        if (b.virtualTables() != null) {
+            counts.put("virtualTables", size(b.virtualTables()));
         }
         counts.put("workspaces", size(b.workspaces()));
         counts.put("datasets", size(b.datasets()));
@@ -153,17 +172,29 @@ public class BundleExporter {
         return user.hasRole(Role.PLATFORM_ADMIN) || user.hasRole(Role.DATA_ADMIN);
     }
 
+    /** Custom SQL is for the roles that may write it (it reveals the source's tables and logic). */
+    static boolean mayExportCustomSql(AppUser user) {
+        return mayExportAccess(user) || user.hasRole(Role.BI_DEVELOPER);
+    }
+
     private static Set<Section> sections(AppUser user, Set<Section> asked) {
         if (asked == null || asked.isEmpty()) {
             Set<Section> all = EnumSet.allOf(Section.class);
             if (!mayExportAccess(user)) {
                 all.remove(Section.ACCESS);
             }
+            if (!mayExportCustomSql(user)) {
+                all.remove(Section.VIRTUAL_TABLES);
+            }
             return all;
         }
         if (asked.contains(Section.ACCESS) && !mayExportAccess(user)) {
             throw new ApiException(HttpStatus.FORBIDDEN,
                     "Only platform and data administrators can export access policies");
+        }
+        if (asked.contains(Section.VIRTUAL_TABLES) && !mayExportCustomSql(user)) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "Only BI developers and data or platform administrators can export custom SQL tables");
         }
         return EnumSet.copyOf(asked);
     }

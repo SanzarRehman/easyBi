@@ -10,6 +10,8 @@ import com.easybi.metadataio.ImportRun.Outcome;
 import com.easybi.metadataio.bundle.BundleModel.Bundle;
 import com.easybi.metadataio.bundle.BundleModel.ConnectionRef;
 import com.easybi.metadataio.bundle.BundleModel.Glossary;
+import com.easybi.metadataio.bundle.BundleModel.VirtualTable;
+import com.easybi.virtualtable.VirtualTableService;
 import com.easybi.metadataio.glossary.GlossaryImporter;
 import com.easybi.metadataio.glossary.GlossaryImporter.Item;
 import com.easybi.metadataio.io.Table.Row;
@@ -23,7 +25,8 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Imports an environment bundle. Order: connections (checked, never created), glossary domains and terms, access
+ * Imports an environment bundle. Order: connections (checked, never created), glossary domains and terms, custom
+ * SQL tables, access
  * attributes and policies, workspaces, datasets, reports, dashboards, and last the glossary mappings (they may point
  * at datasets of the bundle).
  */
@@ -39,9 +42,11 @@ public class BundleImporter {
     private final GlossaryImporter glossary;
     private final BundleAccessImporter access;
     private final BundleContentImporter content;
+    private final VirtualTableService virtual;
 
     public BundleImporter(JsonMapper json, CatalogRefs catalog, GlossaryImporter glossary,
-                          BundleAccessImporter access, BundleContentImporter content) {
+                          BundleAccessImporter access, BundleContentImporter content, VirtualTableService virtual) {
+        this.virtual = virtual;
         this.json = json;
         this.catalog = catalog;
         this.glossary = glossary;
@@ -86,6 +91,7 @@ public class BundleImporter {
                     "synonyms", t.synonyms() == null ? null : String.join("|", t.synonyms()),
                     "status", t.status())).toList()), options.asApproved());
         }
+        virtualTables(run, user, bundle.virtualTables());
         if (bundle.access() != null) {
             access.run(run, user, bundle.access());
         }
@@ -114,6 +120,23 @@ public class BundleImporter {
                             + c.type() + " in the bundle");
                 }
                 return Outcome.unchanged();
+            });
+        }
+    }
+
+    /**
+     * Custom SQL tables, before policies and datasets that refer to them. Each one's SQL is checked and run (LIMIT 0)
+     * on the target connection, like when an author saves it.
+     */
+    private void virtualTables(ImportRun run, AppUser user, List<VirtualTable> tables) {
+        int i = 0;
+        for (VirtualTable t : nonNull(tables)) {
+            run.step("virtualTables", ++i, "VIRTUAL_TABLE", t.connection() + "/" + t.name(), () -> {
+                if (t.connection() == null || t.connection().isBlank()) {
+                    throw bad("The custom SQL table has no connection key");
+                }
+                var applied = virtual.apply(user, t.connection(), t.name(), t.description(), t.sql());
+                return Outcome.of(applied.created(), applied.changes());
             });
         }
     }
