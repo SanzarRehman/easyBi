@@ -1,5 +1,5 @@
 import { HttpContext, HttpContextToken, HttpErrorResponse } from '@angular/common/http';
-import { ProblemDetail } from '../api/models';
+import { ApiFieldError, ProblemDetail } from '../api/models';
 
 /**
  * Mark a request whose errors the caller shows itself (inline error state), so the global interceptor does not
@@ -68,6 +68,26 @@ export function errorMessage(error: unknown): string {
     return error.message;
   }
   return 'Something went wrong.';
+}
+
+/**
+ * The machine-readable problems of a failed query or formula request (`errors` of the problem detail). Any other
+ * failure becomes one error without a path that carries the usual message.
+ */
+export function apiFieldErrors(error: unknown): ApiFieldError[] {
+  const api = error instanceof ApiError ? error : error instanceof HttpErrorResponse ? toApiError(error) : null;
+  const listed = api?.problem?.errors;
+  if (api && Array.isArray(listed) && listed.length) {
+    return listed.map((e) => ({
+      code: e.code ?? '',
+      message: e.message || api.message,
+      path: e.path ?? null,
+      field: e.field ?? null,
+      position: typeof e.position === 'number' ? e.position : null,
+      length: typeof e.length === 'number' ? e.length : null,
+    }));
+  }
+  return [{ code: '', message: errorMessage(error), path: null, field: null, position: null, length: null }];
 }
 
 export function toApiError(response: HttpErrorResponse): ApiError {

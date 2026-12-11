@@ -5,10 +5,13 @@ import {
   Dataset,
   DatasetField,
   MemberRole,
+  QueryCalculatedField,
   QueryDefinition,
   QueryFilter,
+  QueryHaving,
   QueryResult,
   QuerySort,
+  QueryTopN,
   Report,
   ReportRequest,
   Role,
@@ -27,7 +30,8 @@ import {
   normalizeOptions,
 } from '@shared/charts/visual-options';
 import { isFilterComplete } from '@shared/query/filter-rules';
-import { allowedAggregations, allowedTimeGrains, buildQuery, queryParts, resultColumnName, wellsFromQuery } from '@shared/query/query-builder';
+import { DesignerField, allowedAggregations, allowedTimeGrains, buildQuery, queryParts, resultColumnName, wellsFromQuery } from '@shared/query/query-builder';
+import { activeTopN, completeHaving, dimensionChoices, measureChoices } from './report-analytics';
 
 export interface ReportDraft {
   name: string;
@@ -39,6 +43,12 @@ export interface ReportDraft {
   filters: QueryFilter[];
   sort: QuerySort[];
   limit: number | null;
+  /** Formulas of this report only (query.calculatedFields). Optional: older drafts have none. */
+  calculatedFields?: QueryCalculatedField[];
+  /** Conditions on totals (query.having), incomplete ones included. */
+  having?: QueryHaving[];
+  /** Top / bottom N (query.topN); null = off. */
+  topN?: QueryTopN | null;
 }
 
 export const DEFAULT_VISUAL: VisualType = 'COLUMN';
@@ -72,17 +82,37 @@ export function draftFromReport(report: Pick<Report, 'workspaceId' | 'version'>)
     filters: v.query.filters.map((f) => ({ ...f, values: [...f.values] })),
     sort: v.query.sort.map((s) => ({ ...s })),
     limit: v.query.limit ?? null,
+    calculatedFields: (v.query.calculatedFields ?? []).map((c) => ({ ...c })),
+    having: (v.query.having ?? []).map((h) => ({ ...h, values: [...(h.values ?? [])] })),
+    topN: v.query.topN ? { ...v.query.topN, partitionBy: [...(v.query.topN.partitionBy ?? [])] } : null,
   };
 }
 
-function fieldType(fields: readonly DatasetField[], name: string) {
+export function fieldType(fields: readonly DatasetField[], name: string) {
   return fields.find((f) => f.name === name)?.dataType ?? 'TEXT';
 }
 
-/** The query the draft runs (incomplete filters are left out). */
+/** HAVING / top N choices of the draft (labels do not matter for the query). */
+function choices(draft: ReportDraft) {
+  const label = () => '';
+  return { measures: measureChoices(draft.type, draft.options.wells, label), dimensions: dimensionChoices(draft.type, draft.options.wells, label) };
+}
+
+/** The query the draft runs (incomplete filters, totals and top N are left out). */
 export function draftQuery(draft: ReportDraft, fields: readonly DatasetField[]): QueryDefinition {
+  const c = choices(draft);
   return buildQuery(
-    { datasetId: draft.datasetId, type: draft.type, wells: draft.options.wells, filters: draft.filters, sort: draft.sort, limit: draft.limit },
+    {
+      datasetId: draft.datasetId,
+      type: draft.type,
+      wells: draft.options.wells,
+      filters: draft.filters,
+      sort: draft.sort,
+      limit: draft.limit,
+      calculatedFields: draft.calculatedFields ?? [],
+      having: completeHaving(draft.having ?? [], c.measures),
+      topN: activeTopN(draft.topN, c.measures, c.dimensions),
+    },
     (f) => isFilterComplete(f, fieldType(fields, f.field)),
   );
 }
@@ -151,7 +181,12 @@ export function moveBetweenWells(
 }
 
 export function updateWellItem(draft: ReportDraft, well: WellId, index: number, patch: Partial<WellItem>): ReportDraft {
-  const items = draft.options.wells[well].map((item, i) => (i === index ? { ...item, ...patch } : item));
+  const items = draft.options.wells[well].map((item, i) => {
+    if (i !== index) return item;
+    const next: WellItem = { ...item, ...patch };
+    if (!next.modifier) delete next.modifier; // "No calculation": keep the saved options as before
+    return next;
+  });
   return withWells(draft, { ...draft.options.wells, [well]: items });
 }
 
@@ -174,7 +209,7 @@ export function sortChoices(draft: ReportDraft, label: (item: WellItem, kind: 'd
       return { value: resultColumnName(item, 'dimension'), label: label(item, 'dimension') };
     }),
     ...measures.map((m) => {
-      const item: WellItem = { field: m.field ?? null, aggregation: m.aggregation ?? null };
+      const item: WellItem = { field: m.field ?? null, aggregation: m.aggregation ?? null, ...(m.modifier ? { modifier: m.modifier } : {}) };
       return { value: resultColumnName(item, 'measure'), label: label(item, 'measure') };
     }),
   ];
@@ -189,7 +224,7 @@ export function pruneSort(draft: ReportDraft): ReportDraft {
 }
 
 /** Well items whose field is gone from the dataset, hidden, or uses an aggregation / grain it no longer allows. */
-export function invalidItems(draft: ReportDraft, fields: readonly DatasetField[]): string[] {
+export function invalidItems(draft: ReportDraft, fields: readonly DesignerField[]): string[] {
   const problems: string[] = [];
   for (const spec of WELL_SPECS[draft.type]) {
     for (const item of draft.options.wells[spec.id]) {
@@ -197,6 +232,8 @@ export function invalidItems(draft: ReportDraft, fields: readonly DatasetField[]
       const field = fields.find((f) => f.name === item.field);
       if (!field || field.access === 'HIDDEN') {
         problems.push(`Field '${item.field}' is not available`);
+      } else if (spec.kind === 'dimension' && field.calculated === 'AGGREGATE') {
+        problems.push(`${field.label} is an aggregate formula: use it as a value`);
       } else if (spec.kind === 'measure' && item.aggregation && !allowedAggregations(field).includes(item.aggregation)) {
         problems.push(`${field.label} cannot use ${item.aggregation.toLowerCase().replace('_', ' ')}`);
       } else if (spec.kind === 'dimension' && item.timeGrain && !allowedTimeGrains(field).includes(item.timeGrain)) {

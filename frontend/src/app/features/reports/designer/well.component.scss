@@ -69,3 +69,50 @@
 .cdk-drag-placeholder {
   opacity: 0.4;
 }
+.fx {
+  color: var(--eb-accent-text);
+}
+.tools .on {
+  color: var(--eb-accent-text);
+}
+.modifier {
+  flex-basis: 100%;
+  justify-content: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  font: inherit;
+  font-size: var(--eb-fs-xs);
+  font-weight: var(--eb-fw-semibold);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.error {
+  flex-basis: 100%;
+  color: var(--eb-danger);
+  font-size: var(--eb-fs-xs);
+}
+.show-as {
+  max-height: 70vh;
+  overflow: auto;
+  .eb-menu__item[aria-disabled='true'] {
+    color: var(--eb-text-3);
+    cursor: not-allowed;
+  }
+}
+.group-label {
+  padding: var(--eb-space-1) var(--eb-space-2) 0;
+  font-size: var(--eb-fs-2xs);
+  font-weight: var(--eb-fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--eb-text-3);
+}
+.reason {
+  margin-left: auto;
+  font-size: var(--eb-fs-2xs);
+  color: var(--eb-text-3);
+}
+.blank {
+  visibility: hidden;
+}

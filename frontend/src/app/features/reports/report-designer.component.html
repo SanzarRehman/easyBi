@@ -41,6 +41,11 @@
       }
       <span class="eb-spacer"></span>
       <eb-ai-slot [ask]="askContext()" [explain]="explainTarget()" />
+      @if (canExplain()) {
+        <button type="button" class="eb-btn eb-btn--sm" (click)="viewSql()" [disabled]="!query()" data-test="view-sql" title="The SQL this report sends (developers and admins)">
+          <eb-icon name="code" [size]="14" /> View SQL
+        </button>
+      }
       @if (reportId()) {
         <button type="button" class="eb-btn eb-btn--sm" (click)="versions()"><eb-icon name="history" [size]="14" /> Versions</button>
         @if (canEdit()) {
@@ -80,7 +85,18 @@
     <div class="panes">
       <aside class="pane left" aria-label="Fields">
         <h2 class="pane__title">Fields</h2>
-        <eb-field-list [dataset]="ds" [wells]="specs()" (pick)="pickField($event)" />
+        <eb-field-list
+          [dataset]="ds"
+          [wells]="specs()"
+          [formulas]="formulaFields()"
+          [broken]="brokenFormulas()"
+          [formulaErrors]="placed().formulas"
+          [canEdit]="canEdit()"
+          (pick)="pickField($event)"
+          (newFormula)="newFormula()"
+          (editFormula)="editFormula($event)"
+          (removeFormula)="removeFormula($event)"
+        />
       </aside>
 
       <section class="canvas" aria-label="Visual">
@@ -89,8 +105,18 @@
             <h2 class="chart-title">{{ title }}</h2>
           }
           <div class="chart-area" [attr.aria-busy]="run().running">
-            @if (run().error; as err) {
-              <eb-error-state [error]="err" title="The query failed" [retryable]="false" />
+            @if (errorsPlaced()) {
+              <div class="eb-banner eb-banner--danger placed" role="alert" data-test="query-errors">
+                <eb-icon name="x-circle" />
+                <div class="eb-banner__body">
+                  <div class="eb-banner__title">The query needs a fix — the problem is marked in the panels</div>
+                  @for (e of placedMessages(); track $index) {
+                    <div>{{ e }}</div>
+                  }
+                </div>
+              </div>
+            } @else if (run().error) {
+              <eb-error-state [error]="run().error" title="The query failed" [retryable]="false" />
             } @else {
               <eb-chart [visual]="visual()" [result]="query() ? run().result : null" [loading]="run().running" [placeholder]="placeholder()" />
             }
@@ -137,11 +163,14 @@
               <eb-well
                 [spec]="spec"
                 [items]="d.options.wells[spec.id]"
-                [fields]="ds.fields"
+                [fields]="fields()"
+                [errors]="placed().wells[spec.id] ?? {}"
+                [modifierContext]="modifierContext()"
                 (dropped)="drop($event)"
                 (changed)="changeItem(spec.id, $event)"
                 (remove)="removeItem(spec.id, $event)"
                 (move)="moveItem(spec.id, $event)"
+                (configure)="configureModifier(spec.id, $event)"
               />
             }
 
@@ -150,6 +179,9 @@
               @for (f of d.filters; track $index; let i = $index) {
                 <div class="filter-card">
                   <eb-filter-editor [fields]="filterFields()" [filter]="f" (filterChange)="setFilter(i, $event)" (remove)="removeFilter(i)" [datasetId]="ds.id" [fieldLocked]="true" />
+                  @if (placed().filters[i]; as message) {
+                    <span class="field-error" role="alert">{{ message }}</span>
+                  }
                 </div>
               }
               <label for="add-filter" class="eb-visually-hidden">Add a filter on a field</label>
@@ -160,6 +192,18 @@
                 }
               </select>
             </div>
+
+            <eb-totals-panel
+              [having]="d.having ?? []"
+              [topN]="d.topN ?? null"
+              [measures]="measureChoices()"
+              [dimensions]="dimensionChoices()"
+              [errors]="placed().having"
+              [topNError]="placed().topN"
+              [canEdit]="canEdit()"
+              (havingChange)="setHaving($event)"
+              (topNChange)="setTopN($event)"
+            />
 
             <h3 class="sub">Sort and limit</h3>
             <div class="sorts">
@@ -177,6 +221,9 @@
                   </button>
                   <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="removeSort(i)" aria-label="Remove sort"><eb-icon name="x" [size]="14" /></button>
                 </div>
+                @if (placed().sort[i]; as message) {
+                  <span class="field-error" role="alert">{{ message }}</span>
+                }
               }
               @if (sortChoices().length > d.sort.length && canEdit()) {
                 <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="addSort()"><eb-icon name="plus" [size]="14" /> Add sort</button>

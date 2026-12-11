@@ -72,3 +72,30 @@
 .cdk-drag-placeholder {
   opacity: 0.5;
 }
+.ico.fx {
+  color: var(--eb-accent-text);
+}
+.mine {
+  font-weight: var(--eb-fw-medium);
+}
+.field.has-error .label {
+  color: var(--eb-danger);
+}
+.formula-error {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-1);
+  padding: 0 0 var(--eb-space-1) var(--eb-space-5);
+  color: var(--eb-danger);
+  font-size: var(--eb-fs-xs);
+}
+.broken {
+  cursor: default;
+  color: var(--eb-text-3);
+  .ico {
+    color: var(--eb-warning);
+  }
+}
+.new-formula {
+  margin-top: var(--eb-space-1);
+}

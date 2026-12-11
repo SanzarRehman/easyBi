@@ -165,7 +165,9 @@ describe('chart option builders', () => {
       expect(o['yAxis'].splitLine.show).toBeFalse();
       expect(o['legend'].orient).toBe('vertical');
       expect(o['grid'].right).toBe(120);
-      expect(o['tooltip'].valueFormatter(2500.5)).toBe('2,500.5');
+      expect(o['tooltip'].formatter([{ seriesIndex: 0, seriesName: 'N<1>', marker: '●', value: 2500.5, axisValueLabel: 'Jan' }])).toBe(
+        '<strong>Jan</strong><br>●N&lt;1&gt;: <strong>2,500.5</strong>',
+      );
       expect(o['yAxis'].axisLabel.formatter(30000)).toBe('30K');
     });
 

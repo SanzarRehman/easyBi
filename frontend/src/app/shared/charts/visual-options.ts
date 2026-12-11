@@ -20,10 +20,13 @@
 //   axis: { xTitle: string | null, yTitle: string | null, gridLines: boolean },
 //   smooth: boolean,                                     // LINE / AREA / COMBO lines
 // }
-// WellItem = { field: string | null, aggregation?: QueryAggregation | null, timeGrain?: TimeGrain | null }
-//   field null + aggregation COUNT = "Row count".
+// WellItem = { field: string | null, aggregation?: QueryAggregation | null, timeGrain?: TimeGrain | null,
+//              modifier?: MeasureModifier | null }
+//   field null + aggregation COUNT = "Row count". `modifier` ("Show value as", measures only) was added in wave 7
+//   without a version bump: it is optional and older options simply have none.
 
-import { QueryAggregation, TimeGrain, VisualType } from '@core/api/models';
+import { MeasureModifier, QueryAggregation, TimeGrain, VisualType } from '@core/api/models';
+import { normalizeModifier } from '../query/modifiers';
 
 export const VISUAL_OPTIONS_VERSION = 1;
 
@@ -36,6 +39,8 @@ export interface WellItem {
   field: string | null;
   aggregation?: QueryAggregation | null;
   timeGrain?: TimeGrain | null;
+  /** Measures only: percent of total, running total, rank, … (omitted when none). */
+  modifier?: MeasureModifier | null;
 }
 
 export type Wells = Record<WellId, WellItem[]>;
@@ -162,11 +167,15 @@ function wellItems(value: unknown): WellItem[] {
   return value
     .map(obj)
     .filter((item) => typeof item['field'] === 'string' || item['field'] === null)
-    .map((item) => ({
-      field: (item['field'] as string | null) ?? null,
-      aggregation: (str(item['aggregation'], null) as QueryAggregation | null) ?? null,
-      timeGrain: (str(item['timeGrain'], null) as TimeGrain | null) ?? null,
-    }));
+    .map((item) => {
+      const modifier = normalizeModifier(item['modifier']);
+      return {
+        field: (item['field'] as string | null) ?? null,
+        aggregation: (str(item['aggregation'], null) as QueryAggregation | null) ?? null,
+        timeGrain: (str(item['timeGrain'], null) as TimeGrain | null) ?? null,
+        ...(modifier ? { modifier } : {}),
+      };
+    });
 }
 
 /**

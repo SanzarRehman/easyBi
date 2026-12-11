@@ -5,6 +5,7 @@ import { DatasetApi } from '@core/api/dataset-api.service';
 import {
   AGGREGATIONS,
   Aggregation,
+  ApiFieldError,
   DatasetRequest,
   DatasetSuggestion,
   FIELD_FORMATS,
@@ -18,7 +19,7 @@ import {
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { AuthService } from '@core/auth/auth.service';
 import { CATALOG_READERS } from '@core/auth/roles';
-import { ApiError, errorMessage } from '@core/http/api-error';
+import { ApiError, apiFieldErrors, errorMessage } from '@core/http/api-error';
 import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { ToastService } from '@core/notify/toast.service';
 import { PickedTable, TablePickerComponent } from '@shared/catalog/table-picker.component';
@@ -30,10 +31,13 @@ import { SkeletonComponent } from '@shared/components/states/skeleton.component'
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { AgoPipe, DateTimePipe } from '@shared/pipes/format.pipes';
 import { WorkspaceContext } from '@shared/workspace/workspace-context.service';
+import { FormulaDraft, calcIndex, datasetFormulaChecker } from '@shared/formula/formula-checks';
+import { FormulaDialogComponent, FormulaDialogData } from '@shared/formula/formula-dialog.component';
 import { Subject, catchError, debounceTime, distinctUntilChanged, map, of, switchMap, tap } from 'rxjs';
 import {
   Draft,
   DraftField,
+  DraftFormula,
   DraftTable,
   FieldPatch,
   ManualJoin,
@@ -45,8 +49,11 @@ import {
   draftFromDataset,
   emptyDraft,
   fieldKey,
+  formulaRequest,
   joinColumnsText,
   openSuggestions,
+  removeFormula,
+  putFormula,
   removeTable,
   requestKey,
   setTableIncluded,
@@ -71,7 +78,11 @@ interface Validation {
   state: ValidationState;
   warnings: string[];
   error: string | null;
+  /** The validation error, by the calculated field it is about. */
+  formulaErrors?: Record<string, ApiFieldError>;
 }
+
+const KIND_LABELS: Record<string, string> = { ROW: 'Row', AGGREGATE: 'Aggregate' };
 
 interface FieldGroup {
   table: DraftTable;
@@ -134,6 +145,7 @@ export class DatasetBuilderComponent {
   protected readonly cardLabel = cardinalityLabel;
   protected readonly columnsText = joinColumnsText;
   protected readonly key = fieldKey;
+  protected readonly kindLabels = KIND_LABELS;
 
   protected readonly existing = rxResource({
     request: () => this.datasetId() ?? undefined,
@@ -276,7 +288,7 @@ export class DatasetBuilderComponent {
             ? of(null)
             : this.api.validate({ ...x.r, name: x.r.name || 'Untitled' }).pipe(
                 map((result) => ({ ok: true as const, result })),
-                catchError((e: unknown) => of({ ok: false as const, error: errorMessage(e) })),
+                catchError((e: unknown) => of({ ok: false as const, error: errorMessage(e), formulaErrors: this.formulaErrorsOf(e, x.r.calculatedFields ?? []) })),
               ),
         ),
         takeUntilDestroyed(destroyRef),
@@ -288,7 +300,7 @@ export class DatasetBuilderComponent {
           this.validation.set({ state: 'ok', warnings: outcome.result.warnings, error: null });
           this.draft.update((d) => (d ? applyValidation(d, outcome.result) : d));
         } else {
-          this.validation.set({ state: 'invalid', warnings: [], error: outcome.error });
+          this.validation.set({ state: 'invalid', warnings: [], error: outcome.error, formulaErrors: outcome.formulaErrors });
         }
       });
     effect(() => {
@@ -423,6 +435,58 @@ export class DatasetBuilderComponent {
 
   setGroupIncluded(alias: string, included: boolean): void {
     this.edit((d) => setTableIncluded(d, alias, included));
+  }
+
+  // ---- Calculated fields -------------------------------------------------------------------------------------
+
+  /** Validation errors that point at a calculated field (`calculatedFields[i]…`), by its name. */
+  private formulaErrorsOf(error: unknown, sent: readonly { name: string }[]): Record<string, ApiFieldError> {
+    const out: Record<string, ApiFieldError> = {};
+    for (const e of apiFieldErrors(error)) {
+      const i = calcIndex(e.path);
+      const name = i !== null ? sent[i]?.name : null;
+      if (name && !out[name]) out[name] = e;
+    }
+    return out;
+  }
+
+  /** The error to show on a formula: from the live validation, else the one the server stored. */
+  protected formulaError(c: DraftFormula): ApiFieldError | null {
+    return this.validation().formulaErrors?.[c.name] ?? c.error;
+  }
+
+  /** Add (null) or edit a calculated field in the formula dialog; it is saved with the dataset. */
+  editCalc(name: string | null): void {
+    const d = this.draft();
+    if (!d || !this.canEdit()) return;
+    const list = d.calculatedFields;
+    const index = name === null ? list.length : list.findIndex((c) => c.name === name);
+    const existing = name === null ? null : list[index];
+    if (name !== null && !existing) return;
+    const others = list.filter((c) => c.name !== name);
+    const included = d.fields.filter((f) => f.included);
+    const request = buildRequest(d);
+    const data: FormulaDialogData = {
+      mode: 'dataset',
+      formula: existing
+        ? { name: existing.name, label: existing.label, description: existing.description, expression: existing.expression, role: existing.role, aggregation: existing.aggregation, format: existing.format }
+        : null,
+      takenNames: [...included.map((f) => f.name), ...others.map((c) => c.name)],
+      fields: [
+        ...included.filter((f) => f.access !== 'HIDDEN').map((f) => ({ name: f.name, label: f.label, dataType: f.dataType })),
+        ...others.map((c) => ({ name: c.name, label: c.label, dataType: c.dataType, calculated: true })),
+      ],
+      check: datasetFormulaChecker((r) => this.api.validate(r), request, others.map(formulaRequest), index),
+    };
+    this.dialogs
+      .open<FormulaDraft, FormulaDialogData>(FormulaDialogComponent, data, { width: '680px' })
+      .closed.subscribe((result) => {
+        if (result) this.edit((x) => putFormula(x, name, result));
+      });
+  }
+
+  removeCalc(name: string): void {
+    this.edit((d) => removeFormula(d, name));
   }
 
   // ---- Actions -----------------------------------------------------------------------------------------------
