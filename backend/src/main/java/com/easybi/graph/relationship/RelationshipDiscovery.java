@@ -179,7 +179,8 @@ public class RelationshipDiscovery {
         }
         int added = 0;
         int updated = 0;
-        for (Candidate c : NameInference.infer(inputs, properties.inference().maxCandidates())) {
+        for (Candidate c : NameInference.infer(inputs, properties.inference().maxCandidates(),
+                properties.inference().minConfidence())) {
             List<String> sourceColumns = List.of(c.sourceColumn().name());
             List<String> targetColumns = List.of(c.targetColumn().name());
             String signature = RelationshipModel.signature(c.source().canonicalId(), sourceColumns,
