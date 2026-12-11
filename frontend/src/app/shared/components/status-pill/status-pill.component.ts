@@ -14,6 +14,9 @@ const TONES: Record<string, { tone: Tone; icon: IconName | null; label: string }
   CHANGED: { tone: 'warning', icon: 'edit', label: 'Changed' },
   REMOVED: { tone: 'danger', icon: 'trash', label: 'Removed' },
   ACTIVE: { tone: 'success', icon: 'check-circle', label: 'Active' },
+  OK: { tone: 'success', icon: 'check-circle', label: 'OK' },
+  SOURCE_CHANGED: { tone: 'warning', icon: 'alert', label: 'Source changed' },
+  ERROR: { tone: 'danger', icon: 'x-circle', label: 'Error' },
 };
 
 /** Status label with icon + colour (never colour alone). RUNNING shows a spinner. */

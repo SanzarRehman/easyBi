@@ -18,6 +18,7 @@ const SPECS: Readonly<Record<string, IconSpec>> = {
   CSV: { glyph: 'sheet', label: 'CSV', color: 'var(--eb-chart-3)' },
   EXCEL: { glyph: 'grid', label: 'XLSX', color: 'var(--eb-chart-6)' },
   REST_API: { glyph: 'braces', label: 'API', color: 'var(--eb-chart-1)' },
+  DATABASE_COPY: { glyph: 'cylinder', label: 'Copy', color: 'var(--eb-chart-5)' },
 };
 
 const FALLBACK: Readonly<Record<ConnectorCategory, IconSpec>> = {

@@ -4,7 +4,7 @@ import { DescriptionJob } from '@core/api/models';
 export const JOB_POLL_MS = 2000;
 
 /** Emits the job every `intervalMs` until it is no longer RUNNING (the final state is emitted too). */
-export function pollJob(load: (id: number) => Observable<DescriptionJob>, id: number, intervalMs = JOB_POLL_MS): Observable<DescriptionJob> {
+export function pollJob<T extends { status: string } = DescriptionJob>(load: (id: number) => Observable<T>, id: number, intervalMs = JOB_POLL_MS): Observable<T> {
   return timer(0, intervalMs).pipe(
     switchMap(() => load(id)),
     takeWhile((job) => job.status === 'RUNNING', true),

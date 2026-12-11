@@ -58,7 +58,7 @@
                 <eb-connector-icon [type]="c.type" [category]="c.category" [size]="34" />
                 <div class="names">
                   <a class="name" [routerLink]="['/data/connections', c.id]" [id]="'conn-' + c.id">{{ c.name }}</a>
-                  <span class="meta"><code class="eb-mono">{{ c.key }}</code> · {{ c.typeDisplayName }}</span>
+                  <span class="meta"><code class="eb-mono">{{ c.key }}</code> · {{ typeLabel(c) }}</span>
                 </div>
               </td>
               <td data-label="Status">

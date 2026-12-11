@@ -11,14 +11,19 @@ import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { StatusPillComponent } from '@shared/components/status-pill/status-pill.component';
 import { TabItem, TabsComponent } from '@shared/components/tabs/tabs.component';
 import { AgoPipe, CountPipe, DateTimePipe } from '@shared/pipes/format.pipes';
-import { catchError, of } from 'rxjs';
+import { catchError, forkJoin, map, of } from 'rxjs';
 import { ConnectionActions } from '../connection-actions.service';
 import { ConnectorIconComponent } from '../connector-icon.component';
-import { CATEGORY_LABELS, STATUS_META, importKind, isLive } from '../connector-meta';
+import { CATEGORY_LABELS, STATUS_META, copySourceName, importKind, isLive, typeLabel } from '../connector-meta';
+import { VirtualTableListComponent } from '@features/virtual-tables/virtual-table-list.component';
+import { CopiesComponent } from './copies.component';
 import { ImportedTablesComponent } from './imported-tables.component';
 import { RunHistoryComponent } from './run-history.component';
 
-type Tab = 'overview' | 'tables' | 'runs';
+type Tab = 'overview' | 'tables' | 'runs' | 'sql' | 'copies';
+
+const IMPORT_TABS: readonly Tab[] = ['overview', 'tables', 'runs'];
+const LIVE_TABS: readonly Tab[] = ['overview', 'sql', 'copies'];
 
 export interface SettingRow {
   label: string;
@@ -52,7 +57,8 @@ export function settingRows(c: ConnectionView, fields: readonly { name: string; 
 
 /**
  * One connection: summary and settings, actions (test, scan, import, edit, enable/disable, delete), a link to its
- * catalog view (live sources), and for import sources the Imported tables and Run history tabs (`?tab=`).
+ * catalog view (live sources), and tabs (`?tab=`): Imported tables and Run history for import sources (a database
+ * copy links back to its live connection); Custom SQL tables and Copies for live databases.
  */
 @Component({
   selector: 'eb-connection-detail',
@@ -70,6 +76,8 @@ export function settingRows(c: ConnectionView, fields: readonly { name: string; 
     ConnectorIconComponent,
     ImportedTablesComponent,
     RunHistoryComponent,
+    VirtualTableListComponent,
+    CopiesComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './connection-detail.component.html',
@@ -102,11 +110,35 @@ export class ConnectionDetailComponent {
     const c = this.connection.value();
     return c ? importKind(c) : null;
   });
-  protected readonly tabs = computed<TabItem[]>(() => [
-    { id: 'overview', label: 'Overview' },
-    { id: 'tables', label: 'Imported tables', count: this.connection.value()?.tableCount ?? null },
-    { id: 'runs', label: 'Run history' },
-  ]);
+  protected readonly hasTabs = computed(() => this.live() || !!this.kind());
+  protected readonly tabs = computed<TabItem[]>(() => {
+    if (this.live()) {
+      return [
+        { id: 'overview', label: 'Overview' },
+        { id: 'sql', label: 'Custom SQL tables' },
+        { id: 'copies', label: 'Copies' },
+      ];
+    }
+    return [
+      { id: 'overview', label: 'Overview' },
+      { id: 'tables', label: this.kind() === 'copy' ? 'Copied tables' : 'Imported tables', count: this.connection.value()?.tableCount ?? null },
+      { id: 'runs', label: 'Run history' },
+    ];
+  });
+  protected readonly typeLabel = typeLabel;
+  /** For a database copy: the live connection it copies (found through its tables' source, else its name). */
+  protected readonly copySource = rxResource({
+    request: () => (this.kind() === 'copy' ? this.connection.value() : undefined),
+    loader: ({ request }) =>
+      forkJoin([this.api.tables(request!.id).pipe(catchError(() => of([]))), this.api.list()]).pipe(
+        map(([tables, list]) => {
+          const key = tables.map((t) => t.options?.['sourceConnection']).find((k): k is string => typeof k === 'string');
+          const name = copySourceName(request!.name);
+          return list.find((c) => (key ? c.key === key : c.name === name && isLive(c))) ?? null;
+        }),
+        catchError(() => of(null)),
+      ),
+  });
   protected readonly settings = computed(() => {
     const c = this.connection.value();
     if (!c) return [];
@@ -118,7 +150,8 @@ export class ConnectionDetailComponent {
   constructor() {
     effect(() => {
       const tab = this.tab();
-      untracked(() => this.selected.set(tab === 'tables' || tab === 'runs' ? tab : 'overview'));
+      const allowed = this.live() ? LIVE_TABS : IMPORT_TABS;
+      untracked(() => this.selected.set(allowed.includes(tab as Tab) ? (tab as Tab) : 'overview'));
     });
     effect(() => {
       const c = this.connection.value();

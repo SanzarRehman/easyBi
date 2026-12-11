@@ -13,7 +13,7 @@ import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { AgoPipe, CountPipe, DateTimePipe } from '@shared/pipes/format.pipes';
 import { ConnectionActions } from '../connection-actions.service';
 import { ConnectorIconComponent } from '../connector-icon.component';
-import { CATEGORY_LABELS, CATEGORY_ORDER, STATUS_META, filterConnections, importKind, isLive } from '../connector-meta';
+import { CATEGORY_LABELS, CATEGORY_ORDER, STATUS_META, filterConnections, importKind, isLive, typeLabel } from '../connector-meta';
 
 type Busy = 'test' | 'scan' | 'toggle';
 
@@ -61,6 +61,7 @@ export class ConnectionListComponent {
 
   protected readonly live = isLive;
   protected readonly importKind = importKind;
+  protected readonly typeLabel = typeLabel;
 
   constructor() {
     effect(() => {

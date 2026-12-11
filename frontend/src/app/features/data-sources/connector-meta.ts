@@ -1,4 +1,5 @@
 import {
+  DATABASE_COPY,
   ConnectionStatus,
   ConnectionView,
   ConnectorCategory,
@@ -34,17 +35,32 @@ export const RUN_TRIGGER_LABELS: Readonly<Record<string, string>> = {
   SCHEDULED: 'Scheduled',
 };
 
-type HasCapabilities = Pick<ConnectorType | ConnectionView, 'capabilities' | 'category'>;
+type HasCapabilities = Pick<ConnectorType | ConnectionView, 'capabilities' | 'category'> & { type?: string | null };
 
 /** Live databases: queried directly, scanned into the catalog. */
 export function isLive(c: HasCapabilities): boolean {
   return c.capabilities.includes('LIVE_QUERY');
 }
 
-/** How data gets into an import connection: an uploaded file or an API request; null for live sources. */
-export function importKind(c: HasCapabilities): 'file' | 'api' | null {
+/**
+ * How data gets into an import connection: an uploaded file, an API request, or copies of a live database's tables
+ * (the `DATABASE_COPY` companion EasyBI creates); null for live sources.
+ */
+export function importKind(c: HasCapabilities): 'file' | 'api' | 'copy' | null {
   if (!c.capabilities.includes('IMPORT')) return null;
+  if (c.type === DATABASE_COPY) return 'copy';
   return c.category === 'FILE' ? 'file' : 'api';
+}
+
+/** The type as shown to people ("Database copy" for the companion of copied tables). */
+export function typeLabel(c: { type: string; typeDisplayName?: string | null }): string {
+  if (c.type === DATABASE_COPY) return 'Database copy';
+  return c.typeDisplayName || c.type;
+}
+
+/** "Sales DB (copy)" → "Sales DB": the live connection a copy connection was named after. */
+export function copySourceName(copyName: string): string {
+  return copyName.replace(/\s*\(copy\)\s*$/i, '');
 }
 
 export const KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;

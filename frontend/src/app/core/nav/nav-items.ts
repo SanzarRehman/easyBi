@@ -1,12 +1,14 @@
 import { Role } from '../api/models';
 import {
   ACCESS_ADMINS,
+  AI_ADMINS,
   AI_DESCRIPTION_ADMINS,
   CATALOG_READERS,
   CONNECTION_ADMINS,
   GLOSSARY_READERS,
   SCAN_OPERATORS,
   USER_ADMINS,
+  VIRTUAL_TABLE_READERS,
   WORKSPACE_CREATORS,
   hasAnyRole,
 } from '../auth/roles';
@@ -54,6 +56,8 @@ export const ADMIN_LINKS: readonly NavLink[] = [
   { label: 'Users', icon: 'users', link: '/admin/users', roles: USER_ADMINS },
   { label: 'Data access', icon: 'shield', link: '/admin/access', roles: ACCESS_ADMINS },
   { label: 'AI descriptions', icon: 'sparkles', link: '/admin/ai-descriptions', roles: AI_DESCRIPTION_ADMINS },
+  { label: 'Search & embeddings', icon: 'search', link: '/admin/ai-search', roles: AI_ADMINS },
+  { label: 'Accuracy', icon: 'check-check', link: '/admin/ai-accuracy', roles: AI_ADMINS },
 ];
 
 /** The navigation rail (Power BI-style: large icon + short label), top to bottom. */
@@ -96,6 +100,7 @@ export const RAIL_ITEMS: readonly RailItem[] = [
       { label: 'Search', icon: 'search', link: '/catalog/search', roles: CATALOG_READERS },
       { label: 'Relationships', icon: 'link', link: '/catalog/relationships', roles: CATALOG_READERS, badge: 'pendingRelationships' },
       { label: 'Graph', icon: 'graph', link: '/catalog/graph', roles: CATALOG_READERS },
+      { label: 'Custom SQL', icon: 'code', link: '/catalog/custom-sql', roles: VIRTUAL_TABLE_READERS },
       { label: 'Metadata scans', icon: 'scan', link: '/scans', roles: SCAN_OPERATORS },
       { label: 'Import & export', icon: 'upload', link: '/metadata', roles: CATALOG_READERS },
     ],
@@ -106,8 +111,8 @@ export const RAIL_ITEMS: readonly RailItem[] = [
     label: 'Admin',
     icon: 'settings',
     link: '/admin',
-    roles: [...new Set([...USER_ADMINS, ...ACCESS_ADMINS, ...AI_DESCRIPTION_ADMINS])],
-    hint: 'Users, data access and AI descriptions',
+    roles: [...new Set([...USER_ADMINS, ...ACCESS_ADMINS, ...AI_DESCRIPTION_ADMINS, ...AI_ADMINS])],
+    hint: 'Users, data access and AI settings',
     match: ['/admin'],
     zone: 'bottom',
     children: ADMIN_LINKS,

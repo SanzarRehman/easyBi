@@ -41,3 +41,12 @@ export function hasAnyRole(userRoles: readonly Role[] | null | undefined, requir
 
 /** Generate and review AI descriptions of catalog tables (the screen also explains how to turn AI on). */
 export const AI_DESCRIPTION_ADMINS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
+
+/** Custom SQL tables: these roles read them (GET /api/virtual-tables). */
+export const VIRTUAL_TABLE_READERS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN', 'BI_DEVELOPER', 'DATA_STEWARD', 'AUDITOR'];
+/** Custom SQL bypasses the policies of the tables it reads: only these roles check, create, change and delete them. */
+export const VIRTUAL_TABLE_AUTHORS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
+/** Import mode: copies of live database tables (/api/connections/{id}/copy). */
+export const COPY_ADMINS: readonly Role[] = CONNECTION_ADMINS;
+/** Search & embeddings and Accuracy (eval) under Admin. */
+export const AI_ADMINS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];

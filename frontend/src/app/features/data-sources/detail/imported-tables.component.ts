@@ -40,8 +40,15 @@ export class ImportedTablesComponent {
   protected readonly starting = signal<string | null>(null);
   protected readonly describe = describeRefresh;
 
+  /** API tables and copies of live tables are loaded again from their source; files are uploaded again. */
   protected isApi(t: ImportedTable): boolean {
-    return t.sourceKind === 'API';
+    return t.sourceKind === 'API' || t.sourceKind === 'DATABASE';
+  }
+
+  protected sourceLabel(t: ImportedTable): string {
+    if (t.sourceKind === 'DATABASE') return `Copied from ${t.sourceName || 'a live database'}`;
+    if (t.sourceKind === 'API') return `From ${t.sourceName || 'the API'}`;
+    return `From ${t.sourceName || 'an uploaded file'}`;
   }
 
   schedule(t: ImportedTable): void {

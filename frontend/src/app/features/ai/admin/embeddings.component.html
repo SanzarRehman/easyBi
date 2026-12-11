@@ -1,0 +1,238 @@
+<div class="eb-page">
+  <eb-page-header title="Search & embeddings" subtitle="How Ask finds the tables and datasets for a question: keyword search, and with embeddings, search by meaning too.">
+    <span eyebrow class="eb-badge eb-badge--ai eyebrow"><eb-icon name="sparkles" [size]="11" /> AI assistant</span>
+  </eb-page-header>
+
+  @if (status.error()) {
+    <eb-error-state [error]="status.error()" title="Could not load the embedding status" (retry)="status.reload()" />
+  } @else if (!status.value()) {
+    <eb-skeleton [rows]="6" />
+  } @else {
+    @let s = status.value()!;
+    <section class="eb-card" aria-labelledby="mode-heading" data-test="emb-status">
+      <div class="eb-card__header">
+        <eb-icon name="search" />
+        <h2 id="mode-heading">Retrieval</h2>
+        @if (s.retrievalMode === 'HYBRID') {
+          <span class="eb-badge eb-badge--success" data-test="emb-mode"><eb-icon name="check-circle" [size]="11" /> Hybrid: keywords and meaning</span>
+        } @else {
+          <span class="eb-badge eb-badge--warning" data-test="emb-mode"><eb-icon name="alert" [size]="11" /> Keywords only</span>
+        }
+      </div>
+      <div class="eb-card__body eb-stack">
+        @if (s.retrievalMode === 'HYBRID') {
+          <p class="lead">Ask ranks tables by their words and by the meaning of the question, and pins tables mapped to glossary terms it finds.</p>
+        } @else {
+          <p class="lead">Ask finds tables by their names, descriptions and glossary terms only. Questions that use other words than the catalog may miss the right tables.</p>
+        }
+        @if (s.reason; as reason) {
+          <div class="eb-banner" [class.eb-banner--warning]="reason !== 'NOT_EMBEDDED'" role="note" data-test="emb-reason">
+            <eb-icon name="info" />
+            <div class="eb-banner__body">
+              <div class="eb-banner__title">{{ reasonText[reason].title }}</div>
+              {{ reasonText[reason].text }}
+              @if (s.message) {
+                <p class="eb-subtle server-message">{{ s.message }}</p>
+              }
+            </div>
+          </div>
+        } @else if (s.message) {
+          <p class="eb-subtle">{{ s.message }}</p>
+        }
+        <dl class="facts">
+          <div>
+            <dt>Provider</dt>
+            <dd>{{ s.provider || '—' }}</dd>
+          </div>
+          <div>
+            <dt>Embedding model</dt>
+            <dd class="eb-mono">{{ s.model || 'Not set' }}</dd>
+          </div>
+          <div>
+            <dt>Dimensions</dt>
+            <dd class="eb-num">{{ s.dimension ?? s.configuredDimensions ?? '—' }}@if (s.configuredDimensions && s.dimension && s.configuredDimensions !== s.dimension) { <span class="eb-subtle">(configured {{ s.configuredDimensions }})</span>}</dd>
+          </div>
+          <div>
+            <dt>pgvector</dt>
+            <dd>{{ s.pgvector ? 'Installed' : 'Missing' }}</dd>
+          </div>
+          <div>
+            <dt>Vector index</dt>
+            <dd>{{ s.indexType || '—' }} · {{ s.indexPresent ? 'built' : 'not built' }}</dd>
+          </div>
+          <div>
+            <dt>Schemas embedded</dt>
+            <dd>{{ s.scopeSchemas?.length ? s.scopeSchemas!.join(', ') : 'All' }}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="eb-card" aria-labelledby="coverage-heading">
+        <div class="eb-card__header">
+          <eb-icon name="layers" />
+          <h2 id="coverage-heading">What is embedded</h2>
+        </div>
+        <div class="eb-card__body">
+          <ul class="bars" role="list" data-test="emb-objects">
+            @for (o of s.objects; track o.type) {
+              <li>
+                <div class="bar-line">
+                  <span>{{ objectLabels[o.type] || o.type }}</span>
+                  <span class="eb-num eb-subtle">{{ o.embedded | ebCount }} of {{ o.total | ebCount }}</span>
+                </div>
+                <progress max="100" [value]="percent(o.embedded, o.total)" [attr.aria-label]="(objectLabels[o.type] || o.type) + ': ' + percent(o.embedded, o.total) + '% embedded'"></progress>
+              </li>
+            } @empty {
+              <li class="eb-subtle">Nothing to embed yet.</li>
+            }
+          </ul>
+        </div>
+      </section>
+
+      @if (s.retrieval; as r) {
+        <section class="eb-card" aria-labelledby="weights-heading">
+          <div class="eb-card__header">
+            <eb-icon name="sliders" />
+            <h2 id="weights-heading">Ranking weights</h2>
+          </div>
+          <div class="eb-card__body">
+            <dl class="eb-dl weights" data-test="emb-weights">
+              <dt>Keyword weight</dt>
+              <dd class="eb-num">{{ r.keywordWeight }}</dd>
+              <dt>Meaning weight</dt>
+              <dd class="eb-num">{{ r.vectorWeight }}</dd>
+              <dt>Glossary pin weight</dt>
+              <dd class="eb-num">{{ r.glossaryWeight }}</dd>
+              <dt>Fusion constant (k)</dt>
+              <dd class="eb-num">{{ r.rrfK }}</dd>
+              <dt>Nearest objects compared</dt>
+              <dd class="eb-num">{{ r.vectorPool }}</dd>
+              <dt>Minimum dataset similarity</dt>
+              <dd class="eb-num">{{ r.minDatasetSimilarity }}</dd>
+            </dl>
+            <p class="eb-subtle note">Set on the server (easybi.ai.retrieval.*). Each ranked list adds weight ÷ (k + rank) to an item.</p>
+          </div>
+        </section>
+      }
+    </div>
+
+    <section class="eb-card" aria-labelledby="rebuild-heading">
+      <div class="eb-card__header">
+        <eb-icon name="refresh" />
+        <h2 id="rebuild-heading">Rebuild</h2>
+      </div>
+      <div class="eb-card__body eb-stack">
+        @if (job(); as j) {
+          @if (j.status === 'RUNNING') {
+            <div class="job" data-test="emb-job" aria-live="polite">
+              <div class="job-line">
+                <eb-status-pill status="RUNNING" />
+                <span>{{ j.fullRebuild ? 'Full rebuild' : 'Rebuild of changes' }} · <span class="eb-mono">{{ j.model }}</span></span>
+                <span class="eb-spacer"></span>
+                <button type="button" class="eb-btn eb-btn--sm" (click)="cancel()" [disabled]="cancelling() || j.cancelRequested" data-test="emb-cancel">
+                  @if (cancelling()) {
+                    <eb-spinner [size]="12" />
+                  }
+                  {{ j.cancelRequested ? 'Stopping…' : 'Cancel' }}
+                </button>
+              </div>
+              <progress max="100" [value]="percent(j.processed, j.total)" [attr.aria-label]="'Rebuild progress: ' + percent(j.processed, j.total) + '%'"></progress>
+              <p class="eb-subtle counts">{{ j.processed | ebCount }} of {{ j.total | ebCount }} · {{ j.embedded | ebCount }} embedded · {{ j.unchanged | ebCount }} unchanged · {{ j.removed | ebCount }} removed@if (j.failed) { · <span class="bad">{{ j.failed | ebCount }} failed</span>}</p>
+            </div>
+          } @else if (j.status === 'FAILED' && j.lastError) {
+            <div class="eb-banner eb-banner--danger" role="alert" data-test="emb-job-error"><eb-icon name="alert" /><div class="eb-banner__body"><div class="eb-banner__title">The last rebuild failed</div>{{ j.lastError }}</div></div>
+          }
+        }
+        <p class="eb-subtle">A rebuild embeds only what is new or changed and removes what is gone. A full rebuild embeds everything again (after changing the model or its dimensions it is needed anyway).</p>
+        @if (blocked()) {
+          <p class="eb-subtle" data-test="emb-blocked"><eb-icon name="lock" [size]="12" /> Rebuilding is not possible until the setting above is fixed.</p>
+        }
+        @if (rebuildError(); as message) {
+          <div class="eb-banner eb-banner--danger" role="alert" data-test="emb-rebuild-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
+        }
+        <div class="actions">
+          <button type="button" class="eb-btn eb-btn--primary" (click)="rebuild(false)" [disabled]="blocked() || running() || !!starting()" data-test="emb-rebuild">
+            @if (starting() === 'incremental') {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="refresh" [size]="14" />
+            }
+            Rebuild changes
+          </button>
+          <button type="button" class="eb-btn" (click)="rebuild(true)" [disabled]="blocked() || running() || !!starting()" data-test="emb-rebuild-full">
+            @if (starting() === 'full') {
+              <eb-spinner [size]="12" />
+            }
+            Full rebuild…
+          </button>
+        </div>
+      </div>
+    </section>
+  }
+
+  <section class="eb-card eb-card--flush" aria-labelledby="history-heading">
+    <div class="eb-card__header">
+      <eb-icon name="history" />
+      <h2 id="history-heading">Job history</h2>
+      <span class="eb-spacer"></span>
+      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="jobs.reload()" [disabled]="jobs.isLoading()"><eb-icon name="refresh" [size]="14" /> Refresh</button>
+    </div>
+    <div class="eb-card__body">
+      @if (jobs.error()) {
+        <div class="pad"><eb-error-state [error]="jobs.error()" title="Could not load the jobs" (retry)="jobs.reload()" /></div>
+      } @else if (!jobs.value()) {
+        <div class="pad"><eb-skeleton [rows]="3" /></div>
+      } @else if (!jobs.value()!.length) {
+        <eb-empty-state icon="history" title="No rebuilds yet" [compact]="true" />
+      } @else {
+        <div class="eb-table-wrap">
+          <table class="eb-table" data-test="emb-jobs">
+            <caption class="eb-visually-hidden">Embedding jobs</caption>
+            <thead>
+              <tr>
+                <th scope="col">Started</th>
+                <th scope="col">Status</th>
+                <th scope="col">Kind</th>
+                <th scope="col">Model</th>
+                <th scope="col" class="is-num">Processed</th>
+                <th scope="col" class="is-num">Embedded</th>
+                <th scope="col" class="is-num">Unchanged</th>
+                <th scope="col" class="is-num">Removed</th>
+                <th scope="col" class="is-num">Failed</th>
+                <th scope="col">Took</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (j of jobs.value()!; track j.id) {
+                <tr data-test="emb-job-row">
+                  <td>
+                    <time [attr.datetime]="j.startedAt" [title]="j.startedAt | ebDateTime">{{ j.startedAt | ebAgo }}</time>
+                    @if (j.triggeredBy) {
+                      <span class="eb-subtle"> by {{ j.triggeredBy }}</span>
+                    }
+                  </td>
+                  <td><eb-status-pill [status]="j.status" /></td>
+                  <td>{{ j.fullRebuild ? 'Full' : 'Changes' }}</td>
+                  <td class="eb-mono">{{ j.model || '—' }}</td>
+                  <td class="is-num">{{ j.processed | ebCount }} / {{ j.total | ebCount }}</td>
+                  <td class="is-num">{{ j.embedded | ebCount }}</td>
+                  <td class="is-num">{{ j.unchanged | ebCount }}</td>
+                  <td class="is-num">{{ j.removed | ebCount }}</td>
+                  <td class="is-num">{{ j.failed | ebCount }}</td>
+                  <td>{{ j.startedAt | ebDuration: j.finishedAt }}</td>
+                </tr>
+                @if (j.lastError) {
+                  <tr class="error-row">
+                    <td colspan="10"><eb-icon name="alert" [size]="13" /> {{ j.lastError }}</td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </section>
+</div>
