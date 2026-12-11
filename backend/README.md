@@ -392,13 +392,14 @@ table, `(<sql>) as "t0"`, with the caller's security on top, so a row policy on 
 
 **Policies of the tables the SQL reads do not apply inside it** (EasyBI cannot see into the SQL). Creating or
 validating one therefore warns about every table it reads that has row or column policies; add matching policies to
-the custom SQL table. Only authors who could also see those tables' SQL in the catalog should write these.
+the custom SQL table. For that reason only `PLATFORM_ADMIN` and `DATA_ADMIN` (the "authors" below) may validate,
+create, change, refresh or delete one; BI developers, stewards and auditors can read them.
 
 | Method and path | Roles | Notes |
 |---|---|---|
 | `GET /api/virtual-tables?connectionId=` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `BI_DEVELOPER`, `DATA_STEWARD`, `AUDITOR` | List. |
 | `GET /api/virtual-tables/{id}` | same | `404` unknown. |
-| `POST /api/virtual-tables/validate` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `BI_DEVELOPER` | Body `{connectionId, sql}`. Checks and runs the SQL with no rows; answers `{columns: [{name, dataType, nullable}], tables: ["schema.table"], warnings}`. |
+| `POST /api/virtual-tables/validate` | authors | Body `{connectionId, sql}`. Checks and runs the SQL with no rows; answers `{columns: [{name, dataType, nullable}], tables: ["schema.table"], warnings}`. |
 | `POST /api/virtual-tables` | authors | Body `{connectionId, name, description?, sql}`; `201` view. `409` for a name the connection already has. |
 | `PUT /api/virtual-tables/{id}` | authors | Body `{description?, sql?}` (a missing `sql` keeps the current one, re-checked); status back to `OK`. |
 | `POST /api/virtual-tables/{id}/refresh` | authors | Runs the SQL again: same columns → `OK`; different columns → `SOURCE_CHANGED` with `drift: {added, removed, changed}` and the catalog follows; the SQL fails → `ERROR` with `lastError` (catalog kept). |

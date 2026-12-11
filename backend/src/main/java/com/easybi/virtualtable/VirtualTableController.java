@@ -30,7 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize(VirtualTableController.READERS)
 public class VirtualTableController {
 
-    static final String AUTHORS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN', 'BI_DEVELOPER')";
+    /** Custom SQL bypasses the policies of the tables it reads, so only data and platform admins write it. */
+    static final String AUTHORS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN')";
     static final String READERS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN', 'BI_DEVELOPER', 'DATA_STEWARD', "
             + "'AUDITOR')";
 

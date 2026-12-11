@@ -122,12 +122,18 @@ class VirtualTableIT extends SemanticTestSupport {
     @Test
     void onlyAuthorsWriteAndUnsafeSqlIsRefused() {
         MockHttpSession analyst = member(null, "ANALYST");
-        MockHttpSession developer = member(null, "BI_DEVELOPER");
+        // Custom SQL bypasses the policies of the tables it reads, so only data and platform admins author it.
+        MockHttpSession bi = member(null, "BI_DEVELOPER");
+        MockHttpSession developer = member(null, "DATA_ADMIN");
         MockHttpSession steward = member(null, "DATA_STEWARD");
         String name = unique("dev").toLowerCase();
         assertThat(post(analyst, "/api/virtual-tables", create(name, "select 1 as one"))).hasStatus(403);
         assertThat(get(analyst, "/api/virtual-tables")).hasStatus(403);
         assertThat(post(steward, "/api/virtual-tables", create(name, "select 1 as one"))).hasStatus(403);
+        assertThat(post(bi, "/api/virtual-tables", create(name, "select 1 as one"))).hasStatus(403);
+        assertThat(post(bi, "/api/virtual-tables/validate", Map.of("connectionId", 1, "sql", "select 1 as one")))
+                .hasStatus(403);
+        assertThat(get(bi, "/api/virtual-tables")).hasStatus(200);
         long id = body(post(developer, "/api/virtual-tables", create(name, "select 1 as one;")), 201)
                 .get("id").asLong();
         assertThat(body(get(steward, "/api/virtual-tables/" + id), 200).get("sql").asString())
