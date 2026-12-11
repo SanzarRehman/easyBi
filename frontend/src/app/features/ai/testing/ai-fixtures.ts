@@ -44,6 +44,25 @@ export function askAnswer(patch: Partial<AskResponse> = {}): AskResponse {
   };
 }
 
+/** Ask asked back: the tables join in several ways (no query, `explanation` repeats the question). */
+export function clarificationAnswer(): AskResponse {
+  return askAnswer({
+    datasetId: null,
+    datasetName: null,
+    query: null as unknown as AskResponse['query'],
+    visual: null as unknown as AskResponse['visual'],
+    title: null,
+    explanation: 'Which join should be used?',
+    assumptions: null,
+    warnings: null,
+    result: null,
+    clarification: {
+      question: 'Which join should be used?',
+      options: ['act_ru_task.proc_def_id_ → act_re_procdef.id_', 'act_ru_task.execution_id_ → act_ru_execution.id_'],
+    },
+  });
+}
+
 export function proposedAnswer(): AskResponse {
   return askAnswer({
     datasetId: null,

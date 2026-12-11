@@ -9,10 +9,10 @@ import { MANUAL_SCHEDULE, ScheduleEditorComponent, normalizeSchedule, scheduleEr
 
 export interface ScheduleDialogData {
   connectionId: number;
-  table: ImportedTable;
+  table: Pick<ImportedTable, 'tableName' | 'schedule'>;
 }
 
-/** Refresh schedule of one imported API table. Closes with the saved schedule. */
+/** Refresh schedule of one imported API table or copied table. Closes with the saved schedule. */
 @Component({
   selector: 'eb-schedule-dialog',
   imports: [IconComponent, SpinnerComponent, ScheduleEditorComponent],

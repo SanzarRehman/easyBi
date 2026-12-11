@@ -16,14 +16,14 @@ import { connectionOptions } from './connection-scope.component';
 import { ExportPageComponent } from './export-page.component';
 
 const SCHEMAS: SchemaView[] = [
-  { id: 1, name: 'sales', comment: null, tables: 4, views: 0, connectionId: 7, connectionName: 'Sales DB' },
-  { id: 2, name: 'public', comment: null, tables: 2, views: 1, connectionId: 7, connectionName: 'Sales DB' },
+  { id: 1, name: 'sales', comment: null, tables: 4, views: 0, connectionId: 7, connectionName: 'Sales DB', connectionKey: 'sales_db' },
+  { id: 2, name: 'public', comment: null, tables: 2, views: 1, connectionId: 7, connectionName: 'Sales DB', connectionKey: 'sales_db' },
   { id: 3, name: 'hr', comment: null, tables: 1, views: 0, connectionId: 9, connectionName: 'Analytics' },
   { id: 4, name: 'orphan', comment: null, tables: 1, views: 0, connectionId: null },
 ];
 
-function space(id: number, name: string): WorkspaceView {
-  return { id, name, description: null, createdBy: 'bi.admin', createdAt: '2026-01-01T00:00:00Z', myRole: 'ADMIN', memberCount: 1 };
+function space(id: number, name: string, key?: string): WorkspaceView {
+  return { id, name, key, description: null, createdBy: 'bi.admin', createdAt: '2026-01-01T00:00:00Z', myRole: 'ADMIN', memberCount: 1 };
 }
 
 const file = (fileName: string): Observable<DownloadedFile> => of({ blob: new Blob(['x']), fileName });
@@ -42,16 +42,15 @@ describe('ExportPageComponent', () => {
     api.exportCatalog.and.returnValue(file('catalog-sales_db.xlsx'));
     api.exportRelationships.and.returnValue(file('relationships.csv'));
     api.exportBundle.and.returnValue(file('easybi-bundle.json'));
-    catalog = jasmine.createSpyObj<CatalogApi>('CatalogApi', ['schemas', 'scans']);
+    catalog = jasmine.createSpyObj<CatalogApi>('CatalogApi', ['schemas']);
     catalog.schemas.and.returnValue(of(SCHEMAS));
-    catalog.scans.and.callFake((_limit, id) => of(id === 7 ? [{ connectionKey: 'sales_db' } as never] : []));
     save = jasmine.createSpy('save');
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error']);
   });
 
   function render(roles: Role[], artifact: string | null = null): void {
     const workspaces = jasmine.createSpyObj<WorkspaceApi>('WorkspaceApi', ['list']);
-    workspaces.list.and.returnValue(of([space(1, 'Sales Team'), { ...space(2, 'Renamed'), key: 'finance' } as WorkspaceView]));
+    workspaces.list.and.returnValue(of([space(1, 'Sales Team', 'sales_team'), space(2, 'Renamed', 'finance'), space(3, 'No key yet')]));
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -85,11 +84,12 @@ describe('ExportPageComponent', () => {
 
   it('groups catalog schemas by connection', () => {
     expect(connectionOptions(SCHEMAS)).toEqual([
-      { id: 9, name: 'Analytics', schemas: ['hr'] },
-      { id: 7, name: 'Sales DB', schemas: ['public', 'sales'] },
+      { id: 9, name: 'Analytics', key: null, schemas: ['hr'] },
+      { id: 7, name: 'Sales DB', key: 'sales_db', schemas: ['public', 'sales'] },
     ]);
     expect(connectionOptions([{ ...SCHEMAS[0], connectionName: null }])[0].name).toBe('Connection 7');
-    expect(workspaceKey(space(1, 'Sales Team'))).toBe('sales_team');
+    expect(workspaceKey(space(1, 'Sales Team', 'sales_team'))).toBe('sales_team');
+    expect(workspaceKey(space(1, 'Sales Team'))).toBeNull();
   });
 
   it('downloads the glossary as XLSX or CSV with the server file name', fakeAsync(() => {
@@ -115,17 +115,15 @@ describe('ExportPageComponent', () => {
     expect(Array.from(q<HTMLSelectElement>('#catalog-schema').options).map((o) => o.text)).toEqual(['All schemas', 'public', 'sales']);
     select('#catalog-schema', 'sales');
     click('export-catalog');
-    expect(catalog.scans).toHaveBeenCalledWith(1, 7);
     expect(api.exportCatalog).toHaveBeenCalledWith('sales_db', 'sales');
     expect(save).toHaveBeenCalledWith(jasmine.any(Blob), 'catalog-sales_db.xlsx');
     select('#catalog-schema', '');
     click('export-catalog');
-    expect(catalog.scans).toHaveBeenCalledTimes(1);
     expect(api.exportCatalog).toHaveBeenCalledWith('sales_db', null);
 
     select('#catalog-connection', '9');
     click('export-catalog');
-    expect(card('CATALOG').querySelector('[data-test="export-error"]')!.textContent).toContain('has not been scanned yet');
+    expect(card('CATALOG').querySelector('[data-test="export-error"]')!.textContent).toContain('has no catalog to export yet');
     select('#catalog-connection', '');
     fixture.componentInstance.exportCatalog();
     fixture.detectChanges();
@@ -159,24 +157,32 @@ describe('ExportPageComponent', () => {
     expect(card('GLOSSARY').querySelector('[role="alert"]')).toBeNull();
   }));
 
-  it('offers the access section of a bundle only to platform and data admins', fakeAsync(() => {
+  it('offers the access section of a bundle only to platform and data admins, custom SQL also to BI developers', fakeAsync(() => {
     render(['DATA_STEWARD']);
     expect(card('BUNDLE').querySelector('[data-test="section-ACCESS"]')).toBeNull();
+    expect(card('BUNDLE').querySelector('[data-test="section-VIRTUAL_TABLES"]')).toBeNull();
     expect(card('BUNDLE').textContent).toContain('Only platform administrators can import a bundle.');
     click('export-bundle');
     expect(api.exportBundle).toHaveBeenCalledWith({ sections: ['GLOSSARY', 'WORKSPACES', 'DATASETS', 'REPORTS', 'DASHBOARDS'], workspaces: [], includeMembers: false });
     TestBed.resetTestingModule();
     render(['DATA_ADMIN']);
     expect(card('BUNDLE').querySelector('[data-test="section-ACCESS"]')).not.toBeNull();
+    expect(card('BUNDLE').querySelector('[data-test="section-VIRTUAL_TABLES"]')!.parentElement!.textContent).toContain('Custom SQL tables');
+    TestBed.resetTestingModule();
+    render(['BI_DEVELOPER']);
+    expect(card('BUNDLE').querySelector('[data-test="section-ACCESS"]')).toBeNull();
+    click('export-bundle');
+    expect(api.exportBundle.calls.mostRecent().args[0].sections).toEqual(['GLOSSARY', 'VIRTUAL_TABLES', 'WORKSPACES', 'DATASETS', 'REPORTS', 'DASHBOARDS']);
   }));
 
   it('exports a bundle of chosen sections and spaces, with members', fakeAsync(() => {
     render(['PLATFORM_ADMIN']);
     expect(card('BUNDLE').textContent).not.toContain('Only platform administrators');
-    for (const s of ['GLOSSARY', 'DATASETS', 'REPORTS', 'DASHBOARDS', 'ACCESS']) click(`section-${s}`);
+    for (const s of ['GLOSSARY', 'VIRTUAL_TABLES', 'DATASETS', 'REPORTS', 'DASHBOARDS', 'ACCESS']) click(`section-${s}`);
     click('pick-spaces');
     expect(card('BUNDLE').textContent).toContain('sales_team');
     expect(card('BUNDLE').textContent).toContain('finance');
+    expect(card('BUNDLE').textContent).not.toContain('No key yet');
     const button = q<HTMLButtonElement>('[data-test="export-bundle"]');
     expect(button.disabled).toBeTrue();
     expect(card('BUNDLE').querySelector('[role="alert"]')!.textContent).toContain('Choose at least one space');

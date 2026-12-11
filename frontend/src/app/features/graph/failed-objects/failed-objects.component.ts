@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { ConnectionApi } from '@core/api/connection-api.service';
 import { GraphApi } from '@core/api/graph-api.service';
 import { FailedObject, FailedStatusFilter } from '@core/api/graph-models';
 import { AuthService } from '@core/auth/auth.service';
@@ -17,10 +16,14 @@ import { AgoPipe, DateTimePipe } from '@shared/pipes/format.pipes';
 import { catchError, firstValueFrom, forkJoin, map, of } from 'rxjs';
 import { STAGE_LABELS } from '../graph-labels';
 
-/** Ids of the chosen objects, grouped by connection key (a retry is one scan job per connection). */
-export function groupByConnection(objects: readonly FailedObject[]): Map<string, number[]> {
-  const groups = new Map<string, number[]>();
-  for (const o of objects) groups.set(o.connectionKey, [...(groups.get(o.connectionKey) ?? []), o.id]);
+/** Ids of the chosen objects, grouped by connection id (a retry is one scan job per connection). */
+export function groupByConnection(objects: readonly FailedObject[]): Map<number, { key: string; ids: number[] }> {
+  const groups = new Map<number, { key: string; ids: number[] }>();
+  for (const o of objects) {
+    const group = groups.get(o.connectionId) ?? { key: o.connectionKey, ids: [] };
+    group.ids.push(o.id);
+    groups.set(o.connectionId, group);
+  }
   return groups;
 }
 
@@ -160,7 +163,6 @@ export function groupByConnection(objects: readonly FailedObject[]): Map<string,
 })
 export class FailedObjectsComponent {
   private readonly api = inject(GraphApi);
-  private readonly connections = inject(ConnectionApi);
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
 
@@ -211,10 +213,7 @@ export class FailedObjectsComponent {
     if (!chosen.length) return;
     this.retrying.set(true);
     try {
-      const ids = await this.connectionIds(chosen);
-      const calls = [...groupByConnection(chosen)].map(([key, objectIds]) => {
-        const connectionId = ids.get(key);
-        if (connectionId === undefined) return of({ ok: false as const, key, message: `Connection “${key}” not found` });
+      const calls = [...groupByConnection(chosen)].map(([connectionId, { key, ids: objectIds }]) => {
         return this.api.retryFailed(connectionId, onlySelected ? objectIds : null, { silent: true }).pipe(
           map((r) => ({ ok: true as const, key, id: r.id, objects: r.objects })),
           catchError((e: unknown) => of({ ok: false as const, key, message: errorMessage(e) })),
@@ -233,14 +232,6 @@ export class FailedObjectsComponent {
     } finally {
       this.retrying.set(false);
     }
-  }
-
-  /** Connection key → id: the scans page's connection, else the connection list. */
-  private async connectionIds(objects: readonly FailedObject[]): Promise<Map<string, number>> {
-    const own = this.connectionId();
-    if (own !== null) return new Map(objects.map((o) => [o.connectionKey, own]));
-    const list = await firstValueFrom(this.connections.list().pipe(catchError(() => of([]))));
-    return new Map(list.map((c) => [c.key, c.id]));
   }
 
   protected name(o: FailedObject): string {

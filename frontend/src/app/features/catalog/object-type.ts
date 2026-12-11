@@ -13,11 +13,14 @@ export function objectTypeLabel(type: ObjectType): string {
       return 'Foreign table';
     case 'PARTITIONED_TABLE':
       return 'Partitioned table';
+    case 'VIRTUAL':
+      return 'Custom SQL';
     default:
       return type.charAt(0) + type.slice(1).toLowerCase().replace(/_/g, ' ');
   }
 }
 
 export function objectTypeIcon(type: ObjectType): IconName {
+  if (type === 'VIRTUAL') return 'code';
   return type === 'VIEW' || type === 'MATERIALIZED_VIEW' ? 'view' : 'table';
 }

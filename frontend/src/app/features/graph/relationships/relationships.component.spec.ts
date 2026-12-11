@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { ComponentFixture, TestBed, fakeAsync, flush } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { CatalogApi } from '@core/api/catalog-api.service';
 import { RelationshipApi } from '@core/api/graph-api.service';
@@ -242,8 +242,21 @@ describe('RelationshipsComponent', () => {
   it('filters through the URL and pages', fakeAsync(() => {
     setup();
     const nav = spyOn(router, 'navigate').and.resolveTo(true);
-    render({ state: 'ALL', method: 'NAME_INFERENCE', tableId: '94', minConfidence: '0.5', page: '1' });
-    expect(api.list).toHaveBeenCalledWith({ state: null, method: 'NAME_INFERENCE', tableId: 94, minConfidence: 0.5, page: 1, size: 50 });
+    render({ state: 'ALL', method: 'NAME_INFERENCE', tableId: '94', q: ' task ', minConfidence: '0.5', page: '1' });
+    expect(api.list).toHaveBeenCalledWith({ state: null, method: 'NAME_INFERENCE', tableId: 94, q: 'task', minConfidence: 0.5, page: 1, size: 50 });
+    const search = q<HTMLInputElement>('[data-test="rel-search"]')!;
+    expect(search.value).toBe(' task ');
+    search.value = 'act_ru';
+    search.dispatchEvent(new Event('input'));
+    search.value = 'act_ru_';
+    search.dispatchEvent(new Event('input'));
+    tick(300);
+    expect(nav).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { q: 'act_ru_', page: null } }));
+    expect(nav).not.toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { q: 'act_ru', page: null } }));
+    search.value = '  ';
+    search.dispatchEvent(new Event('input'));
+    tick(300);
+    expect(nav).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { q: null, page: null } }));
     expect(el.querySelector('eb-table-picker')!.textContent).toContain('act_ru_task');
     const state = q<HTMLSelectElement>('#rel-state')!;
     state.value = 'VERIFIED';

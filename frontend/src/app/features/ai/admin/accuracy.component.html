@@ -1,0 +1,192 @@
+<div class="eb-page">
+  <eb-page-header title="Accuracy" subtitle="Measure how well Ask answers: run it on a gold set of questions with known answers and compare the scores between models, prompts and settings.">
+    <span eyebrow class="eb-badge eb-badge--ai eyebrow"><eb-icon name="sparkles" [size]="11" /> AI assistant</span>
+  </eb-page-header>
+
+  <section class="eb-card" aria-labelledby="gold-heading">
+    <div class="eb-card__header">
+      <eb-icon name="book" />
+      <h2 id="gold-heading">Gold sets</h2>
+    </div>
+    <div class="eb-card__body">
+      @if (goldSets.error()) {
+        <eb-error-state [error]="goldSets.error()" title="Could not load the gold sets" (retry)="goldSets.reload()" />
+      } @else if (!goldSets.value()) {
+        <eb-skeleton [rows]="2" [rowHeight]="60" />
+      } @else if (!goldSets.value()!.length) {
+        <eb-empty-state icon="book" title="No gold sets" message="Gold sets are JSON files on the server (easybi.ai.eval.gold-set-dir)." [compact]="true" />
+      } @else {
+        <ul class="gold-sets" role="list">
+          @for (g of goldSets.value()!; track g.id) {
+            <li class="gold" data-test="gold-set" [attr.data-id]="g.id">
+              <div class="gold-head">
+                <h3>{{ g.name }}</h3>
+                <code class="eb-mono eb-subtle">{{ g.id }} · v{{ g.version }}</code>
+              </div>
+              @if (g.description) {
+                <p class="eb-subtle desc">{{ g.description }}</p>
+              }
+              <p class="counts">
+                <strong class="eb-num">{{ g.questions | ebCount }}</strong> questions
+                @if (g.schema) {
+                  on <span class="eb-mono">{{ g.schema }}</span>
+                }
+              </p>
+              <div class="mix" aria-label="Questions by difficulty">
+                @for (d of mix(g.difficulties); track d.name) {
+                  <span class="eb-badge eb-badge--outline">{{ d.name | titlecase }} {{ d.count }}</span>
+                }
+              </div>
+              <div class="mix" aria-label="Questions by category">
+                @for (c of mix(g.categories).slice(0, 10); track c.name) {
+                  <span class="eb-badge">{{ c.name }} {{ c.count }}</span>
+                }
+                @if (mix(g.categories).length > 10) {
+                  <span class="eb-subtle more">+{{ mix(g.categories).length - 10 }} more</span>
+                }
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  </section>
+
+  <section class="eb-card" aria-labelledby="start-heading">
+    <div class="eb-card__header">
+      <eb-icon name="play" />
+      <h2 id="start-heading">Start a run</h2>
+    </div>
+    <form class="eb-card__body start" (submit)="$event.preventDefault(); start()" novalidate>
+      <p class="eb-subtle intro">Each question is asked through Ask as you, with your row and column security, in draft mode: nothing is saved. This calls the configured AI provider once or more per question.</p>
+      <div class="fields">
+        <div class="eb-field">
+          <label for="run-gold" class="eb-field__label">Gold set</label>
+          <select id="run-gold" class="eb-select" (change)="goldSetId.set($any($event.target).value)" data-test="run-gold-set">
+            @for (g of goldSets.value() ?? []; track g.id) {
+              <option [value]="g.id" [selected]="g.id === goldSetId()">{{ g.name }}</option>
+            }
+          </select>
+        </div>
+        <div class="eb-field">
+          <label for="run-space" class="eb-field__label">Space</label>
+          <select id="run-space" class="eb-select" (change)="workspaceId.set(+$any($event.target).value || null)" data-test="run-workspace">
+            @for (w of workspaces.value() ?? []; track w.id) {
+              <option [value]="w.id" [selected]="w.id === workspaceId()">{{ w.name }}</option>
+            } @empty {
+              <option value="">No spaces</option>
+            }
+          </select>
+          <span class="eb-field__hint">Its datasets are offered first, as in Ask.</span>
+        </div>
+        <div class="eb-field">
+          <label for="run-limit" class="eb-field__label">Questions</label>
+          <input id="run-limit" class="eb-input" type="number" min="1" step="1" placeholder="All" [value]="limit() ?? ''" (input)="setNumber('limit', $any($event.target).value)" data-test="run-limit" />
+          <span class="eb-field__hint">Leave empty for every question.</span>
+        </div>
+        <div class="eb-field">
+          <label for="run-k" class="eb-field__label">k (tables retrieved)</label>
+          <input id="run-k" class="eb-input" type="number" min="1" max="80" step="1" [value]="k() ?? ''" (input)="setNumber('k', $any($event.target).value)" data-test="run-k" />
+          <span class="eb-field__hint">For table recall&#64;k.</span>
+        </div>
+      </div>
+      <div class="checks">
+        <label class="eb-check"><input type="checkbox" [checked]="execute()" (change)="execute.set($any($event.target).checked)" data-test="run-execute" /> Run each drafted query and check its rows</label>
+        <label class="eb-check"><input type="checkbox" [checked]="strictSchema()" (change)="strictSchema.set($any($event.target).checked)" /> Compare schemas strictly</label>
+      </div>
+      @if (startError(); as err) {
+        @if (err.aiOff) {
+          <div class="eb-banner eb-banner--ai" role="alert" data-test="eval-ai-off">
+            <eb-icon name="info" />
+            <div class="eb-banner__body">
+              <div class="eb-banner__title">Configure an AI provider first</div>
+              {{ err.message }} An administrator of the EasyBI server sets EASYBI_AI_ENABLED, EASYBI_AI_PROVIDER, EASYBI_AI_MODEL and EASYBI_AI_API_KEY and restarts the API (see backend/README.md, “AI assistant”). Then start the run again.
+            </div>
+          </div>
+        } @else {
+          <div class="eb-banner eb-banner--danger" role="alert" data-test="eval-start-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ err.message }}</div></div>
+        }
+      }
+      <div class="actions">
+        @if (formError(); as problem) {
+          <span class="eb-subtle">{{ problem }}</span>
+        }
+        <span class="eb-spacer"></span>
+        <button type="submit" class="eb-btn eb-btn--primary" [disabled]="!!formError() || starting()" data-test="run-start">
+          @if (starting()) {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="play" [size]="14" />
+          }
+          Start run
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="eb-card eb-card--flush" aria-labelledby="runs-heading">
+    <div class="eb-card__header">
+      <eb-icon name="history" />
+      <h2 id="runs-heading">Runs</h2>
+      <span class="eb-spacer"></span>
+      @if (compare().length) {
+        <span class="eb-subtle">{{ compare().length }} of 2 chosen</span>
+      }
+      <button type="button" class="eb-btn eb-btn--sm" [disabled]="compare().length !== 2" (click)="openCompare()" data-test="runs-compare"><eb-icon name="columns" [size]="14" /> Compare</button>
+      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="runs.reload()" [disabled]="runs.isLoading()"><eb-icon name="refresh" [size]="14" /> Refresh</button>
+    </div>
+    <div class="eb-card__body">
+      @if (runs.error()) {
+        <div class="pad"><eb-error-state [error]="runs.error()" title="Could not load the runs" (retry)="runs.reload()" /></div>
+      } @else if (!runs.value()) {
+        <div class="pad"><eb-skeleton [rows]="3" /></div>
+      } @else if (!runs.value()!.length) {
+        <eb-empty-state icon="chart" title="No runs yet" message="Start a run to measure Ask on a gold set." [compact]="true" />
+      } @else {
+        <div class="eb-table-wrap">
+          <table class="eb-table" data-test="runs">
+            <caption class="eb-visually-hidden">Eval runs</caption>
+            <thead>
+              <tr>
+                <th scope="col" class="sel"><span class="eb-visually-hidden">Compare</span></th>
+                <th scope="col">Run</th>
+                <th scope="col">Status</th>
+                <th scope="col">Model and prompt</th>
+                <th scope="col">Retrieval</th>
+                <th scope="col" class="is-num">Questions</th>
+                <th scope="col" class="is-num">Definition</th>
+                <th scope="col" class="is-num">Exact match</th>
+                <th scope="col" class="is-num">Recall&#64;k</th>
+                <th scope="col" class="is-num">Executed OK</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of runs.value()!; track r.id) {
+                <tr data-test="run-row" [attr.data-run]="r.id">
+                  <td class="sel">
+                    <input type="checkbox" class="eb-check" [checked]="compare().includes(r.id)" (change)="toggleCompare(r.id, $any($event.target).checked)" [attr.aria-label]="'Compare run ' + r.id" />
+                  </td>
+                  <td>
+                    <a [routerLink]="['/admin/ai-accuracy/runs', r.id]">#{{ r.id }} · {{ goldSetName(r) }}</a>
+                    <div class="eb-subtle small"><time [attr.datetime]="r.startedAt" [title]="r.startedAt | ebDateTime">{{ r.startedAt | ebAgo }}</time>@if (r.triggeredBy) { by {{ r.triggeredBy }}}</div>
+                  </td>
+                  <td><eb-status-pill [status]="r.status" /></td>
+                  <td>
+                    <span class="eb-mono">{{ r.model || '—' }}</span>
+                    <div class="eb-subtle small">{{ r.provider || '' }}@if (r.promptVersion) { · prompt <span class="eb-mono">{{ r.promptVersion }}</span>}</div>
+                  </td>
+                  <td>{{ retrievalMode(r) }}</td>
+                  <td class="is-num">{{ r.processed | ebCount }} / {{ r.total | ebCount }}</td>
+                  <td class="is-num">{{ pct(r.metrics?.meanDefinitionScore) }}</td>
+                  <td class="is-num">{{ pct(r.metrics?.exactMatchRate) }}</td>
+                  <td class="is-num">{{ pct(r.metrics?.meanRecallAtK) }}</td>
+                  <td class="is-num">{{ pct(r.metrics?.executionSuccessRate) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </section>
+</div>

@@ -8,6 +8,8 @@ import { CatalogApi } from '@core/api/catalog-api.service';
 import { GraphApi, ProfileApi } from '@core/api/graph-api.service';
 import { Role, TableDetail } from '@core/api/models';
 import { AuthService } from '@core/auth/auth.service';
+import { VirtualTableApi } from '@core/api/virtual-table-api.service';
+import { virtualTable } from '@features/virtual-tables/testing/virtual-fixtures';
 import { ECHARTS, impact, lineage, tableProfile } from '@features/graph/testing/graph-fixtures';
 import { shellAuth } from '@layout/testing/shell-fakes';
 import { of } from 'rxjs';
@@ -34,6 +36,13 @@ const DETAIL: TableDetail = {
 describe('TableDetailComponent graph tabs', () => {
   let fixture: ComponentFixture<TableDetailComponent>;
   let el: HTMLElement;
+  let detail: TableDetail;
+  let virtualList: jasmine.Spy;
+
+  beforeEach(() => {
+    detail = DETAIL;
+    virtualList = jasmine.createSpy('list').and.returnValue(of([virtualTable({ id: 4, catalogTableId: 99 }), virtualTable({ id: 5, catalogTableId: 21 })]));
+  });
 
   function render(roles: Role[], tab?: string): void {
     TestBed.configureTestingModule({
@@ -42,7 +51,8 @@ describe('TableDetailComponent graph tabs', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         ECHARTS,
-        { provide: CatalogApi, useValue: { table: () => of(DETAIL) } },
+        { provide: CatalogApi, useValue: { table: () => of(detail) } },
+        { provide: VirtualTableApi, useValue: { list: virtualList } },
         { provide: SchemaCache, useValue: { schemas: () => of([]) } },
         { provide: AiStatusService, useValue: fakeAiStatus() },
         { provide: AuthService, useValue: shellAuth(roles) },
@@ -85,5 +95,23 @@ describe('TableDetailComponent graph tabs', () => {
   it('links the relationships tab to the full relationship list', fakeAsync(() => {
     render(['ANALYST'], 'relationships');
     expect(el.querySelector('[data-test="table-relationships-link"]')!.getAttribute('href')).toBe('/catalog/relationships?state=ALL&tableId=21');
+  }));
+
+  it('a custom SQL table has no Profile tab, a badge and a link to its SQL', fakeAsync(() => {
+    detail = { ...DETAIL, table: { ...DETAIL.table, schema: 'easybi_virtual', name: 'open_tasks', objectType: 'VIRTUAL', connectionId: 7 } };
+    render(['DATA_STEWARD'], 'profile');
+    expect(tabLabels().some((t) => t.startsWith('Profile'))).toBeFalse();
+    expect(el.querySelector('eb-profile-panel')).toBeNull();
+    expect(el.querySelector('[data-test="custom-sql-badge"]')).not.toBeNull();
+    expect(virtualList).toHaveBeenCalledWith(7);
+    expect(el.querySelector('[data-test="custom-sql-link"]')!.getAttribute('href')).toBe('/catalog/custom-sql/5');
+  }));
+
+  it('analysts see the badge of a custom SQL table but not its SQL', fakeAsync(() => {
+    detail = { ...DETAIL, table: { ...DETAIL.table, schema: 'easybi_virtual', objectType: 'VIRTUAL' } };
+    render(['ANALYST']);
+    expect(el.querySelector('[data-test="custom-sql-badge"]')).not.toBeNull();
+    expect(virtualList).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-test="custom-sql-link"]')).toBeNull();
   }));
 });

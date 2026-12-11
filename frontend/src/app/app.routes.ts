@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard, roleGuard } from '@core/auth/guards';
 import { aiFeatureGuard } from '@core/ai/ai-guards';
-import { ACCESS_ADMINS, AI_DESCRIPTION_ADMINS, CATALOG_READERS, CONNECTION_ADMINS, GLOSSARY_READERS, SCAN_OPERATORS, USER_ADMINS } from '@core/auth/roles';
+import { ACCESS_ADMINS, AI_ADMINS, AI_DESCRIPTION_ADMINS, CATALOG_READERS, CONNECTION_ADMINS, GLOSSARY_READERS, SCAN_OPERATORS, USER_ADMINS } from '@core/auth/roles';
 import { ShellComponent } from '@layout/shell.component';
 
 export const routes: Routes = [
@@ -123,6 +123,19 @@ export const routes: Routes = [
         title: 'AI descriptions · EasyBI',
         data: { breadcrumb: 'AI descriptions' },
         loadComponent: () => import('@features/ai/descriptions/ai-descriptions.component').then((m) => m.AiDescriptionsComponent),
+      },
+      {
+        path: 'admin/ai-search',
+        canActivate: [roleGuard(AI_ADMINS)],
+        title: 'Search & embeddings · EasyBI',
+        data: { breadcrumb: 'Search & embeddings' },
+        loadComponent: () => import('@features/ai/admin/embeddings.component').then((m) => m.EmbeddingsComponent),
+      },
+      {
+        path: 'admin/ai-accuracy',
+        canActivate: [roleGuard(AI_ADMINS)],
+        data: { breadcrumb: 'Accuracy' },
+        loadChildren: () => import('@features/ai/admin/ai-admin.routes').then((m) => m.ACCURACY_ROUTES),
       },
       {
         path: 'denied',

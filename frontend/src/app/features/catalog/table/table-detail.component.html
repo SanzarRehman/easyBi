@@ -29,6 +29,12 @@
             <span class="eb-badge eb-badge--danger">{{ d.status | titlecase }}</span>
           }
           <eb-connection-chip [name]="d.table.connectionName" [type]="d.table.connectionType" />
+          @if (isVirtual()) {
+            <span class="eb-badge eb-badge--info" data-test="custom-sql-badge">Custom SQL</span>
+            @if (virtualTable.value(); as vt) {
+              <a [routerLink]="['/catalog/custom-sql', vt.id]" data-test="custom-sql-link">View the SQL</a>
+            }
+          }
         </div>
         <h1 class="name">{{ d.table.name }}</h1>
         <eb-description class="desc" [comment]="d.table.comment" [ai]="d.table.aiDescription" [status]="d.table.aiStatus ?? d.aiStatus" [showEmpty]="true" />

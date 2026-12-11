@@ -3,10 +3,11 @@ import { BUNDLE_SECTIONS, BundleExportRequest, BundleSection } from '@core/api/m
 import { WorkspaceView } from '@core/api/models';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
-import { derivedKey, parseKeys } from '../metadata-meta';
+import { parseKeys } from '../metadata-meta';
 
 export const SECTION_LABELS: Record<BundleSection, { label: string; hint: string }> = {
   GLOSSARY: { label: 'Glossary', hint: 'Domains, terms and mappings' },
+  VIRTUAL_TABLES: { label: 'Custom SQL tables', hint: 'Name, description and SQL' },
   WORKSPACES: { label: 'Spaces', hint: 'Name, description, look' },
   DATASETS: { label: 'Datasets', hint: 'Tables, joins, fields, calculations' },
   REPORTS: { label: 'Reports', hint: 'Visual and query' },
@@ -14,9 +15,9 @@ export const SECTION_LABELS: Record<BundleSection, { label: string; hint: string
   ACCESS: { label: 'Access rules', hint: 'Attributes, row and column policies' },
 };
 
-/** The key of a space: the server's when it sends one, else the key derived from its name (a best guess). */
-export function workspaceKey(w: WorkspaceView & { key?: string | null }): string {
-  return w.key || derivedKey(w.name);
+/** The key of a space (bundles refer to spaces by key). */
+export function workspaceKey(w: WorkspaceView): string | null {
+  return w.key || null;
 }
 
 /**
@@ -45,10 +46,10 @@ export function workspaceKey(w: WorkspaceView & { key?: string | null }): string
       <label class="eb-check"><input type="radio" name="bundle-spaces" [checked]="pick()" (change)="pick.set(true)" data-test="pick-spaces" /> Only these spaces</label>
       @if (pick()) {
         <div class="spaces" role="group" aria-label="Spaces to export">
-          @for (w of workspaces(); track w.id) {
+          @for (w of keyed(); track w.id) {
             <label class="eb-check">
-              <input type="checkbox" [checked]="picked().includes(keyOf(w))" (change)="togglePicked(keyOf(w))" />
-              <span>{{ w.name }} <code class="eb-mono eb-subtle">{{ keyOf(w) }}</code></span>
+              <input type="checkbox" [checked]="picked().includes(w.key)" (change)="togglePicked(w.key)" />
+              <span>{{ w.name }} <code class="eb-mono eb-subtle">{{ w.key }}</code></span>
             </label>
           } @empty {
             <p class="eb-subtle">No spaces to choose from.</p>
@@ -57,7 +58,7 @@ export function workspaceKey(w: WorkspaceView & { key?: string | null }): string
         <div class="eb-field">
           <label for="bundle-keys">More space keys</label>
           <input id="bundle-keys" class="eb-input" [value]="typed()" (input)="typed.set($any($event.target).value)" placeholder="sales_team, finance" />
-          <span class="eb-field__hint">Keys come from the space name when it was created and do not change on rename.</span>
+          <span class="eb-field__hint">For spaces that are not listed, such as ones you do not belong to.</span>
         </div>
       }
     </fieldset>
@@ -121,11 +122,14 @@ export function workspaceKey(w: WorkspaceView & { key?: string | null }): string
 export class BundleExportComponent {
   readonly workspaces = input<WorkspaceView[]>([]);
   readonly canExportAccess = input(false);
+  readonly canExportVirtualTables = input(false);
   readonly busy = input(false);
   readonly export = output<BundleExportRequest>();
 
   protected readonly labels = SECTION_LABELS;
-  protected readonly sections = computed(() => BUNDLE_SECTIONS.filter((s) => s !== 'ACCESS' || this.canExportAccess()));
+  protected readonly sections = computed(() =>
+    BUNDLE_SECTIONS.filter((s) => (s !== 'ACCESS' || this.canExportAccess()) && (s !== 'VIRTUAL_TABLES' || this.canExportVirtualTables())),
+  );
   protected readonly unchecked = signal<BundleSection[]>([]);
   protected readonly chosen = computed(() => this.sections().filter((s) => !this.unchecked().includes(s)));
   protected readonly pick = signal(false);
@@ -140,9 +144,13 @@ export class BundleExportComponent {
     return null;
   });
 
-  protected keyOf(w: WorkspaceView): string {
-    return workspaceKey(w);
-  }
+  /** The spaces to pick from, each with its key. */
+  protected readonly keyed = computed(() =>
+    this.workspaces().flatMap((w) => {
+      const key = workspaceKey(w);
+      return key ? [{ id: w.id, name: w.name, key }] : [];
+    }),
+  );
 
   toggle(section: BundleSection): void {
     this.unchecked.update((u) => (u.includes(section) ? u.filter((s) => s !== section) : [...u, section]));

@@ -119,3 +119,22 @@
   gap: var(--eb-space-2);
   align-items: center;
 }
+
+.clarify {
+  .options {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--eb-space-2);
+    margin: var(--eb-space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .option {
+    height: auto;
+    min-height: var(--eb-control-h-sm);
+    padding-block: var(--eb-space-1);
+    text-align: left;
+    white-space: normal;
+  }
+}

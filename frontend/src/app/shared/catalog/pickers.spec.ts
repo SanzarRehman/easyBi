@@ -119,10 +119,12 @@ describe('UserPickerComponent', () => {
 
 @Component({
   imports: [TablePickerComponent],
-  template: `<eb-table-picker [(value)]="value" />`,
+  template: `<eb-table-picker [(value)]="value" [connectionId]="connectionId()" [excludeTypes]="exclude()" />`,
 })
 class TableHostComponent {
   value = signal<PickedTable | null>(null);
+  connectionId = signal<number | null>(null);
+  exclude = signal<string[]>([]);
 }
 
 describe('TablePickerComponent', () => {
@@ -165,7 +167,7 @@ describe('TablePickerComponent', () => {
     type('calendar');
     tick(300);
     fixture.detectChanges();
-    expect(search).toHaveBeenCalledWith('calendar', 20);
+    expect(search).toHaveBeenCalledWith('calendar', 20, null);
     const options = fixture.nativeElement.querySelectorAll('[role="option"]');
     expect(options.length).toBe(2);
     expect(input().getAttribute('aria-expanded')).toBe('true');
@@ -174,6 +176,18 @@ describe('TablePickerComponent', () => {
     key('Enter');
     expect(fixture.componentInstance.value()).toEqual({ id: 146, schema: 'bpa_final_2', name: 'act_business_calendar' });
     expect(fixture.nativeElement.querySelector('.picked').textContent).toContain('bpa_final_2.act_business_calendar');
+  }));
+
+  it('searches one connection and leaves out excluded object types', fakeAsync(() => {
+    search.and.returnValue(of({ ...result, tables: [result.tables[0], { ...result.tables[1], objectType: 'VIRTUAL' }] }));
+    fixture.componentInstance.connectionId.set(7);
+    fixture.componentInstance.exclude.set(['VIRTUAL']);
+    fixture.detectChanges();
+    type('calendar');
+    tick(300);
+    fixture.detectChanges();
+    expect(search).toHaveBeenCalledWith('calendar', 20, 7);
+    expect(fixture.nativeElement.querySelectorAll('[role="option"]').length).toBe(1);
   }));
 
   it('picks with the mouse, closes with Escape, and can be cleared', fakeAsync(() => {

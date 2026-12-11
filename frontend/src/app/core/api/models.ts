@@ -1,3 +1,4 @@
+import { AskClarification } from './ai-admin-models';
 // TypeScript shapes of the EasyBI REST API. Mirrors the Java records in backend/src/main/java/com/easybi/**.
 // Dates are ISO-8601 strings (OffsetDateTime). Keep this file in sync when the backend changes a record.
 
@@ -124,6 +125,8 @@ export interface SchemaView {
   connectionId?: number | null;
   connectionName?: string | null;
   connectionType?: string | null;
+  /** The connection's key (wave 7b): exports refer to connections by key. */
+  connectionKey?: string | null;
 }
 
 export interface Page<T> {
@@ -318,6 +321,8 @@ export interface WorkspaceView {
   createdAt: string;
   myRole: MemberRole | null;
   memberCount: number;
+  /** Stable key (wave 7b; bundles refer to spaces by key). Optional so older fixtures still type-check. */
+  key?: string;
   // Wave 4 (spaces): optional so older fixtures still type-check.
   color?: SpaceColor | null;
   icon?: SpaceIcon | null;
@@ -1151,6 +1156,11 @@ export interface AskResponse {
   warnings: string[] | null;
   result: QueryResult | null;
   repairRounds: number;
+  /**
+   * Set when Ask needs a choice first (the tables join in several ways): there is no query then, and `explanation`
+   * repeats the question. Null otherwise.
+   */
+  clarification?: AskClarification | null;
 }
 
 /** POST /api/ai/explain: exactly one of `reportId` and `query`. */

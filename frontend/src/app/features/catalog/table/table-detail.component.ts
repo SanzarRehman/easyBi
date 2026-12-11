@@ -20,7 +20,7 @@ import { ConstraintView, TableDetail } from '@core/api/models';
 import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { AiStatusService } from '@core/ai/ai-status.service';
 import { AuthService } from '@core/auth/auth.service';
-import { AI_DESCRIPTION_ADMINS } from '@core/auth/roles';
+import { AI_DESCRIPTION_ADMINS, VIRTUAL_TABLE_READERS } from '@core/auth/roles';
 import { DescriptionReviewComponent } from '@features/ai/descriptions/description-review.component';
 import { TermChipsComponent } from '@features/glossary/term-chips.component';
 import { PROFILERS } from '@core/graph/graph-roles';
@@ -36,6 +36,8 @@ import { AgoPipe, BytesPipe, CountPipe, DateTimePipe } from '@shared/pipes/forma
 import { catchError, map, of } from 'rxjs';
 import { DescriptionComponent } from '../description.component';
 import { objectTypeIcon, objectTypeLabel } from '../object-type';
+import { VirtualTableApi } from '@core/api/virtual-table-api.service';
+import { isVirtualObject } from '@features/virtual-tables/virtual-table-meta';
 import { PreviewPanelComponent } from '../preview/preview-panel.component';
 import { SchemaCache } from '../schema-cache.service';
 
@@ -107,7 +109,7 @@ export class TableDetailComponent {
     const tab = this.tab() as TableTab | undefined;
     const detail = this.detail.value();
     if (tab === 'definition' && detail && !detail.viewDefinition) return 'columns';
-    if (tab === 'profile' && !this.canProfile()) return 'columns';
+    if (tab === 'profile' && (!this.canProfile() || this.isVirtual())) return 'columns';
     return tab && TABS.includes(tab) ? tab : 'columns';
   });
 
@@ -125,8 +127,27 @@ export class TableDetailComponent {
     }
     items.push({ id: 'preview', label: 'Data preview' });
     items.push({ id: 'lineage', label: 'Lineage' });
-    if (this.canProfile()) items.push({ id: 'profile', label: 'Profile' });
+    if (this.canProfile() && !this.isVirtual()) items.push({ id: 'profile', label: 'Profile' });
     return items;
+  });
+
+  /** A custom SQL table (schema easybi_virtual): no profile, and a link to its SQL for those who may read it. */
+  protected readonly isVirtual = computed(() => {
+    const t = this.detail.value()?.table;
+    return !!t && isVirtualObject(t.objectType, t.schema);
+  });
+  private readonly virtualTables = inject(VirtualTableApi);
+  /** The custom SQL table behind this catalog table (readers of custom SQL only). */
+  protected readonly virtualTable = rxResource({
+    request: () => {
+      const t = this.detail.value()?.table;
+      return t && this.isVirtual() && this.auth.hasAnyRole(VIRTUAL_TABLE_READERS) ? { tableId: t.id, connectionId: t.connectionId ?? null } : undefined;
+    },
+    loader: ({ request }) =>
+      this.virtualTables.list(request!.connectionId).pipe(
+        map((list) => list.find((v) => v.catalogTableId === request!.tableId) ?? null),
+        catchError(() => of(null)),
+      ),
   });
 
   /** Profiles bypass row policies: stewards and admins only (wave 6). */

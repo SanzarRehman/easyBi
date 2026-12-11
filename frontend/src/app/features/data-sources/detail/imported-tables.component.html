@@ -2,6 +2,8 @@
   <eb-error-state [error]="tables.error()" title="Could not load the imported tables" (retry)="tables.reload()" />
 } @else if (!tables.value()) {
   <eb-skeleton [rows]="3" [rowHeight]="44" />
+} @else if (!tables.value()!.length && connection().type === 'DATABASE_COPY') {
+  <eb-empty-state icon="table" title="No tables copied yet" message="Copy tables from the live connection's Copies tab." [compact]="true" />
 } @else if (!tables.value()!.length) {
   <eb-empty-state icon="table" title="No tables imported yet" [message]="connection().category === 'FILE' ? 'Upload a file to create the first table.' : 'Set up a request to load the first table.'" [compact]="true">
     @if (connection().category === 'FILE') {
@@ -23,7 +25,7 @@
           <eb-icon name="table" [size]="18" class="lead" />
           <div class="titles">
             <h3 class="name eb-mono" [id]="'table-' + t.id">{{ t.tableName }}</h3>
-            <span class="eb-subtle source">{{ isApi(t) ? 'From ' + (t.sourceName || 'the API') : 'From ' + (t.sourceName || 'an uploaded file') }}</span>
+            <span class="eb-subtle source">{{ sourceLabel(t) }}</span>
           </div>
           @if (t.lastStatus) {
             <eb-status-pill [status]="t.lastStatus" />

@@ -5,7 +5,7 @@ import { ImportEvent, ImportOptions, MetadataArtifact } from '@core/api/metadata
 import { Role } from '@core/api/models';
 import { AuthService } from '@core/auth/auth.service';
 import { ApiError } from '@core/http/api-error';
-import { Subject } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { countsOf, csvFile, fakeAuth, job, planRow } from '../testing/metadata-fixtures';
 import { ImportWizardComponent } from './import-wizard.component';
 
@@ -17,7 +17,8 @@ describe('ImportWizardComponent', () => {
 
   beforeEach(() => {
     calls = [];
-    api = jasmine.createSpyObj<MetadataIoApi>('MetadataIoApi', ['import']);
+    api = jasmine.createSpyObj<MetadataIoApi>('MetadataIoApi', ['import', 'limits']);
+    api.limits.and.returnValue(throwError(() => new ApiError(403, 'Forbidden')));
     api.import.and.callFake((artifact, file, options) => {
       const events = new Subject<ImportEvent>();
       calls.push({ artifact, file, options, events });
@@ -70,6 +71,17 @@ describe('ImportWizardComponent', () => {
     expect(fixture.componentInstance.state().artifact).toBe('RELATIONSHIPS');
     expect(q('dropzone')!.textContent).toContain('CSV · up to 20 MB and 10,000 rows');
     expect(q('import-file-input')!.getAttribute('accept')).toBe('.csv');
+  });
+
+  it('shows the configured limits when the server sends them', () => {
+    api.limits.and.returnValue(of({ maxImportMb: 5, maxImportRows: 2500, maxExportRows: 100000 }));
+    render(['DATA_STEWARD'], 'GLOSSARY');
+    expect(q('dropzone')!.textContent).toContain('up to 5 MB and 2,500 rows');
+    pickFile();
+    fixture.componentInstance.dryRun();
+    calls[0].events.error(new ApiError(413, 'The request is too large.'));
+    fixture.detectChanges();
+    expect(el.textContent).toContain('larger than the import limit (5 MB).');
   });
 
   it('shows the options of the artifact', () => {

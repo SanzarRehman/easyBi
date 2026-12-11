@@ -2,7 +2,7 @@ import { ImportCounts, METADATA_ARTIFACTS, MetadataArtifact, PlanAction, PlanRow
 import { ApiError, errorMessage } from '@core/http/api-error';
 import { IconName } from '@shared/components/icon/icons';
 
-/** The server's default upload limit (easybi.metadata.max-import-mb); the API does not expose the configured value. */
+/** The server's default upload limit (easybi.metadata.max-import-mb), used until GET /imports/limits answers. */
 export const DEFAULT_MAX_IMPORT_MB = 20;
 export const DEFAULT_MAX_IMPORT_ROWS = 10_000;
 
@@ -80,7 +80,7 @@ export function fileProblem(file: File, artifact: MetadataArtifact): string | nu
 }
 
 /** A friendly message for a failed import request (the server's own detail when it sent one). */
-export function importErrorMessage(error: unknown, artifact: MetadataArtifact): string {
+export function importErrorMessage(error: unknown, artifact: MetadataArtifact, maxMb: number | null = null): string {
   if (error instanceof ApiError) {
     if (error.status === 403) {
       return artifact === 'BUNDLE'
@@ -88,7 +88,9 @@ export function importErrorMessage(error: unknown, artifact: MetadataArtifact): 
         : `You do not have permission to import ${ARTIFACT_META[artifact].label.toLowerCase()}. Data stewards and administrators can.`;
     }
     if (error.status === 413 && !error.problem?.detail) {
-      return `The file is larger than the import limit (${DEFAULT_MAX_IMPORT_MB} MB unless your administrator changed it).`;
+      return maxMb !== null
+        ? `The file is larger than the import limit (${maxMb} MB).`
+        : `The file is larger than the import limit (${DEFAULT_MAX_IMPORT_MB} MB unless your administrator changed it).`;
     }
   }
   return errorMessage(error);
@@ -149,22 +151,6 @@ export function countsSentence(counts: ImportCounts, applied = false): string {
   if (counts.conflict) parts.push(`${counts.conflict} ${counts.conflict === 1 ? 'conflict' : 'conflicts'}`);
   if (counts.error) parts.push(`${counts.error} ${counts.error === 1 ? 'error' : 'errors'}`);
   return parts.length ? parts.join(', ') : 'No rows';
-}
-
-/**
- * The key the server derives from a name when it has not sent one (lower case, accents folded, anything else
- * becomes `_`, starting with a letter, at most 40 characters). Keys are unique, so a clash gets `_2` on the server,
- * and renaming keeps the old key: a derived key is only a best guess.
- */
-export function derivedKey(name: string, maxLength = 40): string {
-  let s = name
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  if (!s || !/^[a-z]/.test(s)) s = 'x_' + s;
-  return s.slice(0, maxLength).replace(/_+$/, '');
 }
 
 /** Keys typed by hand, separated by commas, spaces or new lines. */

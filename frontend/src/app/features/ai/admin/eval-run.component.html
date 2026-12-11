@@ -1,0 +1,187 @@
+<div class="eb-page">
+  @if (run.error()) {
+    <eb-error-state [error]="run.error()" title="Could not load this run" (retry)="run.reload()" />
+  } @else if (!run.value()) {
+    <eb-skeleton [rows]="4" [rowHeight]="72" />
+  } @else {
+    @let r = run.value()!;
+    <eb-page-header [title]="'Run #' + r.id" [subtitle]="'Gold set ' + r.goldSetId + ' (version ' + r.goldSetVersion + ')'">
+      <a eyebrow routerLink="/admin/ai-accuracy" class="back"><eb-icon name="arrow-left" [size]="14" /> Accuracy</a>
+      <div meta class="meta">
+        <eb-status-pill [status]="r.status" />
+        <span class="eb-subtle" data-test="run-progress">{{ r.processed | ebCount }} of {{ r.total | ebCount }} questions</span>
+        @if (r.finishedAt) {
+          <span class="eb-subtle">took {{ r.startedAt | ebDuration: r.finishedAt }}</span>
+        }
+      </div>
+      <ng-container actions>
+        @if (running()) {
+          <button type="button" class="eb-btn eb-btn--danger-ghost" (click)="cancel()" [disabled]="cancelling()" data-test="run-cancel">
+            @if (cancelling()) {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="x" [size]="14" />
+            }
+            Cancel run
+          </button>
+        }
+      </ng-container>
+    </eb-page-header>
+
+    @if (running()) {
+      <div class="eb-banner eb-banner--ai" role="status" data-test="run-running">
+        <eb-spinner [size]="14" />
+        <div class="eb-banner__body">
+          Asking question {{ r.processed + 1 }} of {{ r.total }}. Scores update as answers come in.
+          <progress class="bar" max="100" [value]="percent(r.processed, r.total)" aria-label="Run progress"></progress>
+        </div>
+      </div>
+    }
+    @if (r.lastError) {
+      <div class="eb-banner eb-banner--danger" role="alert" data-test="run-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ r.lastError }}</div></div>
+    }
+
+    <section class="eb-card" aria-labelledby="setup-heading">
+      <div class="eb-card__header"><eb-icon name="settings" /><h2 id="setup-heading">Setup</h2></div>
+      <div class="eb-card__body">
+        <dl class="facts" data-test="run-setup">
+          <div><dt>Model</dt><dd class="eb-mono">{{ r.model || '—' }}</dd></div>
+          <div><dt>Provider</dt><dd>{{ r.provider || '—' }}</dd></div>
+          <div><dt>Prompt version</dt><dd class="eb-mono">{{ r.promptVersion || '—' }}</dd></div>
+          <div><dt>Retrieval</dt><dd>{{ retrieval() }}</dd></div>
+          <div><dt>Embedding model</dt><dd class="eb-mono">{{ r.embeddingModel || '—' }}</dd></div>
+          <div><dt>k</dt><dd>{{ r.options?.k ?? '—' }}</dd></div>
+          <div><dt>Queries run</dt><dd>{{ r.options?.execute === false ? 'No' : 'Yes' }}</dd></div>
+          <div><dt>Started</dt><dd>{{ r.startedAt | ebDateTime }}@if (r.triggeredBy) { by {{ r.triggeredBy }}}</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    @if (metrics(); as m) {
+      <ul class="tiles" role="list" data-test="run-metrics">
+        @for (t of tiles; track t.key) {
+          <li class="tile" [attr.data-metric]="t.key">
+            <span class="tile__label">{{ t.label }}</span>
+            <strong class="tile__value eb-num">{{ pct($any(m[t.key])) }}</strong>
+            <span class="tile__hint">{{ t.hint }}</span>
+          </li>
+        }
+      </ul>
+      <p class="eb-subtle outcome-line" data-test="run-outcomes">
+        {{ m.answered }} answered · {{ m.clarifications }} asked back · {{ m.noAnswer }} without an answer · {{ m.errors }} errors
+        @if (m.executed) {
+          · {{ m.executed }} queries run
+        }
+        @if (m.resultChecks) {
+          · {{ m.resultChecks }} result checks
+        }
+      </p>
+
+      <div class="grid">
+        @for (b of [{ id: 'difficulty', title: 'By difficulty', rows: byDifficulty() }, { id: 'category', title: 'By category', rows: byCategory() }]; track b.id) {
+          <section class="eb-card" [attr.aria-labelledby]="'by-' + b.id" [attr.data-test]="'run-by-' + b.id">
+            <div class="eb-card__header"><eb-icon name="chart" /><h2 [id]="'by-' + b.id">{{ b.title }}</h2></div>
+            <div class="eb-card__body">
+              @if (!b.rows.length) {
+                <p class="eb-subtle">No scores yet.</p>
+              } @else {
+                <eb-eval-breakdown-chart [rows]="b.rows" [label]="b.title + ': ' + series.length + ' scores per group, as in the table below'" aria-hidden="true" />
+                <table class="eb-table eb-table--compact eb-visually-hidden">
+                  <caption>{{ b.title }}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Group</th>
+                      <th scope="col">Questions</th>
+                      @for (s of series; track s.key) {
+                        <th scope="col">{{ s.label }}</th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of b.rows; track row.group) {
+                      <tr>
+                        <th scope="row">{{ row.group }}</th>
+                        <td>{{ row.metrics.questions }}</td>
+                        @for (s of series; track s.key) {
+                          <td>{{ pct($any(row.metrics[s.key])) }}</td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              }
+            </div>
+          </section>
+        }
+      </div>
+    }
+
+    <section class="eb-card eb-card--flush" aria-labelledby="questions-heading">
+      <div class="eb-card__header">
+        <eb-icon name="list" />
+        <h2 id="questions-heading">Questions</h2>
+        <span class="eb-spacer"></span>
+        <label class="eb-visually-hidden" for="filter-outcome">Outcome</label>
+        <select id="filter-outcome" class="eb-select filter" (change)="setOutcome($any($event.target).value)" data-test="filter-outcome">
+          <option value="">All outcomes</option>
+          @for (o of outcomeKeys; track o) {
+            <option [value]="o" [selected]="o === outcome()">{{ outcomes[o].label }}</option>
+          }
+        </select>
+        <label class="eb-visually-hidden" for="filter-difficulty">Difficulty</label>
+        <select id="filter-difficulty" class="eb-select filter" (change)="difficulty.set($any($event.target).value)" data-test="filter-difficulty">
+          <option value="">All difficulties</option>
+          @for (d of difficulties(); track d) {
+            <option [value]="d" [selected]="d === difficulty()">{{ d | titlecase }}</option>
+          }
+        </select>
+      </div>
+      <div class="eb-card__body">
+        @if (!results().length) {
+          <eb-empty-state icon="list" title="No answers yet" [message]="running() ? 'Answers appear here as the run goes.' : 'This run has no results.'" [compact]="true" />
+        } @else if (!shown().length) {
+          <eb-empty-state icon="filter" title="No questions match" message="Change the filters to see more." [compact]="true" />
+        } @else {
+          <div class="eb-table-wrap">
+            <table class="eb-table eb-table--compact" data-test="run-results">
+              <caption class="eb-visually-hidden">Questions of this run; choose one for its details</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="is-num">#</th>
+                  <th scope="col">Question</th>
+                  <th scope="col">Outcome</th>
+                  <th scope="col" class="is-num">Recall&#64;k</th>
+                  <th scope="col" class="is-num">Score</th>
+                  @for (p of parts; track p) {
+                    <th scope="col" class="is-num part">{{ partLabels[p] }}</th>
+                  }
+                  <th scope="col">Executed</th>
+                  <th scope="col">Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (q of shown(); track q.questionId) {
+                  <tr data-test="result-row" [attr.data-question]="q.questionId">
+                    <td class="is-num">{{ q.ordinal }}</td>
+                    <td class="question">
+                      <button type="button" class="link" (click)="open(q)" data-test="result-open">{{ q.question }}</button>
+                      <div class="eb-subtle small">{{ q.difficulty | titlecase }}@for (c of q.categories; track c) { · {{ c }}}</div>
+                    </td>
+                    <td><span [class]="'eb-badge eb-badge--' + outcomes[q.outcome].tone">{{ outcomes[q.outcome].label }}</span></td>
+                    <td class="is-num">{{ pct(q.recallAtK) }}</td>
+                    <td class="is-num"><strong>{{ pct(q.definitionScore) }}</strong></td>
+                    @for (p of parts; track p) {
+                      <td class="is-num part">{{ component(q, p) }}</td>
+                    }
+                    <td>{{ execution(q) }}</td>
+                    <td class="error">{{ q.error || '' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    </section>
+  }
+</div>

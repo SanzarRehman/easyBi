@@ -4,7 +4,10 @@ import { ScanJob } from './models';
 
 export type ConnectorCategory = 'DATABASE' | 'FILE' | 'ONLINE';
 export type ConnectorCapability = 'LIVE_QUERY' | 'IMPORT' | 'REFRESH_SCHEDULE';
-export type ConnectorTypeId = 'POSTGRESQL' | 'MYSQL' | 'SQLSERVER' | 'CSV' | 'EXCEL' | 'REST_API' | string;
+export type ConnectorTypeId = 'POSTGRESQL' | 'MYSQL' | 'SQLSERVER' | 'CSV' | 'EXCEL' | 'REST_API' | 'DATABASE_COPY' | string;
+
+/** The companion connection that holds copies of a live database's tables (import mode); EasyBI creates it. */
+export const DATABASE_COPY = 'DATABASE_COPY';
 
 export type FieldKind = 'text' | 'textarea' | 'number' | 'password' | 'select' | 'boolean' | 'list' | 'keyvalue' | 'file';
 
@@ -210,7 +213,7 @@ export interface ImportedColumnSpec {
 export interface ImportedTable {
   id: number;
   tableName: string;
-  /** CSV, EXCEL or API. */
+  /** CSV, EXCEL, API, or DATABASE for a copy of a live table. */
   sourceKind: string;
   sourceName: string | null;
   rowCount: number | null;
@@ -228,3 +231,48 @@ export interface ImportedTable {
 
 /** Upload progress events of POST /{id}/files. */
 export type UploadEvent = { kind: 'progress'; loaded: number; total: number | null } | { kind: 'done'; upload: UploadView };
+
+// ---- Import mode: copies of live database tables (/api/connections/{id}/copy) ----------------------------------
+
+/** One copied table. Refresh, schedule, delete and runs go through the copy connection's usual endpoints. */
+export interface CopiedTable {
+  tableName: string;
+  sourceTableId: number;
+  sourceSchema: string;
+  sourceTable: string;
+  rowLimit: number | null;
+  /** The source had more rows than the limit: the copy is an arbitrary subset. */
+  truncated: boolean;
+  sizeBytes: number | null;
+  rowCount: number | null;
+  lastRefreshAt: string | null;
+  lastStatus: RunStatus | null;
+  lastError: string | null;
+  schedule: ScheduleView | null;
+  canonicalId: string | null;
+  catalogTableId: number | null;
+}
+
+export interface CopyLimits {
+  defaultRowLimit: number;
+  maxRowLimit: number;
+  maxTotalMb: number;
+  usedMb: number;
+}
+
+/** GET /api/connections/{id}/copy (400 for a connection that is not a live database). */
+export interface CopyOverview {
+  connectionId: number;
+  /** Null before the first copy. */
+  copyConnectionId: number | null;
+  copyConnectionKey: string | null;
+  tables: CopiedTable[];
+  limits: CopyLimits;
+}
+
+export interface CopyTableRequest {
+  sourceTableId: number;
+  tableName?: string | null;
+  rowLimit?: number | null;
+  schedule?: ScheduleRequest | null;
+}

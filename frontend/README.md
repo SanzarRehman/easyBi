@@ -56,10 +56,11 @@ src/app/
   layout/      shell, rail, section panel, mobile tab bar + More sheet, topbar,
                global search, user menu, Create menu, help (What's new, shortcuts)
   shared/      components (eb-*), catalog pickers, pipes, chart theme, query builder and
-               modifiers, formula editor and dialog (shared/formula)
+               modifiers, formula editor and dialog (shared/formula), SQL editor (shared/sql)
   features/    auth, home, library, workspaces (Spaces), feed, routines, datasets,
-               reports, dashboards, catalog, scans, glossary, metadata-io, admin/users, admin/access,
-               system, ai (ask + conversations, explain, descriptions)
+               reports, dashboards, catalog, virtual-tables (custom SQL), scans, glossary,
+               metadata-io, data-sources, graph, admin/users, admin/access, system,
+               ai (ask + conversations, explain, descriptions, admin: embeddings and accuracy)
 src/styles/    _tokens.scss, _base.scss, _components.scss (global eb-* classes)
 e2e/           Playwright specs
 ```
@@ -225,6 +226,11 @@ automatically; actions are explicit:
   (draft) → the answer's query is run on the new dataset with `POST /api/query` (no
   second AI call) → the other actions become available.
 
+**Clarification** (wave 7): when an answer carries `clarification` (`{question, options}`), the answer shows
+the question with one button per option instead of a chart; a click asks again with the option appended
+(`clarifiedQuestion()`: "question (option)"), in the same conversation and scope. Rerun is skipped for such
+answers.
+
 **Explain** (`features/ai/explain/`): summary, highlights, caveats, a follow-up question,
 and what was sent to the provider (`rowsSent` of `rowCount`, or nothing when `dataSent`
 is false).
@@ -238,6 +244,17 @@ requests (one column: `status: null` + that column; the table: `columns: []`;
 `description`. Catalog lists, search hits and table detail show AI text through
 `eb-description` with "AI suggestion" (unreviewed) or "AI · reviewed" (approved) badges;
 rejected AI text is never shown.
+
+**AI administration** (`features/ai/admin/`, `PLATFORM_ADMIN` and `DATA_ADMIN`: `AI_ADMINS`; Admin rail, next
+to AI descriptions). APIs `EmbeddingApi` and `EvalApi` in `core/api/ai-admin-api.service.ts`, types in
+`ai-admin-models.ts`, texts and formats in `ai-admin-meta.ts`.
+
+| Screen | Route | Notes |
+|---|---|---|
+| Search & embeddings | `/admin/ai-search` | Retrieval mode (Hybrid, or Keywords only with the reason in plain words: AI off, no embedding model, provider without embeddings, no pgvector, nothing embedded yet), provider, model, dimensions, pgvector and index, schemas, embedded / total per object type, the retrieval weights. Rebuild changes or (after a confirm) everything, live progress by polling (2 s), cancel; job history. A 503 explains that a provider must be configured; a blocking reason disables Rebuild |
+| Accuracy | `/admin/ai-accuracy` | Gold sets (questions by difficulty and category); start a run (gold set, space, question limit, k, run the queries, strict schemas); a 503 shows "Configure an AI provider first", a 409 that a run is going. Runs with model, prompt version, retrieval mode and headline scores, followed every 3 s while one runs; tick two to compare |
+| Eval run | `/admin/ai-accuracy/runs/:id` | Setup, metric tiles (table recall@k, tables in the answer, definition score, exact match, execution success, result match), scores by difficulty and by category (`eb-eval-breakdown-chart`, grouped bars, with a visually hidden table), every question (outcome, recall, score, F1 per part, execution, error) with outcome and difficulty filters; a question opens a right-hand drawer (`eb-eval-result-drawer`) with the drafted query JSON, the proposed dataset, the clarification and errors. Polls and can be cancelled while running |
+| Compare runs | `/admin/ai-accuracy/compare?a=&b=` | Scores of A and B with the change in percentage points, setup differences, and the questions whose definition score moved |
 
 **Wave-1 workarounds replaced**: user pickers search `GET /api/users/directory`
 (non-platform admins; a 403 falls back to entering a user id), the policy on/off
@@ -296,7 +313,7 @@ types in `connection-models.ts`) → `/api/connections`.
 | File import (CSV, Excel): drag-drop upload with progress, read options that re-run the preview, sheet picker, column edits (rename, type, date format, skip), table name, import (202), run polling | `/data/connections/:id/upload[?table=]` | `import/file-import` |
 | REST API import: request from the type's `tableFields`, Preview, column edits, table name, refresh schedule, import, polling | `/data/connections/:id/api-import` | `import/api-import` |
 | Connections: status, last test, tables and datasets, origin (server-defined ones are locked), category filter, search (`?q=`); test, scan, edit, enable/disable, delete | `/data/connections` | `list/` |
-| Connection page: summary and settings (secrets only as Set / Not set), actions; import sources get Imported tables (schedule, Refresh now, new version, delete) and Run history tabs (`?tab=`) | `/data/connections/:id` | `detail/` |
+| Connection page: summary and settings (secrets only as Set / Not set), actions; import sources get Imported tables (schedule, Refresh now, new version, delete) and Run history tabs (`?tab=`); live databases get Custom SQL tables (`?tab=sql`) and Copies (`?tab=copies`) | `/data/connections/:id` | `detail/` |
 
 **Dynamic form** (`dynamic-form/`, rules in `field-rules.ts`): one control per field kind
 (`text`, `textarea`, `number`, `password`, `select`, `boolean`, `list` one value per line,
@@ -313,11 +330,23 @@ Server-defined connections (`origin: PROPERTIES`) only allow name and status cha
 messages: 413 (file over the upload limit), `.xls` (refused before upload; save as
 .xlsx), 404 on import (the upload expired or belongs to someone else).
 
+**Copies (import mode)** (`detail/copies.component.ts`, `copy-table-dialog.component.ts`): the Copies tab of a
+live connection lists its tables copied into the data store (`GET /api/connections/{id}/copy`) with rows, size,
+row limit, a Truncated badge, last refresh, status, error and schedule, and the space used (`usedMb` of
+`maxTotalMb`). "Copy a table" picks a catalogued table of this connection (`eb-table-picker` with `connectionId`,
+custom SQL tables excluded), a name, a row limit within `maxRowLimit` and a schedule, then follows the run on the
+copy connection. Refresh, schedule, delete (409 → "Delete anyway") and run history use the copy connection's
+endpoints. A note says that copies keep the source's row and column policies and that a dataset can mix copies
+with CSV, Excel and REST tables but not with the live tables. The copy connection (`DATABASE_COPY`) is labelled
+"Database copy" everywhere (`typeLabel()` in `connector-meta.ts`) and links back to its source (found through its
+tables' `options.sourceConnection` key, else its name without " (copy)": the connection view has no source id).
+
 **Elsewhere:** the catalog groups schemas by connection with a connection filter
 (`/catalog?connectionId=`) and shows a connection chip (`eb-connection-chip`) on tables
 and search hits; Metadata scans take `?connectionId=` and show the connection per scan;
 the feed has `DATA_REFRESH_FAILED` items with a link to the connection (found by the name
-in the item body, as feed items carry no connection id). Connector icons
+in the item body, as feed items carry no connection id); failed scan objects carry their `connectionId`, so
+retries go straight to it. Connector icons
 (`eb-connector-icon`) are inline SVG drawn with the chart palette tokens.
 
 ## Business glossary
@@ -354,6 +383,23 @@ including column mappings) and the dataset builder (`DATASET`), each linking to 
 definition as a tooltip; nothing is shown to viewers or on any error. Catalog search lists the returned
 `terms` as "Business terms" and marks hits with `matchedTerm` as "via term …".
 
+## Custom SQL tables
+
+A saved read-only SELECT on a live connection, used like a table in datasets (`features/virtual-tables`; API
+`VirtualTableApi` in `core/api/virtual-table-api.service.ts`, types in `virtual-table-models.ts`). Readers
+(`VIRTUAL_TABLE_READERS`: `PLATFORM_ADMIN`, `DATA_ADMIN`, `BI_DEVELOPER`, `DATA_STEWARD`, `AUDITOR`) see them;
+authors (`VIRTUAL_TABLE_AUTHORS`: `PLATFORM_ADMIN`, `DATA_ADMIN`) write them, because the SQL bypasses the
+policies of the tables it reads.
+
+| Screen | Route | Notes |
+|---|---|---|
+| List | `/catalog/custom-sql` (Data panel → Custom SQL) | Every custom SQL table with connection, status, columns, datasets, policy warnings and last check; a filter; New for authors |
+| On the connection | `/data/connections/:id?tab=sql` | The connection's tables (`eb-virtual-table-list`) and New |
+| Editor | `/catalog/custom-sql/new?connectionId=`, `/catalog/custom-sql/:id` | Name (fixed after creation), description, SQL in `eb-sql-editor` (`shared/sql/`: monospace textarea, the error `position` underlined through a backdrop as in the formula editor, errors listed with code and line / column, Ctrl/Cmd + Enter checks). Check shows the columns, the tables read and the policy warnings (a prominent alert); Save creates (409: name taken) or updates; Refresh reports OK, SOURCE_CHANGED (with the drift) or ERROR (with the error); Delete confirms, and a 409 (datasets use it) asks again before `force`. Readers get the same page read-only |
+
+In the catalog the `easybi_virtual` schema and its tables carry a "Custom SQL" badge (object type `VIRTUAL`),
+the table page links to the SQL and has no Profile tab.
+
 ## Relationships, graph, lineage and profiling
 
 How tables join, what depends on what, and per-column statistics (`features/graph`; APIs
@@ -364,12 +410,12 @@ Others never see the buttons, and the Profile tab is not shown to them at all.
 
 | Screen | Route | Notes |
 |---|---|---|
-| Relationships | `/catalog/relationships?state=&method=&tableId=&minConfidence=&page=` | Pending review by default (`state=ALL` for every state). Approve, reject with a note, edit columns or cardinality (declared keys: cardinality only), create by hand (`relationship-dialog`, self-joins on different columns allowed), delete hand-made ones, bulk approve / reject of selected rows. The pending count shows as a badge on the Data panel's Relationships link (`PendingRelationships`) |
+| Relationships | `/catalog/relationships?state=&method=&tableId=&minConfidence=&q=&page=` | Pending review by default (`state=ALL` for every state); a search box (`q`, debounced) filters by table or column name. Approve, reject with a note, edit columns or cardinality (declared keys: cardinality only), create by hand (`relationship-dialog`, self-joins on different columns allowed), delete hand-made ones, bulk approve / reject of selected rows. The pending count shows as a badge on the Data panel's Relationships link (`PendingRelationships`) |
 | Graph and join paths | `/catalog/graph?tab=explore\|join-path&table=&from=&to=` | Status card (state, scope, counts, recent failures; reviewers: Rebuild graph, polled until done). Explore: neighbourhood of a table as an echarts force graph; clicking a node re-centres it. Join path: two tables, "Include pending", the hops as a chain, alternatives when ambiguous. 503 (Neo4j down) shows a notice; join paths and lineage keep working from Postgres |
 | Lineage | `/catalog/lineage/:type/:id` | `eb-lineage-panel`: layered echarts graph, depth 1–5, upstream / downstream link lists; quiet notes when `truncated` or computed from Postgres. Tables also get the Impact panel |
 
 **Elsewhere:** the catalog table page has Lineage and Profile tabs (`eb-table-lineage`, `eb-profile-panel`:
-run a profile, follow its progress, per-column nulls, distinct values, min / max and top values as small
+run a profile, follow its progress (the panel's job list is filtered to the table, `tableId`), per-column nulls, distinct values, min / max and top values as small
 bars; a 400 out-of-scope answer reads as a sentence). Datasets, reports and dashboards have a Lineage link
 (`eb-lineage-link`). The dataset builder lists unverified joins (`eb-unverified-joins`) and publishes
 through `DatasetPublisher`: a 409 with `unverifiedJoins` opens a confirm dialog and re-sends with
@@ -385,8 +431,8 @@ types in `metadata-io-models.ts`, roles in `core/metadata/metadata-roles.ts`). D
 
 | Screen | Route | Notes |
 |---|---|---|
-| Export | `/metadata/export[?artifact=]` | Cards: Glossary (XLSX or CSV), Catalog annotations (a connection and optional schema → XLSX), Relationships (connection, schema, state → CSV), Environment bundle (sections, every space or chosen ones, members; Access rules only for `PLATFORM_ADMIN` / `DATA_ADMIN`). `?artifact=` marks and focuses a card. Files are saved with the server's name (`Content-Disposition`) through `SAVE_FILE` (`save-file.ts`). Exports refer to connections by key: the page lists the connections behind the catalog schemas and reads the key from the latest scan (`GET /api/catalog/scans?limit=1&connectionId=`); no scan yet reads as "not scanned yet" |
-| Import wizard | `/metadata/import[?artifact=]` | What → file (drag-drop, extension checked before upload, hint "up to 20 MB and 10,000 rows": the server defaults, the API does not expose the configured limits) → options (approve on import for glossary and bundle, members for bundle, skip rows with errors) → **Dry run** → plan (counts per action as filter chips, text filter, errors and conflicts first, 50 rows a page) → **Apply** → result. Apply is disabled while rows conflict or fail (unless skipped) and when every row is unchanged ("Nothing to change"). State machine in `import/import-wizard-state.ts`. 400 / 413 show the server's detail, 403 a role message |
+| Export | `/metadata/export[?artifact=]` | Cards: Glossary (XLSX or CSV), Catalog annotations (a connection and optional schema → XLSX), Relationships (connection, schema, state → CSV), Environment bundle (sections, every space or chosen ones, members; Access rules only for `PLATFORM_ADMIN` / `DATA_ADMIN`). `?artifact=` marks and focuses a card. Files are saved with the server's name (`Content-Disposition`) through `SAVE_FILE` (`save-file.ts`). Exports refer to connections by key: the page lists the connections behind the catalog schemas with the `connectionKey` of `GET /api/catalog/schemas`. The bundle has a Custom SQL tables section (`VIRTUAL_TABLES`) for `PLATFORM_ADMIN`, `DATA_ADMIN` and `BI_DEVELOPER`; its space picker uses each space's `key` |
+| Import wizard | `/metadata/import[?artifact=]` | What → file (drag-drop, extension checked before upload, hint with the configured limits from `GET /api/metadata/imports/limits`, falling back to "up to 20 MB and 10,000 rows") → options (approve on import for glossary and bundle, members for bundle, skip rows with errors) → **Dry run** → plan (counts per action as filter chips, text filter, errors and conflicts first, 50 rows a page) → **Apply** → result. Apply is disabled while rows conflict or fail (unless skipped) and when every row is unchanged ("Nothing to change"). State machine in `import/import-wizard-state.ts`. 400 / 413 show the server's detail, 403 a role message |
 | History | `/metadata/history?artifact=&page=` | Newest first (platform admins see everyone's), 20 a page |
 | Import | `/metadata/history/:id` | File, format, size, options, user, timing, SHA-256, error, stored plan; 404 reads "Import not found" |
 
@@ -395,9 +441,6 @@ export card, the wizard with the artifact chosen, or its history (import entries
 
 **Downloads with errors:** `apiErrorInterceptor` reads a Blob error body as text, so a failed download keeps its
 ProblemDetail (`The export would have … rows`).
-
-**Known gap:** workspace views carry no `key`, so the bundle's space picker derives keys from names
-(`derivedKey`, like the server's slug) and accepts typed keys; a renamed or clashing space needs its key typed.
 
 ## Design tokens
 
@@ -459,12 +502,15 @@ Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
 `features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
 often: it turns off the persistent build cache, which otherwise grows by gigabytes
 under `.angular/cache`.
-Coverage target: 85% lines or more (about 96.7% lines at the last count). Report fixtures
+Coverage target: 90% lines or more (about 97.1% lines at the last count). Report fixtures
 (`features/reports/testing/report-fixtures.ts`) include `analyticReport()`, a saved report with a report formula,
 "Show value as", Totals and Top N with Others. Metadata import/export fixtures are in
 `features/metadata-io/testing/metadata-fixtures.ts`. Glossary fixtures are in
 `features/glossary/testing/glossary-fixtures.ts`; graph fixtures (with a synchronous echarts provider, `ECHARTS`)
-are in `features/graph/testing/graph-fixtures.ts`.
+are in `features/graph/testing/graph-fixtures.ts`. Custom SQL fixtures (`virtualTable()`, `sqlError()`,
+`fakeAuth(roles)`) are in `features/virtual-tables/testing/virtual-fixtures.ts`, copy fixtures (`copyConnection()`,
+`copyOverview()`) with the data source ones, and AI admin fixtures (statuses, gold sets, runs) in
+`features/ai/admin/testing/ai-admin-fixtures.ts`.
 
 ## End-to-end tests (Playwright)
 
@@ -543,3 +589,12 @@ deprecated, then the domain is deleted.
 ("Nothing to change", Apply disabled) and finds it in the history. `afterAll` finds both by key and deletes the
 draft term and the domain (`cleanUpGlossary`). north.analyst sees only the Export tab (`/metadata/import` →
 `/denied`, no Import entry in the menu); south.viewer gets `/denied` for `/metadata`.
+
+`wave7-admin.spec.ts` (real backend, AI off): the admin opens the primary connection's Custom SQL tables tab,
+writes `e2e_open_tasks` with a deliberate syntax error (the error is listed), fixes it
+(`select id_, name_ from bpa_final_1.act_ru_task`), checks it (two columns), creates it, finds it in the catalog
+(badge, no Profile tab) and deletes it from the editor (confirm dialog). A BI developer (the admin with
+`/api/auth/me` rewritten to `BI_DEVELOPER`, as the dev realm has none) sees the list without New and the editor
+read-only. Search & embeddings reads "Keywords only"; Accuracy lists a gold set and starting a run (in an
+`e2e-accuracy-…` space, deleted afterwards) shows "Configure an AI provider first". Custom SQL tables named `e2e_…`
+are deleted with `force` after each test; no copies of bpa tables are made.

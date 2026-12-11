@@ -10,6 +10,8 @@ export const METADATA_IMPORTERS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMI
 export const BUNDLE_IMPORTERS: readonly Role[] = ['PLATFORM_ADMIN'];
 /** The ACCESS section of a bundle export (anyone else gets 403). */
 export const ACCESS_EXPORTERS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
+/** The VIRTUAL_TABLES section of a bundle export: custom SQL tables with their SQL (anyone else gets 403). */
+export const VIRTUAL_TABLE_EXPORTERS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN', 'BI_DEVELOPER'];
 
 /** The roles that may import an artifact. */
 export function importRoles(artifact: MetadataArtifact): readonly Role[] {

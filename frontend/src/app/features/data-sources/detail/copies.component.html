@@ -1,0 +1,117 @@
+<div class="eb-banner note" role="note" data-test="copies-note">
+  <eb-icon name="info" />
+  <div class="eb-banner__body">
+    <div class="eb-banner__title">Copies keep the source's security</div>
+    A copy reads chosen tables of this connection into EasyBI's data store, to take load off the source or to join
+    them with CSV, Excel and API data. The source table's row and column policies apply to its copy as well. A dataset
+    can mix copies with CSV, Excel and API tables, but not with this connection's live tables.
+  </div>
+</div>
+
+@if (overview.error()) {
+  <eb-error-state [error]="overview.error()" title="Could not load the copies" (retry)="overview.reload()" />
+} @else if (!overview.value()) {
+  <eb-skeleton [rows]="3" [rowHeight]="44" />
+} @else {
+  @let o = overview.value()!;
+  <div class="bar">
+    <div class="usage" data-test="copies-usage">
+      <span class="eb-subtle">Space used by copies</span>
+      <strong class="eb-num">{{ o.limits.usedMb | ebCount }} MB of {{ o.limits.maxTotalMb | ebCount }} MB</strong>
+      @if (usage() !== null) {
+        <progress class="meter" [class.full]="usage()! >= 90" max="100" [value]="usage()" [attr.aria-label]="'Space used by copies: ' + usage() + '%'"></progress>
+      }
+    </div>
+    <span class="eb-spacer"></span>
+    @if (o.copyConnectionId) {
+      <a class="eb-btn eb-btn--ghost eb-btn--sm" [routerLink]="['/data/connections', o.copyConnectionId]" [queryParams]="{ tab: 'runs' }" data-test="copies-runs"><eb-icon name="history" [size]="14" /> Run history</a>
+      <a class="eb-btn eb-btn--ghost eb-btn--sm" [routerLink]="['/data/connections', o.copyConnectionId]" data-test="copies-connection"><eb-icon name="server" [size]="14" /> Copy connection</a>
+    }
+    <button type="button" class="eb-btn eb-btn--primary eb-btn--sm" (click)="copy()" [disabled]="disabled() || busy()" [attr.title]="disabled() ? 'Enable the connection to copy tables' : null" data-test="copy-table">
+      <eb-icon name="copy" [size]="14" /> Copy a table
+    </button>
+  </div>
+
+  @if (running(); as run) {
+    <div class="progress">
+      <eb-run-progress [connectionId]="run.connectionId" [run]="run" (finished)="finished()" (retry)="running.set(null)" />
+    </div>
+  }
+
+  @if (!o.tables.length) {
+    <eb-empty-state icon="copy" title="No copies yet" message="Copy a table to load its rows into EasyBI's data store." [compact]="true" />
+  } @else {
+    <ul class="tables" role="list">
+      @for (t of o.tables; track t.tableName) {
+        <li class="table" data-test="copied-table" [attr.data-table]="t.tableName">
+          <div class="top">
+            <eb-icon name="copy" [size]="18" class="lead" />
+            <div class="titles">
+              <h3 class="name eb-mono" [id]="'copy-' + t.tableName">{{ t.tableName }}</h3>
+              <span class="eb-subtle source">Copy of <span class="eb-mono">{{ t.sourceSchema }}.{{ t.sourceTable }}</span></span>
+            </div>
+            @if (t.truncated) {
+              <span class="eb-badge eb-badge--warning" title="The source has more rows than the limit: the copy holds an arbitrary subset." data-test="copy-truncated"><eb-icon name="alert" [size]="11" /> Truncated</span>
+            }
+            @if (t.lastStatus) {
+              <eb-status-pill [status]="t.lastStatus" />
+            }
+          </div>
+          <dl class="facts">
+            <div>
+              <dt>Rows</dt>
+              <dd class="eb-num">{{ t.rowCount | ebCount }}</dd>
+            </div>
+            <div>
+              <dt>Size</dt>
+              <dd class="eb-num">{{ t.sizeBytes | ebBytes }}</dd>
+            </div>
+            <div>
+              <dt>Row limit</dt>
+              <dd class="eb-num">{{ t.rowLimit | ebCount }}</dd>
+            </div>
+            <div>
+              <dt>Last refresh</dt>
+              <dd>
+                @if (t.lastRefreshAt) {
+                  <time [attr.datetime]="t.lastRefreshAt" [title]="t.lastRefreshAt | ebDateTime">{{ t.lastRefreshAt | ebAgo }}</time>
+                } @else {
+                  <span class="eb-subtle">Never</span>
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>Schedule</dt>
+              <dd>
+                {{ describe(t.schedule) }}
+                @if (t.schedule?.nextRunAt && t.schedule?.frequency !== 'MANUAL') {
+                  <span class="eb-subtle next">Next {{ t.schedule!.nextRunAt | ebDateTime }}</span>
+                }
+              </dd>
+            </div>
+          </dl>
+          @if (t.lastStatus === 'FAILED' && t.lastError) {
+            <p class="eb-banner eb-banner--danger err" data-test="copy-error"><eb-icon name="alert" [size]="14" /> {{ t.lastError }}</p>
+          }
+          <div class="actions">
+            <button type="button" class="eb-btn eb-btn--sm" (click)="refresh(t)" [disabled]="busy()" [attr.aria-describedby]="'copy-' + t.tableName" data-test="copy-refresh">
+              @if (starting() === t.tableName) {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon name="refresh" [size]="14" />
+              }
+              Refresh now
+            </button>
+            <button type="button" class="eb-btn eb-btn--sm" (click)="schedule(t)" [attr.aria-describedby]="'copy-' + t.tableName" data-test="copy-schedule"><eb-icon name="clock" [size]="14" /> Schedule</button>
+            <button type="button" class="eb-btn eb-btn--sm" (click)="copy(t)" [disabled]="disabled() || busy()" [attr.aria-describedby]="'copy-' + t.tableName" data-test="copy-again"><eb-icon name="sliders" [size]="14" /> Change row limit</button>
+            @if (t.catalogTableId) {
+              <a class="eb-btn eb-btn--sm eb-btn--ghost" [routerLink]="['/catalog/tables', t.catalogTableId]" [attr.aria-describedby]="'copy-' + t.tableName"><eb-icon name="database" [size]="14" /> Catalog</a>
+            }
+            <span class="spacer"></span>
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="remove(t)" [attr.aria-describedby]="'copy-' + t.tableName" data-test="copy-delete"><eb-icon name="trash" [size]="14" /> Delete</button>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+}

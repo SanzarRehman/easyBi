@@ -7,6 +7,11 @@ import { IconComponent } from '@shared/components/icon/icon.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { AskTurn } from './ask-session.service';
 
+/** The question asked again with the chosen clarification option appended. */
+export function clarifiedQuestion(question: string, option: string): string {
+  return `${question.trim()} (${option.trim()})`;
+}
+
 /**
  * One answer of the Ask conversation: an AI-generated report draft with its explanation, assumptions, warnings,
  * a live preview and the actions the user's workspace role allows. Clearly marked as AI-generated.
@@ -32,11 +37,18 @@ export class AskAnswerComponent {
   readonly addToDashboard = output<void>();
   readonly createDataset = output<void>();
   readonly retry = output<void>();
+  /** A clarification option was picked: ask again with it. */
+  readonly choose = output<string>();
 
   protected readonly answer = computed(() => this.turn().answer);
+  /** Ask asked back: the question and its options instead of a draft. */
+  protected readonly clarification = computed(() => {
+    const c = this.answer()?.clarification;
+    return c?.question && c.options?.length ? c : null;
+  });
   protected readonly visual = computed(() => {
     const a = this.answer();
-    return a ? askVisual(a) : null;
+    return a && !this.clarification() ? askVisual(a) : null;
   });
   protected readonly visualLabel = computed(() => {
     const v = this.visual();

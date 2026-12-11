@@ -1,0 +1,79 @@
+.eb-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-4);
+}
+.eyebrow {
+  align-self: flex-start;
+}
+.gold-sets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--eb-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gold {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-2);
+  padding: var(--eb-space-3);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius-lg);
+  h3 {
+    margin: 0;
+    font-size: var(--eb-fs-md);
+  }
+}
+.gold-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--eb-space-2);
+}
+.desc,
+.counts,
+.intro {
+  margin: 0;
+  font-size: var(--eb-fs-sm);
+}
+.mix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-1);
+}
+.more {
+  font-size: var(--eb-fs-xs);
+}
+.start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-3);
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--eb-space-3);
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-4);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  font-size: var(--eb-fs-sm);
+}
+.sel {
+  width: 32px;
+}
+.small {
+  font-size: var(--eb-fs-xs);
+}
+.pad {
+  padding: var(--eb-space-4);
+}

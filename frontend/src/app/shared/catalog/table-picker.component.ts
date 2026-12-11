@@ -153,6 +153,10 @@ export class TablePickerComponent {
   readonly placeholder = input('Search tables by name…');
   readonly disabled = input(false);
   readonly inputId = input(`eb-table-picker-${nextId}`);
+  /** Only tables of this connection. */
+  readonly connectionId = input<number | null>(null);
+  /** Object types left out of the results (for example VIRTUAL). */
+  readonly excludeTypes = input<readonly string[]>([]);
   protected readonly listId = `eb-table-picker-list-${nextId++}`;
 
   protected readonly query = signal('');
@@ -171,8 +175,8 @@ export class TablePickerComponent {
         switchMap((q) =>
           q.trim().length < 2
             ? of([] as TableHit[])
-            : this.api.search(q, 20).pipe(
-                map((r) => r.tables),
+            : this.api.search(q, 20, this.connectionId()).pipe(
+                map((r) => r.tables.filter((t) => !this.excludeTypes().includes(t.objectType))),
                 catchError(() => of([] as TableHit[])),
               ),
         ),

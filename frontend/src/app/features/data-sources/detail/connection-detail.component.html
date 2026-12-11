@@ -9,13 +9,16 @@
     <header class="head">
       <eb-connector-icon [type]="c.type" [category]="c.category" [size]="56" />
       <div class="titles">
-        <p class="eyebrow">{{ c.typeDisplayName }} · {{ categoryLabels[c.category] }}</p>
+        <p class="eyebrow">{{ typeLabel(c) }} · {{ categoryLabels[c.category] }}</p>
         <h1>{{ c.name }}</h1>
         <p class="meta">
           <span class="eb-badge" [class]="'eb-badge eb-badge--' + s.tone" data-test="status"><eb-icon [name]="s.icon" [size]="11" /> {{ s.label }}</span>
           <code class="eb-mono">{{ c.key }}</code>
           @if (c.origin === 'PROPERTIES') {
             <span class="locked"><eb-icon name="lock" [size]="13" /> Defined in server configuration</span>
+          }
+          @if (kind() === 'copy' && copySource.value(); as source) {
+            <span data-test="copy-source">Copies of <a [routerLink]="['/data/connections', source.id]" [queryParams]="{ tab: 'copies' }">{{ source.name }}</a></span>
           }
         </p>
       </div>
@@ -42,6 +45,8 @@
           <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'upload']"><eb-icon name="upload" [size]="14" /> Upload a file</a>
         } @else if (kind() === 'api') {
           <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'api-import']"><eb-icon name="download" [size]="14" /> Import an endpoint</a>
+        } @else if (kind() === 'copy' && copySource.value()) {
+          <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', copySource.value()!.id]" [queryParams]="{ tab: 'copies' }" data-test="copy-more"><eb-icon name="copy" [size]="14" /> Copy more tables</a>
         }
       </div>
     </header>
@@ -53,12 +58,18 @@
       </div>
     }
 
-    @if (kind()) {
+    @if (hasTabs()) {
       <eb-tabs class="tabs" [tabs]="tabs()" [selected]="selected()" (selectedChange)="selectTab($event)" label="Connection sections" idPrefix="conn" />
     }
 
-    <div [attr.role]="kind() ? 'tabpanel' : null" [attr.id]="kind() ? 'conn-panel-' + selected() : null" [attr.aria-labelledby]="kind() ? 'conn-tab-' + selected() : null">
-      @switch (kind() ? selected() : 'overview') {
+    <div [attr.role]="hasTabs() ? 'tabpanel' : null" [attr.id]="hasTabs() ? 'conn-panel-' + selected() : null" [attr.aria-labelledby]="hasTabs() ? 'conn-tab-' + selected() : null">
+      @switch (hasTabs() ? selected() : 'overview') {
+        @case ('sql') {
+          <eb-virtual-table-list [connectionId]="c.id" />
+        }
+        @case ('copies') {
+          <eb-copies [connection]="c" />
+        }
         @case ('tables') {
           <eb-imported-tables [connection]="c" />
         }

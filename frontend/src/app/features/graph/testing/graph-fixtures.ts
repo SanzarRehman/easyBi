@@ -227,6 +227,7 @@ export function tableProfile(patch: Partial<TableProfile> = {}): TableProfile {
 export function failed(patch: Partial<FailedObject> = {}): FailedObject {
   return {
     id: 1,
+    connectionId: 1,
     connectionKey: 'primary',
     canonicalId: 'primary/locked/secret_table',
     objectType: 'TABLE',

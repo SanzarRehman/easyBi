@@ -1,0 +1,109 @@
+.eb-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-4);
+}
+.eyebrow {
+  align-self: flex-start;
+}
+.lead,
+.server-message,
+.note {
+  margin: 0;
+}
+.server-message {
+  margin-top: var(--eb-space-1);
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--eb-space-3);
+  margin: 0;
+  dt {
+    color: var(--eb-text-3);
+    font-size: var(--eb-fs-xs);
+  }
+  dd {
+    margin: 2px 0 0;
+    overflow-wrap: anywhere;
+  }
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--eb-space-4);
+}
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bar-line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--eb-space-2);
+  margin-bottom: var(--eb-space-1);
+  font-size: var(--eb-fs-sm);
+}
+progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-surface-3);
+  overflow: hidden;
+  appearance: none;
+  &::-webkit-progress-bar {
+    background: var(--eb-surface-3);
+  }
+  &::-webkit-progress-value {
+    background: var(--eb-accent);
+  }
+  &::-moz-progress-bar {
+    background: var(--eb-accent);
+  }
+}
+.weights {
+  margin: 0;
+}
+.note {
+  margin-top: var(--eb-space-2);
+  font-size: var(--eb-fs-sm);
+}
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-2);
+  padding: var(--eb-space-3);
+  border: 1px solid var(--eb-border-subtle);
+  border-radius: var(--eb-radius);
+}
+.job-line {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+}
+.counts {
+  margin: 0;
+  font-size: var(--eb-fs-sm);
+}
+.bad {
+  color: var(--eb-danger);
+}
+.actions {
+  display: flex;
+  gap: var(--eb-space-2);
+}
+.pad {
+  padding: var(--eb-space-4);
+}
+.error-row td {
+  padding-top: 0;
+  color: var(--eb-danger);
+  font-size: var(--eb-fs-sm);
+  overflow-wrap: anywhere;
+}

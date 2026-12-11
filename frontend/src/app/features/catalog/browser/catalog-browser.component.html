@@ -38,6 +38,9 @@
                 <a class="schema" [routerLink]="['/catalog/schemas', schema.id]" queryParamsHandling="preserve" routerLinkActive="is-active" ariaCurrentWhenActive="page">
                   <eb-icon name="layers" [size]="14" />
                   <span class="eb-truncate name">{{ schema.name }}</span>
+                  @if (isVirtualSchema(schema.name)) {
+                    <span class="eb-badge eb-badge--info" data-test="custom-sql-badge">Custom SQL</span>
+                  }
                   <span class="count eb-num" [attr.aria-label]="schema.tables + ' tables'">{{ schema.tables + schema.views }}</span>
                 </a>
               </li>
@@ -56,6 +59,9 @@
         <div class="title-row">
           <eb-icon name="layers" />
           <h2 id="tables-heading">{{ schema.name }}</h2>
+          @if (isVirtualSchema(schema.name)) {
+            <span class="eb-badge eb-badge--info">Custom SQL</span>
+          }
           <span class="eb-subtle eb-num">{{ schema.tables | ebCount }} tables@if (schema.views) {, {{ schema.views | ebCount }} views}</span>
           <eb-connection-chip [name]="schema.connectionName" [type]="schema.connectionType" />
         </div>

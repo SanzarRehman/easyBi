@@ -1,0 +1,50 @@
+.note,
+.bar,
+.progress {
+  margin-bottom: var(--eb-space-4);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-2);
+}
+
+.usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-2);
+  font-size: var(--eb-fs-sm);
+}
+
+.meter {
+  width: 160px;
+  height: 8px;
+  border: 0;
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-surface-3);
+  overflow: hidden;
+  appearance: none;
+
+  &::-webkit-progress-bar {
+    background: var(--eb-surface-3);
+  }
+
+  &::-webkit-progress-value {
+    background: var(--eb-accent);
+  }
+
+  &::-moz-progress-bar {
+    background: var(--eb-accent);
+  }
+
+  &.full::-webkit-progress-value {
+    background: var(--eb-warning);
+  }
+
+  &.full::-moz-progress-bar {
+    background: var(--eb-warning);
+  }
+}

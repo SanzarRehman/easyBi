@@ -17,6 +17,10 @@
   </eb-page-header>
 
   <section class="filters eb-card" aria-label="Filters">
+    <div class="eb-field search-filter">
+      <label for="rel-q">Search</label>
+      <input id="rel-q" class="eb-input eb-input--sm" type="search" placeholder="Table or column name…" [value]="q() ?? ''" (input)="search($any($event.target).value)" data-test="rel-search" />
+    </div>
     <div class="eb-field">
       <label for="rel-state">State</label>
       <select id="rel-state" class="eb-select eb-input--sm" (change)="setFilter({ state: $any($event.target).value })">

@@ -26,6 +26,7 @@ import { CountPipe } from '@shared/pipes/format.pipes';
 import { Subscription, debounceTime } from 'rxjs';
 import { DescriptionComponent } from '../description.component';
 import { objectTypeIcon, objectTypeLabel } from '../object-type';
+import { isVirtualSchema } from '@features/virtual-tables/virtual-table-meta';
 import { SchemaCache } from '../schema-cache.service';
 
 const PAGE_SIZE = 200;
@@ -130,6 +131,7 @@ export class CatalogBrowserComponent {
   private current: { id: number | undefined; filter: string } = { id: undefined, filter: '' };
 
   protected readonly typeLabel = objectTypeLabel;
+  protected readonly isVirtualSchema = isVirtualSchema;
   protected readonly typeIcon = objectTypeIcon;
 
   constructor() {

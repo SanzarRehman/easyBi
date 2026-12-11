@@ -1,0 +1,261 @@
+<div class="eb-page vt">
+  @if (view.error(); as error) {
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="code" title="Custom SQL table not found" message="It may have been deleted.">
+        <a routerLink="/catalog/custom-sql" class="eb-btn">Back to custom SQL tables</a>
+      </eb-empty-state>
+    } @else {
+      <eb-error-state [error]="error" title="Could not load this custom SQL table" (retry)="view.reload()" />
+    }
+  } @else if (!isNew() && !view.value()) {
+    <eb-skeleton [rows]="8" />
+  } @else if (isNew() && !canAuthor()) {
+    <eb-empty-state icon="lock" title="Only data administrators create custom SQL tables" message="Custom SQL reads source tables without their row and column policies, so only platform and data administrators write it.">
+      <a routerLink="/catalog/custom-sql" class="eb-btn">Back to custom SQL tables</a>
+    </eb-empty-state>
+  } @else {
+    @let v = view.value();
+    <header class="head">
+      <div class="titles">
+        <p class="eyebrow">
+          <eb-icon name="code" [size]="14" /> Custom SQL table
+          @if (connectionName(); as cn) {
+            · {{ cn }}
+          }
+        </p>
+        <h1 class="eb-mono" data-test="vt-title">{{ v ? v.name : 'New custom SQL table' }}</h1>
+        @if (v) {
+          <p class="meta">
+            <eb-status-pill [status]="v.status" />
+            <span class="eb-subtle">{{ v.datasetCount | ebCount }} {{ v.datasetCount === 1 ? 'dataset uses it' : 'datasets use it' }}</span>
+            @if (v.checkedAt) {
+              <span class="eb-subtle">· checked <time [attr.datetime]="v.checkedAt" [title]="v.checkedAt | ebDateTime">{{ v.checkedAt | ebAgo }}</time></span>
+            }
+          </p>
+        }
+      </div>
+      @if (v) {
+        <div class="actions">
+          @if (v.catalogTableId) {
+            <a class="eb-btn" [routerLink]="['/catalog/tables', v.catalogTableId]" data-test="vt-catalog"><eb-icon name="database" [size]="14" /> Open in catalog</a>
+          }
+          @if (canAuthor()) {
+            <button type="button" class="eb-btn" (click)="refresh()" [disabled]="!!busy()" data-test="vt-refresh">
+              @if (busy() === 'refresh') {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon name="refresh" [size]="14" />
+              }
+              Refresh
+            </button>
+            <button type="button" class="eb-btn eb-btn--danger-ghost" (click)="remove()" [disabled]="!!busy()" data-test="vt-delete"><eb-icon name="trash" [size]="14" /> Delete</button>
+          }
+        </div>
+      }
+    </header>
+
+    @if (readonly()) {
+      <div class="eb-banner" role="note" data-test="vt-readonly">
+        <eb-icon name="lock" />
+        <div class="eb-banner__body">Read only. Platform and data administrators change custom SQL tables.</div>
+      </div>
+    }
+
+    @if (v && v.status !== 'OK') {
+      <section class="eb-banner" [class.eb-banner--danger]="v.status === 'ERROR'" [class.eb-banner--warning]="v.status === 'SOURCE_CHANGED'" role="status" data-test="vt-status">
+        <eb-icon name="alert" />
+        <div class="eb-banner__body">
+          <div class="eb-banner__title">{{ v.status === 'ERROR' ? 'The SQL failed' : 'The columns changed' }}</div>
+          {{ statusHints[v.status] }}
+          @if (v.status === 'ERROR' && v.lastError) {
+            <pre class="last-error" data-test="vt-last-error">{{ v.lastError }}</pre>
+          }
+          @if (v.status === 'SOURCE_CHANGED' && v.drift; as d) {
+            <dl class="drift" data-test="vt-drift">
+              @if (d.added.length) {
+                <dt>Added</dt>
+                <dd class="eb-mono">{{ d.added.join(', ') }}</dd>
+              }
+              @if (d.removed.length) {
+                <dt>Removed</dt>
+                <dd class="eb-mono">{{ d.removed.join(', ') }}</dd>
+              }
+              @if (d.changed.length) {
+                <dt>Type changed</dt>
+                <dd class="eb-mono">{{ d.changed.join(', ') }}</dd>
+              }
+            </dl>
+          }
+        </div>
+      </section>
+    }
+
+    @if (warnings().length) {
+      <section class="eb-banner eb-banner--warning policy" role="alert" aria-labelledby="vt-policy-title" data-test="vt-warnings">
+        <eb-icon name="shield" />
+        <div class="eb-banner__body">
+          <div class="eb-banner__title" id="vt-policy-title">Security policies do not apply inside this SQL</div>
+          <p>These tables have row or column policies:</p>
+          <ul class="warn-list">
+            @for (w of warnings(); track w) {
+              <li class="eb-mono">{{ w }}</li>
+            }
+          </ul>
+          <p>{{ policyWarning }}</p>
+        </div>
+      </section>
+    }
+
+    @if (formError(); as message) {
+      <div class="eb-banner eb-banner--danger" role="alert" data-test="vt-form-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
+    }
+
+    <form class="eb-card form" (submit)="$event.preventDefault(); save()" novalidate aria-label="Custom SQL table">
+      @if (isNew()) {
+        <div class="row">
+          <div class="eb-field">
+            <label for="vt-connection" class="eb-field__label">Connection</label>
+            @if (connectionId() && connectionName()) {
+              <p class="fixed" id="vt-connection">{{ connectionName() }}</p>
+            } @else {
+              <select id="vt-connection" class="eb-select" [value]="chosenConnection() ?? connectionId() ?? ''" (change)="pickConnection($any($event.target).value)" data-test="vt-connection">
+                <option value="">Choose a live connection…</option>
+                @for (c of connections.value() ?? []; track c.id) {
+                  <option [value]="c.id" [selected]="c.id === targetConnection()">{{ c.name }}</option>
+                }
+              </select>
+            }
+          </div>
+          <div class="eb-field">
+            <label for="vt-name" class="eb-field__label">Name</label>
+            <input
+              id="vt-name"
+              class="eb-input eb-mono"
+              autocomplete="off"
+              spellcheck="false"
+              [value]="name()"
+              (input)="setName($any($event.target).value)"
+              (blur)="touched.set(true)"
+              [attr.aria-invalid]="touched() && !!nameProblem()"
+              aria-describedby="vt-name-hint"
+              data-test="vt-name"
+            />
+            @if (touched() && nameProblem(); as problem) {
+              <span class="eb-field__error" id="vt-name-hint" role="alert">{{ problem }}</span>
+            } @else {
+              <span class="eb-field__hint" id="vt-name-hint">Lower-case letters, digits and _. It becomes the table name in the catalog and cannot change later.</span>
+            }
+          </div>
+        </div>
+      }
+      <div class="eb-field">
+        <label for="vt-description" class="eb-field__label">Description <span class="eb-subtle">(optional)</span></label>
+        <textarea id="vt-description" class="eb-textarea" rows="2" [attr.maxlength]="descriptionMax" [readOnly]="readonly()" [value]="description()" (input)="description.set($any($event.target).value)" data-test="vt-description"></textarea>
+      </div>
+      <div class="eb-field">
+        <div class="sql-head">
+          <label for="vt-sql" class="eb-field__label">SQL</label>
+          <span class="eb-subtle" id="vt-sql-hint">One read-only SELECT in the connection's own SQL dialect. No parameters.@if (canAuthor()) { <kbd class="eb-kbd">Ctrl</kbd> + <kbd class="eb-kbd">Enter</kbd> checks it.}</span>
+        </div>
+        <eb-sql-editor
+          inputId="vt-sql"
+          hintId="vt-sql-hint"
+          [value]="sql()"
+          (valueChange)="setSql($event)"
+          [errors]="errors()"
+          [readonly]="readonly()"
+          [maxLength]="sqlMax"
+          placeholder="select id, name from sales.orders where status = 'OPEN'"
+          (check)="check()"
+        />
+      </div>
+      @if (canAuthor()) {
+        <div class="form-actions">
+          <button type="button" class="eb-btn" (click)="check()" [disabled]="!canCheck()" data-test="vt-check">
+            @if (busy() === 'check') {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="play" [size]="14" />
+            }
+            Check
+          </button>
+          <span class="eb-spacer"></span>
+          <a class="eb-btn eb-btn--ghost" [routerLink]="backLink().path" [queryParams]="backLink().query">Cancel</a>
+          <button type="submit" class="eb-btn eb-btn--primary" [disabled]="!canSave()" data-test="vt-save">
+            @if (busy() === 'save') {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="save" [size]="14" />
+            }
+            {{ isNew() ? 'Create' : 'Save' }}
+          </button>
+        </div>
+      }
+    </form>
+
+    @if (validation(); as result) {
+      <section class="eb-card result" aria-labelledby="vt-check-title" data-test="vt-check-result">
+        <div class="eb-card__header">
+          <eb-icon name="check-circle" />
+          <h2 id="vt-check-title">Check passed</h2>
+          @if (stale()) {
+            <span class="eb-badge eb-badge--warning" data-test="vt-stale">The SQL changed since this check</span>
+          }
+        </div>
+        <div class="eb-card__body result-body">
+          <div>
+            <h3>Reads</h3>
+            <ul class="tables-read" role="list">
+              @for (t of result.tables; track t) {
+                <li class="eb-badge eb-badge--outline eb-mono">{{ t }}</li>
+              } @empty {
+                <li class="eb-subtle">No tables</li>
+              }
+            </ul>
+          </div>
+          <div>
+            <h3>Columns ({{ result.columns.length }})</h3>
+            <ng-container *ngTemplateOutlet="columnsTable; context: { $implicit: result.columns }" />
+          </div>
+        </div>
+      </section>
+    } @else if (v) {
+      <section class="eb-card result" aria-labelledby="vt-columns-title">
+        <div class="eb-card__header">
+          <eb-icon name="columns" />
+          <h2 id="vt-columns-title">Columns ({{ v.columns.length }})</h2>
+        </div>
+        <div class="eb-card__body">
+          <ng-container *ngTemplateOutlet="columnsTable; context: { $implicit: v.columns }" />
+          <p class="eb-subtle audit">
+            Created {{ v.createdAt ? (v.createdAt | ebDateTime) : '—' }}@if (v.createdBy) { by {{ v.createdBy }}} · updated {{ v.updatedAt ? (v.updatedAt | ebDateTime) : '—' }}@if (v.updatedBy) { by {{ v.updatedBy }}}
+          </p>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+<ng-template #columnsTable let-columns>
+  <div class="eb-table-wrap">
+    <table class="eb-table eb-table--compact" data-test="vt-columns">
+      <caption class="eb-visually-hidden">Columns</caption>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Type</th>
+          <th scope="col">Nullable</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of columns; track c.name) {
+          <tr data-test="vt-column">
+            <td class="eb-mono">{{ c.name }}</td>
+            <td class="eb-mono eb-subtle">{{ c.dataType }}</td>
+            <td>{{ c.nullable ? 'Yes' : 'No' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>

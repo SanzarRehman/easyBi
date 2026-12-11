@@ -10,6 +10,8 @@ export interface ConnectionScope {
 export interface ConnectionOption {
   id: number;
   name: string;
+  /** The connection key (exports refer to connections by key); null if the server did not send one. */
+  key: string | null;
   schemas: string[];
 }
 
@@ -18,7 +20,8 @@ export function connectionOptions(schemas: readonly SchemaView[]): ConnectionOpt
   const byId = new Map<number, ConnectionOption>();
   for (const s of schemas) {
     if (s.connectionId === null || s.connectionId === undefined) continue;
-    const option = byId.get(s.connectionId) ?? { id: s.connectionId, name: s.connectionName || `Connection ${s.connectionId}`, schemas: [] };
+    const option = byId.get(s.connectionId) ?? { id: s.connectionId, name: s.connectionName || `Connection ${s.connectionId}`, key: null, schemas: [] };
+    option.key = option.key ?? s.connectionKey ?? null;
     option.schemas.push(s.name);
     byId.set(s.connectionId, option);
   }

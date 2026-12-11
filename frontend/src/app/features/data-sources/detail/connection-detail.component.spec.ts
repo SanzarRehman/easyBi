@@ -1,11 +1,13 @@
 import { ComponentFixture, TestBed, fakeAsync, flush } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { ConnectionApi } from '@core/api/connection-api.service';
+import { VirtualTableApi } from '@core/api/virtual-table-api.service';
+import { AuthService } from '@core/auth/auth.service';
 import { ApiError } from '@core/http/api-error';
 import { SchemaCache } from '@features/catalog/schema-cache.service';
 import { of, throwError } from 'rxjs';
 import { ConnectionActions } from '../connection-actions.service';
-import { POSTGRES_FIELDS, TYPES, connection, csvConnection, restConnection } from '../testing/connection-fixtures';
+import { POSTGRES_FIELDS, TYPES, connection, copyConnection, copyOverview, csvConnection, importedTable, restConnection } from '../testing/connection-fixtures';
 import { ConnectionDetailComponent, settingRows } from './connection-detail.component';
 
 describe('settingRows', () => {
@@ -41,16 +43,28 @@ describe('ConnectionDetailComponent', () => {
   let api: jasmine.SpyObj<ConnectionApi>;
   let actions: jasmine.SpyObj<ConnectionActions>;
   let router: Router;
+  let virtualTables: jasmine.SpyObj<VirtualTableApi>;
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<ConnectionApi>('ConnectionApi', ['get', 'types', 'tables', 'runs']);
+    api = jasmine.createSpyObj<ConnectionApi>('ConnectionApi', ['get', 'types', 'tables', 'runs', 'list', 'copies']);
+    api.list.and.returnValue(of([connection(), copyConnection()]));
+    api.copies.and.returnValue(of(copyOverview()));
+    virtualTables = jasmine.createSpyObj<VirtualTableApi>('VirtualTableApi', ['list']);
+    virtualTables.list.and.returnValue(of([]));
     api.get.and.returnValue(of(connection({ lastScan: { id: 3, status: 'SUCCEEDED', startedAt: '2026-12-10T10:00:00Z' } as never })));
     api.types.and.returnValue(of(TYPES));
     api.tables.and.returnValue(of([]));
     api.runs.and.returnValue(of([]));
     actions = jasmine.createSpyObj<ConnectionActions>('ConnectionActions', ['test', 'scan', 'setEnabled', 'delete']);
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: ConnectionApi, useValue: api }, { provide: ConnectionActions, useValue: actions }, { provide: SchemaCache, useValue: { invalidate: () => undefined } }],
+      providers: [
+        provideRouter([]),
+        { provide: ConnectionApi, useValue: api },
+        { provide: VirtualTableApi, useValue: virtualTables },
+        { provide: AuthService, useValue: { hasAnyRole: () => true } },
+        { provide: ConnectionActions, useValue: actions },
+        { provide: SchemaCache, useValue: { invalidate: () => undefined } },
+      ],
     });
     router = TestBed.inject(Router);
   });
@@ -72,13 +86,13 @@ describe('ConnectionDetailComponent', () => {
   const q = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s);
   const button = (text: string) => Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent!.trim().startsWith(text))!;
 
-  it('a live connection: summary, settings with field labels, catalog link and no tabs', fakeAsync(() => {
+  it('a live connection: summary, settings with field labels, catalog link and Custom SQL and Copies tabs', fakeAsync(() => {
     render();
     expect(q('h1')!.textContent).toContain('Sales DW');
     expect(q('[data-test="status"]')!.textContent).toContain('Active');
     expect(q('a[href="/catalog?connectionId=7"]')!.textContent).toContain('Browse in catalog');
     expect(q('a[href="/scans/3"]')).not.toBeNull();
-    expect(q('eb-tabs')).toBeNull();
+    expect(Array.from(el.querySelectorAll('[role="tab"]')).map((t) => t.textContent!.trim())).toEqual(['Overview', 'Custom SQL tables', 'Copies']);
     const settings = q('[aria-labelledby="settings-heading"]')!.textContent!;
     expect(settings).toContain(POSTGRES_FIELDS[0].label);
     expect(settings).toContain('db.local');
@@ -150,6 +164,35 @@ describe('ConnectionDetailComponent', () => {
     render('9');
     expect(q('a[href="/data/connections/9/api-import"]')).not.toBeNull();
     expect(el.textContent).toContain('baseUrl');
+  }));
+
+  it('a live connection lists its custom SQL tables and its copies in tabs', fakeAsync(() => {
+    render('7', 'sql');
+    expect(q('[role="tabpanel"]')!.id).toBe('conn-panel-sql');
+    expect(virtualTables.list).toHaveBeenCalledWith(7);
+    expect(q('a[data-test="vt-new"]')!.getAttribute('href')).toBe('/catalog/custom-sql/new?connectionId=7');
+    render('7', 'copies');
+    expect(api.copies).toHaveBeenCalledWith(7);
+    expect(el.querySelectorAll('[data-test="copied-table"]').length).toBe(2);
+    render('7', 'tables');
+    expect(q('[role="tabpanel"]')!.id).toBe('conn-panel-overview');
+  }));
+
+  it('a database copy is labelled as such and links back to the connection it copies', fakeAsync(() => {
+    api.get.and.returnValue(of(copyConnection()));
+    api.tables.and.returnValue(of([importedTable({ sourceKind: 'DATABASE', options: { sourceConnection: 'sales_dw' } })]));
+    render('12');
+    expect(el.textContent).toContain('Database copy');
+    expect(q('[data-test="copy-source"] a')!.getAttribute('href')).toBe('/data/connections/7?tab=copies');
+    expect(q('[data-test="copy-more"]')!.getAttribute('href')).toBe('/data/connections/7?tab=copies');
+    expect(Array.from(el.querySelectorAll('[role="tab"]')).map((t) => t.textContent!.trim()).some((t) => t.startsWith('Copied tables'))).toBeTrue();
+  }));
+
+  it('a database copy without a source key finds its source by name', fakeAsync(() => {
+    api.get.and.returnValue(of(copyConnection()));
+    api.tables.and.returnValue(throwError(() => new ApiError(500, 'x')));
+    render('12');
+    expect(q('[data-test="copy-source"]')!.textContent).toContain('Sales DW');
   }));
 
   it('shows an error when the connection cannot be loaded', fakeAsync(() => {
