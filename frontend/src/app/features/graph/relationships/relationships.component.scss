@@ -1,0 +1,109 @@
+.pending {
+  margin: var(--eb-space-1) 0 0;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--eb-space-3);
+  padding: var(--eb-space-3);
+  margin-bottom: var(--eb-space-3);
+  .eb-field {
+    min-width: 150px;
+  }
+  .table-filter {
+    flex: 1;
+    min-width: 240px;
+    max-width: 380px;
+  }
+  .clear {
+    margin-left: auto;
+  }
+}
+.bulk {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  padding: var(--eb-space-2) var(--eb-space-3);
+  margin-bottom: var(--eb-space-3);
+  background: var(--eb-accent-subtle);
+}
+.pad {
+  padding: var(--eb-space-4);
+}
+.is-refreshing {
+  opacity: 0.6;
+}
+.sel {
+  width: 32px;
+}
+.arrow-col {
+  width: 20px;
+  padding-left: 0;
+  padding-right: 0;
+  color: var(--eb-text-3);
+}
+.end {
+  .strong {
+    font-weight: var(--eb-fw-semibold);
+  }
+  .cols {
+    display: block;
+    color: var(--eb-text-2);
+    font-size: var(--eb-fs-sm);
+  }
+}
+.small {
+  font-size: var(--eb-fs-xs);
+}
+.conf {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  &__bar {
+    display: inline-block;
+    width: 44px;
+    height: 6px;
+    border-radius: var(--eb-radius-pill);
+    background: var(--eb-surface-3);
+    overflow: hidden;
+    span {
+      display: block;
+      height: 100%;
+      background: var(--eb-accent);
+    }
+  }
+}
+.evidence {
+  max-width: 260px;
+  details summary {
+    cursor: pointer;
+    color: var(--eb-accent-text);
+  }
+  ul {
+    margin: var(--eb-space-1) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--eb-fs-sm);
+    color: var(--eb-text-2);
+    white-space: normal;
+  }
+}
+.actions-col {
+  width: 1%;
+  white-space: nowrap;
+}
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--eb-space-1);
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--eb-space-3);
+  padding: var(--eb-space-3);
+  border-top: 1px solid var(--eb-border-subtle);
+}

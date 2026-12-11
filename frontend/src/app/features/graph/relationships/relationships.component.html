@@ -1,0 +1,224 @@
+<div class="eb-page">
+  <eb-page-header title="Relationships" subtitle="How tables join: declared foreign keys, view lineage and name matches waiting for a review. Join paths, lineage and dataset publishing rely on verified ones.">
+    <ng-container meta>
+      @if (pendingCount() > 0) {
+        <p class="pending" data-test="pending-count">
+          <span class="eb-badge eb-badge--warning"><eb-icon name="clock" [size]="11" /> {{ pendingCount() | ebCount }} pending review</span>
+        </p>
+      }
+    </ng-container>
+    <ng-container actions>
+      <a class="eb-btn" routerLink="/catalog/graph" [queryParams]="{ tab: 'join-path' }"><eb-icon name="route" [size]="14" /> Find a join path</a>
+      @if (isReviewer()) {
+        <button type="button" class="eb-btn eb-btn--primary" (click)="create()" data-test="rel-create"><eb-icon name="plus" [size]="14" /> New relationship</button>
+      }
+    </ng-container>
+  </eb-page-header>
+
+  <section class="filters eb-card" aria-label="Filters">
+    <div class="eb-field">
+      <label for="rel-state">State</label>
+      <select id="rel-state" class="eb-select eb-input--sm" (change)="setFilter({ state: $any($event.target).value })">
+        <option value="ALL" [selected]="stateValue() === null">All states</option>
+        @for (s of states; track s) {
+          <option [value]="s" [selected]="s === stateValue()">{{ stateLabels[s] }}</option>
+        }
+      </select>
+    </div>
+    <div class="eb-field">
+      <label for="rel-method">Found by</label>
+      <select id="rel-method" class="eb-select eb-input--sm" (change)="setFilter({ method: $any($event.target).value || null })">
+        <option value="" [selected]="methodValue() === null">Any method</option>
+        @for (m of methods; track m) {
+          <option [value]="m" [selected]="m === methodValue()">{{ methodLabels[m] }}</option>
+        }
+      </select>
+    </div>
+    <div class="eb-field">
+      <label for="rel-confidence">Minimum confidence</label>
+      <select id="rel-confidence" class="eb-select eb-input--sm" (change)="setFilter({ minConfidence: $any($event.target).value || null })">
+        <option value="" [selected]="minConfidence() === null">Any</option>
+        @for (c of confidenceSteps; track c) {
+          <option [value]="c" [selected]="c === minConfidence()">{{ pct(c) }} or more</option>
+        }
+      </select>
+    </div>
+    <div class="eb-field table-filter">
+      <label for="rel-table">Table (either side)</label>
+      <eb-table-picker inputId="rel-table" placeholder="Filter by table…" [value]="pickedTable()" (valueChange)="pickTable($event)" />
+    </div>
+    <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm clear" (click)="clearFilters()">Clear filters</button>
+  </section>
+
+  @if (isReviewer() && selected().size) {
+    <div class="bulk eb-card" role="region" aria-label="Selected relationships" data-test="bulk-bar">
+      <strong>{{ selected().size }} selected</strong>
+      <span class="eb-spacer"></span>
+      <button type="button" class="eb-btn eb-btn--sm" (click)="bulk('approve')" [disabled]="bulkBusy()" data-test="bulk-approve">
+        @if (bulkBusy()) {
+          <eb-spinner [size]="12" />
+        } @else {
+          <eb-icon name="check" [size]="14" />
+        }
+        Approve selected
+      </button>
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="bulk('reject')" [disabled]="bulkBusy()" data-test="bulk-reject">
+        <eb-icon name="x" [size]="14" /> Reject selected
+      </button>
+      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="toggleAll(false)">Clear selection</button>
+    </div>
+  }
+
+  <section class="eb-card eb-card--flush" aria-labelledby="rel-list-heading">
+    <div class="eb-card__header">
+      <h2 id="rel-list-heading">{{ stateValue() ? stateLabels[stateValue()!] : 'All relationships' }}</h2>
+      @if (range(); as r) {
+        <span class="eb-subtle eb-num">{{ r.from }}–{{ r.to }} of {{ r.total | ebCount }}</span>
+      }
+      <span class="eb-spacer"></span>
+      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="list.reload()" [disabled]="list.isLoading()">
+        <eb-icon name="refresh" [size]="14" /> Refresh
+      </button>
+    </div>
+    <div class="eb-card__body">
+      @if (list.error()) {
+        <div class="pad"><eb-error-state [error]="list.error()" title="Could not load relationships" (retry)="list.reload()" /></div>
+      } @else if (!list.value()) {
+        <div class="pad"><eb-skeleton [rows]="8" /></div>
+      } @else if (!items().length) {
+        <eb-empty-state
+          icon="link"
+          [compact]="true"
+          [title]="stateValue() === 'PENDING_REVIEW' ? 'Nothing waiting for a review' : 'No relationships match these filters'"
+          message="Relationships come from metadata scans of the graph scope schemas, and from the ones defined by hand."
+        >
+          @if (stateValue() !== null || methodValue() || tableId() !== null || minConfidence() !== null) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="clearFilters()">Show all relationships</button>
+          }
+        </eb-empty-state>
+      } @else {
+        <div class="eb-table-wrap" [class.is-refreshing]="list.isLoading()">
+          <table class="eb-table">
+            <caption class="eb-visually-hidden">Relationships</caption>
+            <thead>
+              <tr>
+                @if (isReviewer()) {
+                  <th scope="col" class="sel">
+                    <input type="checkbox" class="eb-check" aria-label="Select all unreviewed on this page" [checked]="allSelected()" [disabled]="!selectable().length" (change)="toggleAll($any($event.target).checked)" />
+                  </th>
+                }
+                <th scope="col">From</th>
+                <th scope="col" class="arrow-col"><span class="eb-visually-hidden">joins</span></th>
+                <th scope="col">To</th>
+                <th scope="col">Cardinality</th>
+                <th scope="col">Found by</th>
+                <th scope="col" class="is-num">Confidence</th>
+                <th scope="col">State</th>
+                <th scope="col">Evidence</th>
+                @if (isReviewer()) {
+                  <th scope="col" class="actions-col"><span class="eb-visually-hidden">Actions</span></th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (rel of items(); track rel.id) {
+                <tr [attr.data-rel]="rel.id" [class.is-selected]="selected().has(rel.id)">
+                  @if (isReviewer()) {
+                    <td class="sel">
+                      @if (unreviewed(rel)) {
+                        <input type="checkbox" class="eb-check" [attr.aria-label]="'Select ' + label(rel)" [checked]="selected().has(rel.id)" (change)="toggle(rel.id, $any($event.target).checked)" />
+                      }
+                    </td>
+                  }
+                  <td class="end">
+                    <a [routerLink]="['/catalog/tables', rel.source.tableId]" class="eb-mono strong">{{ rel.source.table }}</a>
+                    <span class="eb-mono cols">{{ rel.source.columns.join(', ') }}</span>
+                    @if (!rel.source.active) {
+                      <span class="eb-badge eb-badge--danger">Removed</span>
+                    }
+                  </td>
+                  <td class="arrow-col"><eb-icon name="arrow-right" [size]="14" /></td>
+                  <td class="end">
+                    <a [routerLink]="['/catalog/tables', rel.target.tableId]" class="eb-mono strong">{{ rel.target.table }}</a>
+                    <span class="eb-mono cols">{{ rel.target.columns.join(', ') }}</span>
+                    @if (!rel.target.active) {
+                      <span class="eb-badge eb-badge--danger">Removed</span>
+                    }
+                  </td>
+                  <td><span class="eb-badge eb-badge--outline" [title]="cardLabels[rel.cardinality]">{{ cardShort[rel.cardinality] }}</span></td>
+                  <td>{{ methodLabels[rel.method] || rel.method }}</td>
+                  <td class="is-num">
+                    <span class="conf" [title]="'Confidence ' + pct(rel.confidence)">
+                      <span class="conf__bar" aria-hidden="true"><span [style.width.%]="rel.confidence * 100"></span></span>
+                      {{ pct(rel.confidence) }}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="eb-badge" [class]="'eb-badge eb-badge--' + stateTones[rel.state]" data-test="rel-state">{{ stateLabels[rel.state] || rel.state }}</span>
+                    @if (rel.reviewedBy) {
+                      <div class="eb-subtle small" [title]="rel.reviewedAt | ebDateTime">by {{ rel.reviewedBy }} {{ rel.reviewedAt | ebAgo }}</div>
+                    }
+                  </td>
+                  <td class="evidence">
+                    @let lines = evidence(rel.evidence);
+                    @if (lines.length || rel.note) {
+                      <details>
+                        <summary>{{ rel.constraintName || 'Details' }}</summary>
+                        <ul role="list">
+                          @for (line of lines; track line) {
+                            <li>{{ line }}</li>
+                          }
+                          @if (rel.note) {
+                            <li><strong>Note:</strong> {{ rel.note }}</li>
+                          }
+                        </ul>
+                      </details>
+                    } @else {
+                      <span class="eb-subtle">—</span>
+                    }
+                  </td>
+                  @if (isReviewer()) {
+                    <td class="actions-col">
+                      <div class="row-actions">
+                        @if (isBusy(rel.id)) {
+                          <eb-spinner [size]="14" label="Saving" />
+                        }
+                        @if (canApprove(rel)) {
+                          <button type="button" class="eb-btn eb-btn--sm" (click)="approve(rel)" [disabled]="isBusy(rel.id)" [attr.aria-label]="'Approve ' + label(rel)" data-test="rel-approve">
+                            <eb-icon name="check" [size]="14" /> Approve
+                          </button>
+                        }
+                        @if (canReject(rel)) {
+                          <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="reject(rel)" [disabled]="isBusy(rel.id)" [attr.aria-label]="'Reject ' + label(rel)" data-test="rel-reject">
+                            Reject
+                          </button>
+                        }
+                        <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost eb-btn--icon" (click)="edit(rel)" [disabled]="isBusy(rel.id)" [attr.aria-label]="'Edit ' + label(rel)" title="Edit columns or cardinality" data-test="rel-edit">
+                          <eb-icon name="edit" [size]="14" />
+                        </button>
+                        @if (canDelete(rel)) {
+                          <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost eb-btn--icon" (click)="remove(rel)" [disabled]="isBusy(rel.id)" [attr.aria-label]="'Delete ' + label(rel)" title="Delete" data-test="rel-delete">
+                            <eb-icon name="trash" [size]="14" />
+                          </button>
+                        }
+                      </div>
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (range(); as r) {
+          @if (page() > 0 || !r.last) {
+            <nav class="pager" aria-label="Pages">
+              <button type="button" class="eb-btn eb-btn--sm" (click)="setPage(page() - 1)" [disabled]="page() === 0"><eb-icon name="chevron-left" [size]="14" /> Previous</button>
+              <span class="eb-subtle eb-num">Page {{ page() + 1 }}</span>
+              <button type="button" class="eb-btn eb-btn--sm" (click)="setPage(page() + 1)" [disabled]="r.last">Next <eb-icon name="chevron-right" [size]="14" /></button>
+            </nav>
+          }
+        }
+      }
+    </div>
+  </section>
+</div>

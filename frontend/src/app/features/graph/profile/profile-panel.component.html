@@ -1,0 +1,122 @@
+<section class="profile" aria-labelledby="profile-heading">
+  <div class="bar">
+    <h2 id="profile-heading">Column profile</h2>
+    <span class="eb-spacer"></span>
+    @if (running()) {
+      <span class="job" role="status" data-test="profile-running">
+        <eb-spinner [size]="14" />
+        Profiling…
+        @if (progress() !== null) {
+          <span class="eb-num">{{ progress() }}%</span>
+        }
+      </span>
+    } @else {
+      <button type="button" class="eb-btn eb-btn--sm" [class.eb-btn--primary]="notProfiled()" (click)="run()" data-test="profile-run">
+        <eb-icon [name]="notProfiled() ? 'play' : 'refresh'" [size]="14" /> {{ notProfiled() ? 'Run profile' : 'Profile again' }}
+      </button>
+    }
+  </div>
+  <p class="eb-subtle intro">
+    A profile reads the table's rows to count nulls and distinct values and find common values. It sees every row (row policies do not apply),
+    so only data stewards and admins can run or read it. Hidden or masked columns never show values. Profiling is limited to the schemas in the graph scope.
+  </p>
+
+  @if (problem(); as p) {
+    <div class="eb-banner eb-banner--warning" role="alert" data-test="profile-problem">
+      <eb-icon name="alert" />
+      <div class="eb-banner__body">
+        <div class="eb-banner__title">{{ p.title }}</div>
+        <div>{{ p.message }}</div>
+      </div>
+    </div>
+  }
+
+  @if (notProfiled()) {
+    @if (!running()) {
+      <eb-empty-state icon="chart-bar" [compact]="true" title="Not profiled yet" message="Run a profile to see column statistics." data-test="profile-empty" />
+    }
+  } @else if (profile.error(); as error) {
+    <eb-error-state [error]="error" title="Could not load the profile" (retry)="profile.reload()" />
+  } @else if (!profile.value()) {
+    <eb-skeleton [rows]="6" />
+  } @else {
+    @let p = profile.value()!;
+    <p class="summary" data-test="profile-summary">
+      Profiled <span [title]="p.profiledAt | ebDateTime">{{ p.profiledAt | ebAgo }}</span> ·
+      {{ p.sampled ? 'a sample of ' : '' }}{{ p.sampleRows | ebCount }} {{ p.sampleRows === 1 ? 'row' : 'rows' }}
+      @if (p.rowEstimate) {
+        <span class="eb-subtle">(about {{ p.rowEstimate | ebCount }} in the table)</span>
+      }
+      · {{ p.columnsProfiled }} of {{ p.columnsTotal }} columns · {{ p.millis | ebCount }} ms
+    </p>
+    <div class="eb-table-wrap boxed">
+      <table class="eb-table">
+        <caption class="eb-visually-hidden">Column statistics of {{ p.schema }}.{{ p.table }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Column</th>
+            <th scope="col" class="is-num">Nulls</th>
+            <th scope="col" class="is-num">Distinct</th>
+            <th scope="col">Min</th>
+            <th scope="col">Max</th>
+            <th scope="col">Top values</th>
+            <th scope="col">Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of p.columns; track c.column) {
+            <tr [attr.data-profile-column]="c.column">
+              <td>
+                <span class="eb-mono strong">{{ c.column }}</span>
+                <span class="eb-mono eb-subtle type">{{ c.dataType }}</span>
+              </td>
+              <td class="is-num">
+                @if (c.nullPct !== null) {
+                  <span class="nulls" [class]="'nulls ' + nullTone(c.nullPct)" [title]="(c.nullCount | ebCount) + ' null values'">
+                    <span class="meter" aria-hidden="true"><span [style.width.%]="c.nullPct"></span></span>
+                    {{ c.nullPct.toFixed(c.nullPct > 0 && c.nullPct < 1 ? 1 : 0) }}%
+                  </span>
+                } @else {
+                  <span class="eb-subtle">—</span>
+                }
+              </td>
+              <td class="is-num">
+                {{ c.distinctCount ?? c.distinctEstimate | ebCount }}
+                @if (c.distinctCount === null && c.distinctEstimate !== null) {
+                  <span class="eb-subtle" title="Estimated">≈</span>
+                }
+              </td>
+              <td class="eb-mono value" [title]="c.min ?? ''">{{ c.min ?? '—' }}</td>
+              <td class="eb-mono value" [title]="c.max ?? ''">{{ c.max ?? '—' }}</td>
+              <td class="top">
+                @if (c.topValues?.length) {
+                  <ul role="list" [attr.aria-label]="'Most common values of ' + c.column">
+                    @for (v of c.topValues!.slice(0, 5); track $index) {
+                      <li [title]="(v.value ?? 'null') + ': ' + v.count">
+                        <span class="label eb-mono eb-truncate">{{ v.value ?? 'null' }}</span>
+                        <span class="bar-track" aria-hidden="true"><span class="bar-fill" [style.width.%]="share(v.count, p, c)"></span></span>
+                        <span class="eb-num count">{{ v.count | ebCount }}</span>
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <span class="eb-subtle">—</span>
+                }
+              </td>
+              <td>
+                @for (n of c.notes; track n) {
+                  <span class="eb-badge" [class.eb-badge--masked]="n === 'POLICY'" [title]="note(n).hint">
+                    @if (n === 'POLICY') {
+                      <eb-icon name="mask" [size]="10" />
+                    }
+                    {{ note(n).label }}
+                  </span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
