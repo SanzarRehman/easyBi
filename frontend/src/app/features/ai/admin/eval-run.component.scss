@@ -1,0 +1,122 @@
+.eb-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-4);
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eb-space-1);
+  font-size: var(--eb-fs-sm);
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-2);
+  margin-top: var(--eb-space-2);
+  font-size: var(--eb-fs-sm);
+}
+.bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: var(--eb-space-2);
+  border: 0;
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-surface-3);
+  overflow: hidden;
+  appearance: none;
+  &::-webkit-progress-bar {
+    background: var(--eb-surface-3);
+  }
+  &::-webkit-progress-value {
+    background: var(--eb-accent);
+  }
+  &::-moz-progress-bar {
+    background: var(--eb-accent);
+  }
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--eb-space-3);
+  margin: 0;
+  dt {
+    color: var(--eb-text-3);
+    font-size: var(--eb-fs-xs);
+  }
+  dd {
+    margin: 2px 0 0;
+    overflow-wrap: anywhere;
+  }
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--eb-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-1);
+  padding: var(--eb-space-3) var(--eb-space-4);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius-lg);
+  background: var(--eb-surface);
+}
+.tile__label {
+  color: var(--eb-text-2);
+  font-size: var(--eb-fs-sm);
+}
+.tile__value {
+  font-size: var(--eb-fs-2xl, 1.75rem);
+  line-height: 1.1;
+}
+.tile__hint {
+  color: var(--eb-text-3);
+  font-size: var(--eb-fs-xs);
+}
+.outcome-line {
+  margin: 0;
+  font-size: var(--eb-fs-sm);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: var(--eb-space-4);
+}
+.filter {
+  width: auto;
+  min-width: 150px;
+}
+.question {
+  min-width: 260px;
+}
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--eb-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+}
+.part {
+  font-size: var(--eb-fs-xs);
+}
+.error {
+  max-width: 280px;
+  color: var(--eb-danger);
+  font-size: var(--eb-fs-xs);
+  overflow-wrap: anywhere;
+}
+.small {
+  font-size: var(--eb-fs-xs);
+}

@@ -45,8 +45,8 @@
           <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'upload']"><eb-icon name="upload" [size]="14" /> Upload a file</a>
         } @else if (kind() === 'api') {
           <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'api-import']"><eb-icon name="download" [size]="14" /> Import an endpoint</a>
-        } @else if (kind() === 'copy' && copySource.value(); as source) {
-          <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', source.id]" [queryParams]="{ tab: 'copies' }"><eb-icon name="copy" [size]="14" /> Copy more tables</a>
+        } @else if (kind() === 'copy' && copySource.value()) {
+          <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', copySource.value()!.id]" [queryParams]="{ tab: 'copies' }" data-test="copy-more"><eb-icon name="copy" [size]="14" /> Copy more tables</a>
         }
       </div>
     </header>

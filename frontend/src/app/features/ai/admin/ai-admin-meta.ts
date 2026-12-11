@@ -77,10 +77,3 @@ export const METRIC_TILES: readonly { key: keyof EvalMetrics; label: string; hin
 export function isAiOff(error: unknown): boolean {
   return error instanceof ApiError && error.status === 503;
 }
-
-/** "1 min 5 s" between two instants, or null. */
-export function elapsed(start: string | null | undefined, end: string | null | undefined): number | null {
-  if (!start || !end) return null;
-  const ms = Date.parse(end) - Date.parse(start);
-  return Number.isFinite(ms) && ms >= 0 ? ms : null;
-}
