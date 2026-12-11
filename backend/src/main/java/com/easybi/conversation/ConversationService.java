@@ -2,6 +2,9 @@ package com.easybi.conversation;
 
 import com.easybi.ai.AiGateway;
 import com.easybi.ai.ask.AskApi.AskRequest;
+import com.easybi.ai.ask.AskClarifications;
+import com.easybi.ai.ask.AskClarifications.Chosen;
+import com.easybi.ai.ask.JoinChoice;
 import com.easybi.ai.ask.AskApi.AskResponse;
 import com.easybi.ai.ask.AskApi.PriorTurn;
 import com.easybi.ai.ask.AskService;
@@ -42,7 +45,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Conversations: the history of Ask, private to their owner (everyone else, administrators included, gets 404).
  * Each question is answered by {@link AskService} with the earlier questions and their query definitions as
- * context; answers are stored without result rows. Conversations not touched for
+ * context; answers are stored without result rows. When Ask asks back which join path is meant, the
+ * clarification is stored; the user answers it by id and option, the question is asked again with that path, and
+ * every path chosen in the conversation is used for later questions too. Conversations not touched for
  * {@code easybi.conversations.retention-days} are deleted by a daily job.
  */
 @Service
@@ -57,6 +62,7 @@ public class ConversationService {
 
     private final ConversationRepository repository;
     private final AskService ask;
+    private final AskClarifications clarifications;
     private final AiGateway ai;
     private final WorkspaceAccess access;
     private final DatasetService datasets;
@@ -68,7 +74,8 @@ public class ConversationService {
     private final int retentionDays;
     private final boolean schedulerEnabled;
 
-    public ConversationService(ConversationRepository repository, AskService ask, AiGateway ai,
+    public ConversationService(ConversationRepository repository, AskService ask, AskClarifications clarifications,
+                               AiGateway ai,
                                WorkspaceAccess access, DatasetService datasets, QueryService queries,
                                LibraryService library, AuditService audit, AppClock clock, TransactionTemplate tx,
                                @Value("${easybi.conversations.retention-days:180}") int retentionDays,
@@ -78,6 +85,7 @@ public class ConversationService {
         }
         this.repository = repository;
         this.ask = ask;
+        this.clarifications = clarifications;
         this.ai = ai;
         this.access = access;
         this.datasets = datasets;
@@ -110,35 +118,49 @@ public class ConversationService {
         long workspaceId = request.workspaceId();
         access.require(user, workspaceId, MemberRole.VIEWER, "Workspace");
         checkDataset(user, workspaceId, request.datasetId());
-        Turn turn = askNow(user, workspaceId, question, request.datasetId(), Boolean.TRUE.equals(request.run()),
-                List.of());
+        AskRequest asked = new AskRequest(workspaceId, question, request.datasetId(), false);
+        Turn turn = askNow(user, asked, Boolean.TRUE.equals(request.run()), List.of(), List.of());
         long id = tx.execute(status -> {
             long created = repository.insert(user.id(), workspaceId, title(question));
             repository.addMessage(created, MessageRole.USER, question, null, MessageStatus.SUCCESS, null);
             return created;
         });
-        long answerId = store(id, turn);
+        long answerId = store(user, id, asked, turn, List.of());
         return detail(owned(user, id), new Fresh(answerId, turn.result(), turn.resultError()));
     }
 
     public ConversationDetail post(AppUser user, long id, MessageRequest request) {
         ai.requireEnabled();
         ConversationRow conversation = owned(user, id);
-        String question = question(request == null ? null : request.question());
+        if (request == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Ask a question of at most 1000 characters");
+        }
+        // Answering a clarification: the stored clarification (of this conversation) gives the question and path.
+        Chosen chosen = request.clarificationId() == null ? null
+                : clarifications.choose(user, request.clarificationId(), request.choice(), id);
+        String question = chosen != null ? chosen.question() : question(request.question());
         access.require(user, conversation.workspaceId(), MemberRole.VIEWER, "Workspace");
-        Long datasetId = request.datasetId();
+        Long datasetId = chosen != null ? chosen.datasetId() : request.datasetId();
         checkDataset(user, conversation.workspaceId(), datasetId);
         if (repository.messageCount(id) + 2 > MAX_MESSAGES) {
             throw new ApiException(HttpStatus.CONFLICT, "This conversation is full; start a new one");
         }
         List<PriorTurn> history = history(repository.messages(id));
-        Turn turn = askNow(user, conversation.workspaceId(), question, datasetId, Boolean.TRUE.equals(request.run()),
-                history);
+        List<JoinChoice> choices = new ArrayList<>(clarifications.chosenIn(id));
+        if (chosen != null) {
+            choices.add(chosen.path());
+        }
+        AskRequest asked = new AskRequest(conversation.workspaceId(), question, datasetId, false);
+        Turn turn = askNow(user, asked, Boolean.TRUE.equals(request.run()), history, choices);
         tx.executeWithoutResult(status -> {
             repository.lock(id);
-            repository.addMessage(id, MessageRole.USER, question, null, MessageStatus.SUCCESS, null);
+            if (chosen != null) {
+                clarifications.markChosen(chosen);
+            }
+            repository.addMessage(id, MessageRole.USER, question, null, MessageStatus.SUCCESS, null,
+                    chosen == null ? null : chosen.clarificationId(), chosen == null ? null : chosen.option());
         });
-        long answerId = store(id, turn);
+        long answerId = store(user, id, asked, turn, choices);
         return detail(owned(user, id), new Fresh(answerId, turn.result(), turn.resultError()));
     }
 
@@ -177,6 +199,7 @@ public class ConversationService {
 
     public int cleanup() {
         int deleted = repository.deleteOlderThan(clock.offsetNow().minusDays(retentionDays));
+        clarifications.deleteUnboundOlderThan(clock.offsetNow().minusDays(retentionDays));
         int dangling = library.removeDangling();
         if (deleted > 0 || dangling > 0) {
             log.info("Retention: deleted {} conversation(s) older than {} days and {} stale favorite(s)/recent(s)",
@@ -191,19 +214,26 @@ public class ConversationService {
 
     // ---- helpers ----------------------------------------------------------------------------------------------
 
-    /** The answer to one question: stored as SUCCESS with the draft, or FAILED with the error. */
-    private record Turn(StoredAnswer answer, String error, QueryResult result, String resultError) {
+    /**
+     * The answer to one question: stored as SUCCESS with the draft, or FAILED with the error. {@code response} is the
+     * Ask response (null when it failed): its clarification still carries the verified paths, for storing.
+     */
+    private record Turn(StoredAnswer answer, String error, QueryResult result, String resultError,
+                        AskResponse response) {
+        Turn(StoredAnswer answer, String error, QueryResult result, String resultError) {
+            this(answer, error, result, resultError, null);
+        }
     }
 
     /** The message just created, to which this response attaches the run result. */
     private record Fresh(long messageId, QueryResult result, String resultError) {
     }
 
-    private Turn askNow(AppUser user, long workspaceId, String question, Long datasetId, boolean run,
-                        List<PriorTurn> history) {
+    private Turn askNow(AppUser user, AskRequest request, boolean run, List<PriorTurn> history,
+                        List<JoinChoice> choices) {
         AskResponse response;
         try {
-            response = ask.ask(user, new AskRequest(workspaceId, question, datasetId, false), history);
+            response = ask.ask(user, request, history, choices);
         } catch (ApiException e) {
             if (NOT_RECORDED.contains(e.status())) {
                 throw e;
@@ -215,17 +245,25 @@ public class ConversationService {
                 response.explanation(), response.assumptions(), response.warnings(), response.repairRounds());
         if (!run || response.datasetId() == null) {
             return new Turn(answer, null, null, run && response.clarification() == null
-                    ? "The query was not run because its dataset is only proposed" : null);
+                    ? "The query was not run because its dataset is only proposed" : null, response);
         }
         try {
-            return new Turn(answer, null, queries.run(user, response.query()), null);
+            return new Turn(answer, null, queries.run(user, response.query()), null, response);
         } catch (ApiException e) {
-            return new Turn(answer, null, null, e.getMessage());
+            return new Turn(answer, null, null, e.getMessage(), response);
         }
     }
 
-    private long store(long conversationId, Turn turn) {
-        return repository.addMessage(conversationId, MessageRole.ASSISTANT, null, turn.answer(),
+    /** Stores the answer; a clarification is stored first, so the stored answer carries its id. */
+    private long store(AppUser user, long conversationId, AskRequest asked, Turn turn, List<JoinChoice> choices) {
+        StoredAnswer answer = turn.answer();
+        if (answer != null && turn.response() != null && turn.response().clarification() != null) {
+            AskResponse remembered = clarifications.remember(user, asked, conversationId, choices, turn.response());
+            answer = new StoredAnswer(answer.datasetId(), answer.datasetName(), answer.proposedDataset(),
+                    answer.query(), answer.visual(), answer.title(), answer.explanation(), answer.assumptions(),
+                    answer.warnings(), answer.repairRounds(), remembered.clarification());
+        }
+        return repository.addMessage(conversationId, MessageRole.ASSISTANT, null, answer,
                 turn.answer() == null ? MessageStatus.FAILED : MessageStatus.SUCCESS,
                 turn.error() == null ? null : cap(turn.error(), 1000));
     }
@@ -237,7 +275,8 @@ public class ConversationService {
             MessageView q = messages.get(i);
             MessageView a = messages.get(i + 1);
             if (q.role() == MessageRole.USER && a.role() == MessageRole.ASSISTANT
-                    && a.status() == MessageStatus.SUCCESS && a.answer() != null) {
+                    && a.status() == MessageStatus.SUCCESS && a.answer() != null
+                    && a.answer().clarification() == null) {
                 turns.add(new PriorTurn(q.question(), a.answer().datasetId(), a.answer().query()));
             }
         }
@@ -248,8 +287,7 @@ public class ConversationService {
         List<MessageView> messages = repository.messages(c.id());
         if (fresh != null) {
             messages = messages.stream().map(m -> m.id() != fresh.messageId() ? m
-                    : new MessageView(m.id(), m.role(), m.question(), m.answer(), m.status(), m.error(),
-                            m.createdAt(), fresh.result(), fresh.resultError())).toList();
+                    : m.withResult(fresh.result(), fresh.resultError())).toList();
         }
         return new ConversationDetail(c.id(), c.title(), c.titleCustom(), c.workspaceId(), c.workspaceName(),
                 c.archived(), c.favorite(), c.createdAt(), c.updatedAt(), messages);

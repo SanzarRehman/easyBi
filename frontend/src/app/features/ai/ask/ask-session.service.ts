@@ -11,6 +11,13 @@ export const MAX_QUESTION = 1000;
 
 export type TurnBusy = 'dataset' | 'save' | 'rerun' | null;
 
+/** The answer to a clarification: which stored clarification, the option's index and its words. */
+export interface ClarificationChoice {
+  clarificationId: number;
+  index: number;
+  option: string;
+}
+
 /** One question and its answer, kept for the browser session (never saved on the server). */
 export interface AskTurn {
   id: number;
@@ -27,6 +34,10 @@ export interface AskTurn {
   savedReport: { id: number; name: string } | null;
   /** The answer's proposed dataset was saved in this session. */
   createdDataset: boolean;
+  /** This turn answers a clarification (its question is the clarified question asked again). */
+  choice?: ClarificationChoice | null;
+  /** A clarification turn the user answered: the option chosen. */
+  chosen?: string | null;
   /** Saved conversation this turn belongs to (null / missing for the in-memory side panel). */
   conversationId?: number | null;
   messageId?: number | null;
@@ -58,10 +69,17 @@ export class AskSession {
    * Sends a question to a saved conversation (a new one when `conversationId` is null) and resolves to the
    * conversation, or null when the request failed (the turn then shows why).
    */
-  async askSaved(conversationId: number | null, workspaceId: number, question: string, datasetId: number | null = null): Promise<ConversationDetail | null> {
+  async askSaved(
+    conversationId: number | null,
+    workspaceId: number,
+    question: string,
+    datasetId: number | null = null,
+    choice: ClarificationChoice | null = null,
+  ): Promise<ConversationDetail | null> {
     const id = ++this.nextId;
     const text = question.trim().slice(0, MAX_QUESTION);
     const turn: AskTurn = {
+      choice,
       id,
       conversationId,
       workspaceId,
@@ -79,12 +97,14 @@ export class AskSession {
     const call: Observable<ConversationDetail> =
       conversationId === null
         ? this.conversations.create({ workspaceId, question: text, datasetId, run: true })
-        : this.conversations.ask(conversationId, text, datasetId);
+        : choice
+          ? this.conversations.choose(conversationId, choice.clarificationId, choice.index)
+          : this.conversations.ask(conversationId, text, datasetId);
     try {
       const detail = await firstValueFrom(call);
       const last = lastReply(detail);
       const next = last ? turnFrom(detail, last.question, last.reply, id) : { ...turn, conversationId: detail.id, state: 'failed' as const };
-      this.patch(id, { ...next, id, scopeDatasetId: datasetId });
+      this.patch(id, { ...next, id, scopeDatasetId: datasetId, choice: choice ?? next.choice ?? null });
       return detail;
     } catch (e) {
       this.patch(id, { state: 'failed', error: aiErrorMessage(e) });
@@ -97,7 +117,27 @@ export class AskSession {
     const turn = this.find(turnId);
     if (!turn || turn.state === 'asking' || turn.conversationId === undefined) return null;
     this.turns.update((list) => list.filter((t) => t.id !== turnId));
-    return this.askSaved(turn.conversationId ?? null, turn.workspaceId, turn.question, turn.scopeDatasetId);
+    const choice = turn.choice && turn.choice.index >= 0 ? turn.choice : null;
+    return this.askSaved(turn.conversationId ?? null, turn.workspaceId, turn.question, turn.scopeDatasetId, choice);
+  }
+
+  /**
+   * Answers a clarification turn with option `index`: the server asks the clarified question again with that join
+   * path (it refers to the stored clarification by id, never to a path sent from here). In a saved conversation the
+   * choice and the answer are stored there; resolves to the conversation, or null (side panel, or failure).
+   */
+  async choose(turnId: number, index: number): Promise<ConversationDetail | null> {
+    const turn = this.find(turnId);
+    const c = turn?.answer?.clarification;
+    const option = c?.options?.[index];
+    if (!turn || !c || c.id == null || option === undefined) return null;
+    const choice: ClarificationChoice = { clarificationId: c.id, index, option };
+    this.patch(turnId, { chosen: option });
+    if (turn.conversationId !== undefined) {
+      return this.askSaved(turn.conversationId ?? null, turn.workspaceId, turn.question, turn.scopeDatasetId, choice);
+    }
+    this.ask(turn.workspaceId, turn.question, turn.scopeDatasetId, choice);
+    return null;
   }
 
   turnsOf(conversationId: number): AskTurn[] {
@@ -119,10 +159,11 @@ export class AskSession {
     });
   }
 
-  ask(workspaceId: number, question: string, datasetId: number | null = null): number {
+  ask(workspaceId: number, question: string, datasetId: number | null = null, choice: ClarificationChoice | null = null): number {
     const id = ++this.nextId;
     const turn: AskTurn = {
       id,
+      choice,
       workspaceId,
       scopeDatasetId: datasetId,
       question: question.trim().slice(0, MAX_QUESTION),
@@ -160,7 +201,8 @@ export class AskSession {
   }
 
   private send(turn: AskTurn): void {
-    this.api.ask({ workspaceId: turn.workspaceId, question: turn.question, datasetId: turn.scopeDatasetId, run: true }).subscribe({
+    const choice = turn.choice ? { clarificationId: turn.choice.clarificationId, choice: turn.choice.index } : {};
+    this.api.ask({ workspaceId: turn.workspaceId, question: turn.question, datasetId: turn.scopeDatasetId, run: true, ...choice }).subscribe({
       next: (answer) => this.patch(turn.id, { state: 'done', answer, error: null }),
       error: (e: unknown) => this.patch(turn.id, { state: 'failed', error: aiErrorMessage(e) }),
     });

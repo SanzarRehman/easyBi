@@ -7,11 +7,6 @@ import { IconComponent } from '@shared/components/icon/icon.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { AskTurn } from './ask-session.service';
 
-/** The question asked again with the chosen clarification option appended. */
-export function clarifiedQuestion(question: string, option: string): string {
-  return `${question.trim()} (${option.trim()})`;
-}
-
 /**
  * One answer of the Ask conversation: an AI-generated report draft with its explanation, assumptions, warnings,
  * a live preview and the actions the user's workspace role allows. Clearly marked as AI-generated.
@@ -37,14 +32,19 @@ export class AskAnswerComponent {
   readonly addToDashboard = output<void>();
   readonly createDataset = output<void>();
   readonly retry = output<void>();
-  /** A clarification option was picked: ask again with it. */
-  readonly choose = output<string>();
+  /** A clarification option was picked (its index): the question is asked again with that join path. */
+  readonly choose = output<number>();
 
   protected readonly answer = computed(() => this.turn().answer);
   /** Ask asked back: the question and its options instead of a draft. */
   protected readonly clarification = computed(() => {
     const c = this.answer()?.clarification;
     return c?.question && c.options?.length ? c : null;
+  });
+  /** Options can be chosen once the clarification is stored (it has an id) and not yet answered. */
+  protected readonly canChoose = computed(() => {
+    const c = this.clarification();
+    return !!c && c.id != null && !this.turn().chosen;
   });
   protected readonly visual = computed(() => {
     const a = this.answer();

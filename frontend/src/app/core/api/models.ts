@@ -1157,6 +1157,9 @@ export interface AskRequest {
   question: string;
   datasetId?: number | null;
   run?: boolean;
+  /** Answers a clarification (its `id`): the server asks its question again with option `choice` (0-based). */
+  clarificationId?: number | null;
+  choice?: number | null;
 }
 
 /** A query whose dataset may not exist yet (`datasetId` missing when a dataset is proposed). */
@@ -1356,6 +1359,9 @@ export interface ConversationMessage {
   /** Only in the response that ran it; re-run `answer.query` for stored messages. */
   result?: QueryResult | null;
   resultError?: string | null;
+  /** A USER message answering a clarification: the clarification's id and the option chosen, in words. */
+  clarificationId?: number | null;
+  choice?: string | null;
 }
 
 export interface ConversationDetail {

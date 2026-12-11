@@ -31,6 +31,11 @@ export class ConversationApi {
     return this.http.post<ConversationDetail>(`/api/conversations/${id}/messages`, { question, datasetId, run: true }, { context: readContext() });
   }
 
+  /** Answers a stored clarification of the conversation with the index of the chosen option. */
+  choose(id: number, clarificationId: number, choice: number): Observable<ConversationDetail> {
+    return this.http.post<ConversationDetail>(`/api/conversations/${id}/messages`, { clarificationId, choice, run: true }, { context: readContext() });
+  }
+
   update(id: number, patch: { title?: string; archived?: boolean }, options?: WriteOptions): Observable<ConversationDetail> {
     return this.http.patch<ConversationDetail>(`/api/conversations/${id}`, patch, { context: writeContext(options) });
   }

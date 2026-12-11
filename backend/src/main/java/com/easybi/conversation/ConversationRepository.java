@@ -61,11 +61,18 @@ public class ConversationRepository {
 
     public long addMessage(long conversationId, MessageRole role, String question, StoredAnswer answer,
                            MessageStatus status, String error) {
+        return addMessage(conversationId, role, question, answer, status, error, null, null);
+    }
+
+    /** As above; a USER message answering a clarification also records it and the option chosen. */
+    public long addMessage(long conversationId, MessageRole role, String question, StoredAnswer answer,
+                           MessageStatus status, String error, Long clarificationId, String choice) {
         long id = jdbc.sql("""
-                        insert into conversation_message (conversation_id, role, question, answer, status, error)
-                        values (?, ?, ?, cast(? as jsonb), ?, ?) returning id""")
+                        insert into conversation_message (conversation_id, role, question, answer, status, error,
+                                                          clarification_id, choice)
+                        values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?) returning id""")
                 .params(conversationId, role.name(), question, answer == null ? null : json.writeValueAsString(answer),
-                        status.name(), error)
+                        status.name(), error, clarificationId, choice)
                 .query(Long.class).single();
         jdbc.sql("update conversation set updated_at = now() where id = ?").param(conversationId).update();
         return id;
@@ -73,7 +80,8 @@ public class ConversationRepository {
 
     public List<MessageView> messages(long conversationId) {
         return jdbc.sql("""
-                        select id, role, question, answer::text as answer, status, error, created_at
+                        select id, role, question, answer::text as answer, status, error, created_at,
+                               clarification_id, choice
                         from conversation_message where conversation_id = ? order by id""")
                 .param(conversationId)
                 .query((rs, i) -> message(rs))
@@ -145,6 +153,7 @@ public class ConversationRepository {
         return new MessageView(rs.getLong("id"), MessageRole.valueOf(rs.getString("role")), rs.getString("question"),
                 answer == null ? null : json.readValue(answer, StoredAnswer.class),
                 MessageStatus.valueOf(rs.getString("status")), rs.getString("error"),
-                rs.getObject("created_at", OffsetDateTime.class), null, null);
+                rs.getObject("created_at", OffsetDateTime.class), null, null,
+                (Long) rs.getObject("clarification_id"), rs.getString("choice"));
     }
 }

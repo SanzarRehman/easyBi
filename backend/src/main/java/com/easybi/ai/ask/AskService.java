@@ -158,8 +158,16 @@ public class AskService {
      * are used). The datasets those turns used come first among the candidates, if the caller may still read them.
      */
     public AskResponse ask(AppUser user, AskRequest request, List<PriorTurn> history) {
+        return ask(user, request, history, List.of());
+    }
+
+    /**
+     * As above, with the join paths the user chose when Ask asked back earlier (from stored clarifications only,
+     * latest last): where tables join in several equally short verified ways, the chosen one is used.
+     */
+    public AskResponse ask(AppUser user, AskRequest request, List<PriorTurn> history, List<JoinChoice> choices) {
         ai.admit(user, Feature.ASK);
-        return answer(user, request, history);
+        return answer(user, request, history, choices == null ? List.of() : choices);
     }
 
     /**
@@ -168,7 +176,7 @@ public class AskService {
      */
     public AskResponse askInBackground(AppUser user, AskRequest request) {
         ai.requireEnabled();
-        return answer(user, request, List.of());
+        return answer(user, request, List.of(), List.of());
     }
 
     /**
@@ -182,7 +190,8 @@ public class AskService {
         return retriever.shortlist(QuestionWords.of(question), max, hints.tableIds(), nearest);
     }
 
-    private AskResponse answer(AppUser user, AskRequest request, List<PriorTurn> history) {
+    private AskResponse answer(AppUser user, AskRequest request, List<PriorTurn> history,
+                               List<JoinChoice> choices) {
         if (request == null || request.workspaceId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the workspace to ask in (workspaceId)");
         }
@@ -200,7 +209,7 @@ public class AskService {
                 : history.subList(Math.max(0, history.size() - MAX_HISTORY), history.size());
         // Approved glossary terms in the question: their definitions go to the model, their mapped objects first.
         AskHints hints = glossary.forQuestion(question);
-        String context = context(turns) + AskPrompts.glossary(hints.promptData(), json);
+        String context = context(turns) + AskPrompts.glossary(hints.promptData(), json) + choices(choices);
 
         if (request.datasetId() != null) {
             Dataset dataset = datasets.readable(user, request.datasetId()).dataset();
@@ -231,7 +240,19 @@ public class AskService {
         }
         List<Long> nearest = vector.map(q -> embeddings.nearestTables(q, embeddings.retrieval().vectorPool()))
                 .orElse(List.of());
-        return respond(user, propose(user, workspaceId, question, context, words, hints, nearest, plans), run);
+        return respond(user, propose(user, workspaceId, question, context, words, hints, nearest, plans, choices),
+                run);
+    }
+
+    /** The join paths the user chose, as a data block for the model (so it names the same tables), or "". */
+    private String choices(List<JoinChoice> choices) {
+        if (choices.isEmpty()) {
+            return "";
+        }
+        List<String> paths = choices.stream().map(c -> PromptData.cap(c.description(), 1000)).distinct().toList();
+        return "The user chose how some tables are joined, in the chosen_joins block; when the question needs those "
+                + "tables, name the tables of the chosen path.\n" + PromptData.block("chosen_joins", paths, json)
+                + "\n\n";
     }
 
     /** The conversation so far as a data block, or "" without history. */
@@ -426,7 +447,8 @@ public class AskService {
      * pick falls back to the best-ranked tables and their foreign keys.
      */
     private Outcome<Draft> propose(AppUser user, long workspaceId, String question, String context,
-                                   List<String> words, AskHints hints, List<Long> nearest, Plans plans) {
+                                   List<String> words, AskHints hints, List<Long> nearest, Plans plans,
+                                   List<JoinChoice> choices) {
         List<Candidate> pool = retriever.shortlist(words,
                 Math.max(settings.selectionTables(), settings.maxCandidateTables()), hints.tableIds(), nearest);
         if (pool.isEmpty()) {
@@ -442,13 +464,13 @@ public class AskService {
                                 + "could not be read, so the best matches by search were used");
             }
         }
-        return proposeWithPaths(user, workspaceId, question, context, words, hints, plans, chosen);
+        return proposeWithPaths(user, workspaceId, question, context, words, hints, plans, chosen, choices);
     }
 
     /** Step two: the model names tables and fields; the join tree follows verified relationships. */
     private Outcome<Draft> proposeWithPaths(AppUser user, long workspaceId, String question, String context,
                                             List<String> words, AskHints hints, Plans plans,
-                                            List<Candidate> chosen) {
+                                            List<Candidate> chosen, List<JoinChoice> choices) {
         Map<Long, TableInfo> infos = new LinkedHashMap<>();
         List<Map<String, Object>> data = new ArrayList<>();
         for (Candidate c : chosen) {
@@ -490,7 +512,7 @@ public class AskService {
             }
             Set<String> used = new HashSet<>();
             node.path("fields").forEach(f -> used.add(f.path("tableAlias").asString("")));
-            Plan plan = joins.plan(requested, used, id -> tableName(infos, id));
+            Plan plan = joins.plan(requested, used, id -> tableName(infos, id), choices);
             if (plan.clarification() != null) {
                 return new Draft(null, null, null, null, null, plan.clarification().question(), List.of(),
                         plan.warnings(), plan.clarification());
