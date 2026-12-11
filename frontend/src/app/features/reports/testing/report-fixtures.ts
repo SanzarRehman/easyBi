@@ -117,6 +117,41 @@ export function report(patch: Partial<Report> = {}): Report {
   };
 }
 
+/** A saved report that uses a report formula, "Show value as", Totals and Top N with Others. */
+export function analyticReport(): Report {
+  const r = report();
+  return {
+    ...r,
+    version: {
+      ...r.version,
+      visual: {
+        type: 'COLUMN',
+        options: {
+          v: 1,
+          wells: {
+            category: [{ field: 'proc_name' }],
+            values: [{ field: 'priority', aggregation: 'SUM', modifier: { type: 'PERCENT_OF_TOTAL' } }, { field: 'band_count', aggregation: null }],
+          },
+        },
+      },
+      query: {
+        datasetId: 2,
+        dimensions: [{ field: 'proc_name', timeGrain: null }],
+        measures: [
+          { field: 'priority', aggregation: 'SUM', modifier: { type: 'PERCENT_OF_TOTAL' } },
+          { field: 'band_count', aggregation: null },
+        ],
+        filters: [],
+        sort: [{ field: 'priority__sum__percent_of_total', direction: 'DESC' }],
+        limit: 100,
+        calculatedFields: [{ name: 'band_count', expression: 'COUNT()', label: 'Bands', format: null }],
+        having: [{ field: 'priority__sum__percent_of_total', aggregation: null, operator: 'GT', values: [0.1] }],
+        topN: { field: 'priority__sum__percent_of_total', aggregation: null, n: 5, direction: 'TOP', partitionBy: [], others: true },
+      },
+    },
+  };
+}
+
 export function listItem(patch: Partial<ReportListItem> = {}): ReportListItem {
   return {
     id: 7,

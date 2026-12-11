@@ -30,7 +30,10 @@ export function measureChoices(type: VisualType, wells: Wells, label: (item: Wel
     const item: WellItem = { field: m.field ?? null, aggregation: m.aggregation ?? null, modifier: m.modifier ?? null };
     return { value: resultColumnName(item, 'measure'), label: label(item) };
   });
-  return choices.some((c) => c.value === 'row_count') ? choices : [...choices, { value: ROWS_CHOICE, label: 'Row count' }];
+  // Row count is always the ROWS_CHOICE (field null + COUNT), whether or not it is one of the visual's values, so a
+  // condition on it survives adding or removing Row count from the wells.
+  const rows = choices.findIndex((c) => c.value === 'row_count');
+  return rows >= 0 ? choices.map((c, i) => (i === rows ? { ...c, value: ROWS_CHOICE } : c)) : [...choices, { value: ROWS_CHOICE, label: 'Row count' }];
 }
 
 export function dimensionChoices(type: VisualType, wells: Wells, label: (item: WellItem) => string): DimensionChoice[] {

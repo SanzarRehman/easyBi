@@ -1,4 +1,4 @@
-import { Dataset, DatasetSuggestion } from '@core/api/models';
+import { CalculatedFieldView, Dataset, DatasetSuggestion } from '@core/api/models';
 import { PROC_JOIN, TASK, sf } from './dataset-fixtures.spec-helper';
 import {
   addManualJoin,
@@ -10,6 +10,9 @@ import {
   emptyDraft,
   fieldKey,
   fieldsFromSuggested,
+  formulaRequest,
+  putFormula,
+  removeFormula,
   joinColumnsText,
   openSuggestions,
   removeTable,
@@ -182,5 +185,57 @@ describe('dataset draft', () => {
     expect(cardinalityLabel('ONE_TO_MANY')).toBe('one → many');
     expect(cardinalityLabel(null)).toBe('');
     expect(joinColumnsText([{ parentColumn: 'a', childColumn: 'b' }])).toBe('a = b');
+  });
+  describe('calculated fields', () => {
+    const view: CalculatedFieldView = {
+      name: 'ratio',
+      label: 'Ratio',
+      description: 'Share',
+      expression: 'SUM([priority]) / COUNT()',
+      role: 'MEASURE',
+      aggregation: 'NONE',
+      format: 'PERCENT',
+      dataType: 'NUMBER',
+      kind: 'AGGREGATE',
+      references: ['priority'],
+      access: 'VISIBLE',
+      error: null,
+    };
+    const saved: Dataset = { ...dataset, calculatedFields: [view] };
+
+    it('loads them and always sends the whole list', () => {
+      expect(emptyDraft(5).calculatedFields).toEqual([]);
+      expect(buildRequest(draftFromDataset(dataset)).calculatedFields).toEqual([]);
+      const d = draftFromDataset(saved);
+      expect(d.calculatedFields[0]).toEqual(jasmine.objectContaining({ name: 'ratio', kind: 'AGGREGATE', dataType: 'NUMBER', error: null }));
+      expect(buildRequest(d).calculatedFields).toEqual([
+        { name: 'ratio', label: 'Ratio', description: 'Share', expression: 'SUM([priority]) / COUNT()', role: 'MEASURE', aggregation: 'NONE', format: 'PERCENT' },
+      ]);
+    });
+
+    it('sends a blank label as the name and a blank description as null', () => {
+      const d = draftFromDataset(saved);
+      expect(formulaRequest({ ...d.calculatedFields[0], label: ' ', description: '  ' })).toEqual(jasmine.objectContaining({ label: 'ratio', description: null }));
+    });
+
+    it('adds, replaces and removes formulas, resetting what the server knew', () => {
+      const d = draftFromDataset(saved);
+      const f = { name: 'big', label: 'Big', description: null, expression: '[priority] > 5', role: null, aggregation: null, format: null };
+      const added = putFormula(d, null, f);
+      expect(added.calculatedFields.map((c) => c.name)).toEqual(['ratio', 'big']);
+      expect(added.calculatedFields[1]).toEqual({ ...f, dataType: null, kind: null, access: null, error: null });
+      const replaced = putFormula(added, 'ratio', { ...f, name: 'ratio', expression: 'COUNT()' });
+      expect(replaced.calculatedFields[0]).toEqual(jasmine.objectContaining({ name: 'ratio', expression: 'COUNT()', kind: null }));
+      expect(removeFormula(replaced, 'ratio').calculatedFields.map((c) => c.name)).toEqual(['big']);
+    });
+
+    it('takes type, kind and errors from validation', () => {
+      const d = putFormula(draftFromDataset(saved), null, { name: 'big', label: 'Big', description: null, expression: '[x]', role: null, aggregation: null, format: null });
+      const error = { code: 'UNKNOWN_FIELD', message: 'Unknown field x', path: null, field: 'x', position: 0, length: 3 };
+      const v = applyValidation(d, { fields: dataset.fields, calculatedFields: [view, { ...view, name: 'big', kind: null, dataType: null, access: 'VISIBLE', error }] });
+      expect(v.calculatedFields[0]).toBe(d.calculatedFields[0]);
+      expect(v.calculatedFields[1]).toEqual(jasmine.objectContaining({ access: 'VISIBLE', error }));
+      expect(applyValidation(v, { fields: dataset.fields, calculatedFields: [{ ...view, name: 'big', kind: null, dataType: null, error }] })).toBe(v);
+    });
   });
 });
