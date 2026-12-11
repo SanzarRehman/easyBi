@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.easybi.SemanticTestSupport;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,10 @@ class BundleIT extends SemanticTestSupport {
 
     /** A dataset, a published report, a published dashboard with a filter, and access policies. */
     private void content() {
-        long dataset = createDataset(admin, ordersDataset("LEFT"));
+        Map<String, Object> request = new HashMap<>(ordersDataset("LEFT"));
+        request.put("calculatedFields", List.of(Map.of("name", "doubled", "label", "Doubled",
+                "expression", "[total_amount] * 2", "format", "CURRENCY")));
+        long dataset = createDataset(admin, request);
         assertThat(post(admin, "/api/datasets/" + dataset + "/publish", Map.of()).getResponse().getStatus())
                 .isLessThan(300);
         long report = publishedReport(report(workspace, dataset, "Revenue", "BAR"));
@@ -77,6 +81,12 @@ class BundleIT extends SemanticTestSupport {
         assertThat(dataset.get("key").asString()).startsWith(wsKey + ".");
         assertThat(dataset.get("tables").get(0).get("connection").asString()).isEqualTo("test");
         assertThat(dataset.get("status").asString()).isEqualTo("PUBLISHED");
+        JsonNode doubled = dataset.get("calculatedFields").get(0);
+        assertThat(doubled.get("name").asString()).isEqualTo("doubled");
+        assertThat(doubled.get("expression").asString()).isEqualTo("[total_amount] * 2");
+        assertThat(doubled.get("role").asString()).isEqualTo("MEASURE");
+        assertThat(doubled.get("aggregation").asString()).isEqualTo("SUM");
+        assertThat(doubled.get("format").asString()).isEqualTo("CURRENCY");
         JsonNode report = bundle.get("reports").get(0);
         assertThat(report.get("dataset").asString()).isEqualTo(dataset.get("key").asString());
         assertThat(report.get("published").asBoolean()).isTrue();
@@ -124,14 +134,28 @@ class BundleIT extends SemanticTestSupport {
                 .isEqualTo(copyReport);
         assertThat(dashboardDetail.get("version").get("filters").get(0).get("appliesTo").get(0).asLong())
                 .isEqualTo(copyDataset);
-        assertThat(body(get(admin, "/api/datasets/" + copyDataset), 200).get("status").asString())
-                .isEqualTo("PUBLISHED");
+        JsonNode copiedDataset = body(get(admin, "/api/datasets/" + copyDataset), 200);
+        assertThat(copiedDataset.get("status").asString()).isEqualTo("PUBLISHED");
+        assertThat(copiedDataset.get("calculatedFields").get(0).get("expression").asString())
+                .isEqualTo("[total_amount] * 2");
         assertThat(body(get(admin, "/api/workspaces/" + copyWs), 200).get("members"))
                 .extracting(m -> m.get("username").asString()).contains(memberName);
 
         JsonNode again = body(upload(mvc, admin, IMPORT, "mode=APPLY&includeMembers=true", "bundle.json", copy),
                 200);
         assertThat(again.get("plan")).extracting(r -> r.get("action").asString()).containsOnly("UNCHANGED");
+
+        // A changed formula is a dataset update.
+        byte[] tripled = text(copy).replace("[total_amount] * 2", "[total_amount] * 3")
+                .getBytes(StandardCharsets.UTF_8);
+        JsonNode recalculated = body(upload(mvc, admin, IMPORT, "mode=APPLY", "bundle.json", tripled), 200);
+        assertThat(recalculated.get("plan")).filteredOn(r -> r.get("objectType").asString().equals("DATASET"))
+                .singleElement().satisfies(r -> {
+                    assertThat(r.get("action").asString()).isEqualTo("UPDATE");
+                    assertThat(r.get("changes").toString()).contains("calculatedFields");
+                });
+        assertThat(body(get(admin, "/api/datasets/" + copyDataset), 200).get("calculatedFields").get(0)
+                .get("expression").asString()).isEqualTo("[total_amount] * 3");
 
         // A changed report gets a new version, not a new report.
         byte[] renamed = text(copy).replace("\"Revenue\"", "\"Revenue by status\"").getBytes(StandardCharsets.UTF_8);

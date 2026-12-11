@@ -10,9 +10,11 @@ import com.easybi.dashboard.DashboardApi.DashboardFilter;
 import com.easybi.dashboard.DashboardApi.DashboardRequest;
 import com.easybi.dashboard.DashboardApi.Layout;
 import com.easybi.dashboard.DashboardService;
+import com.easybi.dataset.DatasetApi.CalculatedFieldRequest;
 import com.easybi.dataset.DatasetApi.DatasetRequest;
 import com.easybi.dataset.DatasetApi.FieldRequest;
 import com.easybi.dataset.DatasetApi.TableRequest;
+import com.easybi.dataset.DatasetModel.CalculatedField;
 import com.easybi.dataset.DatasetModel.DatasetField;
 import com.easybi.dataset.DatasetModel.DatasetTable;
 import com.easybi.dataset.DatasetModel.Status;
@@ -140,7 +142,8 @@ class BundleContentImporter {
     private Outcome dataset(ImportRun run, AppUser user, Dataset d) {
         ContentKeys.check(d.key(), "A dataset key");
         long workspaceId = keys.require(Kind.WORKSPACE, d.workspace());
-        DatasetRequest request = new DatasetRequest(workspaceId, d.name(), d.description(), tables(d), fields(d));
+        DatasetRequest request = new DatasetRequest(workspaceId, d.name(), d.description(), tables(d), fields(d),
+                calculated(d));
         Optional<Long> existing = keys.id(Kind.DATASET, d.key());
         long id;
         Outcome outcome;
@@ -155,12 +158,14 @@ class BundleContentImporter {
                 throw new ApiException(HttpStatus.CONFLICT,
                         "Dataset " + d.key() + " belongs to another workspace here");
             }
-            var wanted = resolver.resolve(request);
+            var wanted = resolver.resolve(request, current.calculatedFields());
             List<String> changes = new ArrayList<>();
             diff(changes, "name", current.name(), d.name() == null ? null : d.name().strip());
             diff(changes, "description", blank(current.description()), blank(d.description()));
             diff(changes, "tables", tableShape(current.tables()), tableShape(wanted.tables()));
             diff(changes, "fields", fieldShape(current.fields()), fieldShape(wanted.fields()));
+            diff(changes, "calculatedFields", calculatedShape(current.calculatedFields()),
+                    calculatedShape(wanted.calculatedFields()));
             if (!changes.isEmpty()) {
                 datasets.update(user, id, request);
             }
@@ -193,6 +198,23 @@ class BundleContentImporter {
                 .map(f -> new FieldRequest(f.name(), f.tableAlias(), f.column(), f.label(), f.description(),
                         f.role(), f.aggregation(), f.format()))
                 .toList();
+    }
+
+    /** Null (absent in the bundle) keeps the dataset's current calculated fields. */
+    private static List<CalculatedFieldRequest> calculated(Dataset d) {
+        if (d.calculatedFields() == null) {
+            return null;
+        }
+        return d.calculatedFields().stream()
+                .map(c -> new CalculatedFieldRequest(c.name(), c.label(), c.description(), c.expression(), c.role(),
+                        c.aggregation(), c.format()))
+                .toList();
+    }
+
+    static List<List<Object>> calculatedShape(List<CalculatedField> fields) {
+        return fields.stream().map(c -> List.<Object>of(c.name(), Objects.toString(c.label()),
+                Objects.toString(blank(c.description())), c.expression(), Objects.toString(c.role()),
+                Objects.toString(c.aggregation()), Objects.toString(c.format()))).toList();
     }
 
     /** What makes two dataset table lists the same, ignoring catalog state. */

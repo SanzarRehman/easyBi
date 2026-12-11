@@ -76,8 +76,9 @@ public final class BundleModel {
     public record Member(String username, MemberRole role) {
     }
 
+    /** {@code calculatedFields}: absent keeps a dataset's current ones on import; an empty list removes them. */
     public record Dataset(String key, String workspace, String name, String description, Status status,
-                          List<DatasetTable> tables, List<Field> fields) {
+                          List<DatasetTable> tables, List<Field> fields, List<CalculatedField> calculatedFields) {
     }
 
     /** The first table is the base table; joined tables name their parent by alias. */
@@ -87,6 +88,11 @@ public final class BundleModel {
 
     public record Field(String name, String tableAlias, String column, String label, String description,
                         FieldRole role, Aggregation aggregation, FieldFormat format) {
+    }
+
+    /** A formula over the dataset's fields ({@code [name]}), in EasyBI's expression language: never SQL. */
+    public record CalculatedField(String name, String label, String description, String expression, FieldRole role,
+                                  Aggregation aggregation, FieldFormat format) {
     }
 
     /** The report's latest version. {@code query} has no datasetId: {@code dataset} is the dataset's key. */

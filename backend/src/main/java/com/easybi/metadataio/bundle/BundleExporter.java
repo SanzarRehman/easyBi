@@ -229,8 +229,12 @@ public class BundleExporter {
             fields.add(new Field(f.name(), f.tableAlias(), f.column(), f.label(), f.description(), f.role(),
                     f.aggregation(), f.format()));
         }
+        List<BundleModel.CalculatedField> calculated = d.calculatedFields().stream()
+                .map(c -> new BundleModel.CalculatedField(c.name(), c.label(), c.description(), c.expression(),
+                        c.role(), c.aggregation(), c.format()))
+                .toList();
         return new Dataset(keys.key(Kind.DATASET, id), workspaceKey, d.name(), d.description(), d.status(), tables,
-                fields);
+                fields, calculated.isEmpty() ? null : calculated);
     }
 
     private Optional<Report> report(AppUser user, String workspaceKey, long id) {

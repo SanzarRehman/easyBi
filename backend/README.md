@@ -1125,7 +1125,9 @@ A JSON document (`easybi-bundle.json`), written without empty values:
  "datasets": [{"key", "workspace", "name", "description", "status",
                "tables": [{"alias", "connection", "schema", "table", "parentAlias", "joinType", "cardinality",
                            "joinColumns": [{"parentColumn", "childColumn"}]}],
-               "fields": [{"name", "tableAlias", "column", "label", "description", "role", "aggregation", "format"}]}],
+               "fields": [{"name", "tableAlias", "column", "label", "description", "role", "aggregation", "format"}],
+               "calculatedFields": [{"name", "label", "description", "expression", "role", "aggregation",
+                                     "format"}]}],
  "reports": [{"key", "workspace", "name", "description", "dataset": "<dataset key>", "visual": {…},
               "query": {… without datasetId}, "published": true}],
  "dashboards": [{"key", "workspace", "name", "description",
@@ -1159,6 +1161,9 @@ dashboards, glossary mappings.
 - Objects are matched by key. A new one is created and given the bundle's key; an existing one gets a new revision
   (dataset) or version (report, dashboard) only when it differs, and must be in the same workspace (else
   `CONFLICT`). A different object with the same name is a `CONFLICT`.
+- A dataset's `calculatedFields` are formulas in EasyBI's expression language (`[field]` references), never SQL,
+  and are checked like those saved in the app. Left out of a dataset, they keep the target's current ones; an empty
+  list removes them. A changed formula makes the dataset an `UPDATE` (`changes` lists `calculatedFields`).
 - `published` objects are published after import. A dataset whose joins no verified relationship backs is left as a
   draft with a note (`Left as a draft: …`), since publishing it would need an acknowledgement in the app.
 - Glossary terms follow the glossary rules (`asApproved`). Policies are matched by table, column (and attribute)
