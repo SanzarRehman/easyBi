@@ -215,7 +215,7 @@ public class CopyService {
         }
     }
 
-    private void readRows(Connection c, SqlDialect dialect, Source source, List<ColumnSpec> columns, long rowLimit,
+    void readRows(Connection c, SqlDialect dialect, Source source, List<ColumnSpec> columns, long rowLimit,
                           long budget, Stats stats, StoreLoader.RowSink sink) throws SQLException {
         String sql = select(dialect, source, columns, rowLimit + 1);
         try (PreparedStatement st = c.prepareStatement(sql, ResultSet.TYPE_FORWARD_ONLY,
@@ -343,7 +343,7 @@ public class CopyService {
                 .query(Long.class).single();
     }
 
-    private static final class Stats {
+    static final class Stats {
         long bytes;
         boolean truncated;
     }

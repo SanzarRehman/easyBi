@@ -69,6 +69,7 @@ abstract class MySqlFamilySupport extends ConnectionTestSupport {
                 # orders with the customer's region
                 select o.order_id, c.`region`, o.amount
                 from orders o join customer c on c.cust_id = o.customer_ref -- trailing comment""");
+        copiesWorkOn(id, key, "shop");
 
         long orders = tableOf(key, "shop", "orders");
         JsonNode table = body(get(admin, "/api/catalog/tables/" + orders), 200);

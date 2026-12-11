@@ -336,4 +336,52 @@ public abstract class ConnectionTestSupport extends SemanticTestSupport {
                 .as("scans leave custom SQL tables alone").isEqualTo("ACTIVE");
         assertThat(delete(admin, "/api/virtual-tables/" + id + "?force=true")).hasStatus(204);
     }
+
+    /** Import mode: the fixture's tables copied into the managed store, with their types, and queried there. */
+    protected void copiesWorkOn(long connectionId, String key, String schema) {
+        scanNow(key);
+        long copyId = 0;
+        for (String table : List.of("orders", "customer")) {
+            JsonNode started = body(post(admin, "/api/connections/" + connectionId + "/copy/tables",
+                    Map.of("sourceTableId", tableOf(key, schema, table))), 202);
+            copyId = started.get("connectionId").asLong();
+            JsonNode run = started;
+            for (int i = 0; i < 600 && run.get("status").asString().equals("RUNNING"); i++) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                run = body(get(admin, "/api/connections/" + copyId + "/runs/" + started.get("id").asLong()), 200);
+            }
+            assertThat(run.get("status").asString()).as(run.toString()).isEqualTo("SUCCEEDED");
+        }
+        JsonNode orders = body(get(admin, "/api/connections/" + copyId + "/tables/orders"), 200);
+        assertThat(orders.get("rowCount").asLong()).isEqualTo(4);
+        assertThat(orders.get("columns")).extracting(c -> c.get("name").asString() + ":" + c.get("type").asString())
+                .startsWith("order_id:INTEGER", "customer_ref:INTEGER", "order_date:DATE", "amount:NUMBER",
+                        "note:TEXT");
+        boolean timestamps = orders.get("columns").size() > 5;
+        JsonNode customer = body(get(admin, "/api/connections/" + copyId + "/tables/customer"), 200);
+        assertThat(customer.get("columns").get(4).get("type").asString()).isEqualTo("BOOLEAN");
+        String copyKey = body(get(admin, "/api/connections/" + copyId), 200).get("key").asString();
+        long copied = tableOf(copyKey, "conn_" + copyKey, "orders");
+        long dataset = createDataset(admin, Map.of("workspaceId", workspace, "name", unique("Copied"), "tables",
+                List.of(Map.of("alias", "orders", "tableId", copied), Map.of("alias", "customer", "tableId",
+                        tableOf(copyKey, "conn_" + copyKey, "customer"), "parentAlias", "orders", "joinType", "LEFT",
+                        "cardinality", "MANY_TO_ONE", "joinColumns", List.of(Map.of("parentColumn", "customer_ref",
+                                "childColumn", "cust_id"))))));
+        Map<String, Object> byRegion = q(dataset, List.of(dim("region")),
+                List.of(Map.of("field", "amount", "aggregation", "SUM")), List.of());
+        byRegion.put("sort", List.of(Map.of("field", "region", "direction", "ASC")));
+        assertThat(plainRows(query(admin, byRegion))).containsExactly(List.of("NORTH", "180"),
+                List.of("SOUTH", "70"));
+        if (timestamps) {
+            assertThat(orders.get("columns").get(5).get("type").asString()).isEqualTo("TIMESTAMP");
+            assertThat(plainRows(query(admin, q(dataset, List.of(dim("created_at")), List.of(), List.of(
+                    filter("order_id", "EQ", 1)))))).containsExactly(List.of("2024-01-15 10:00:00"));
+        }
+        assertThat(delete(admin, "/api/connections/" + copyId + "/tables/orders?force=true")).hasStatus(204);
+        assertThat(delete(admin, "/api/connections/" + copyId + "/tables/customer?force=true")).hasStatus(204);
+    }
 }

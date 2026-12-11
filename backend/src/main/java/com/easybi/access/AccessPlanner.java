@@ -175,7 +175,7 @@ public class AccessPlanner {
     }
 
     /** HIDE beats MASK_FULL beats MASK_LAST4. */
-    static ColumnAction stricter(ColumnAction a, ColumnAction b) {
+    public static ColumnAction stricter(ColumnAction a, ColumnAction b) {
         return a.ordinal() <= b.ordinal() ? a : b;
     }
 

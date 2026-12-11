@@ -83,5 +83,6 @@ class SqlServerConnectorIT extends ConnectionTestSupport {
         customSqlTablesWorkOn(id, created.get("key").asString(), "shop", """
                 select o.order_id, c.[region], o.amount -- orders with the customer's region
                 from shop.orders o join shop.customer c on c.cust_id = o.customer_ref""");
+        copiesWorkOn(id, created.get("key").asString(), "shop");
     }
 }
