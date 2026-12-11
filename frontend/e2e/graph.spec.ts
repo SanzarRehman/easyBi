@@ -48,7 +48,9 @@ test.describe('relationships, join paths, lineage and profiling (steward)', () =
     await page.locator('[data-test="rel-create"]').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'New relationship' })).toBeVisible();
-    await pickTable(page, '#rel-source', CALENDAR.schema, CALENDAR.name);
+    // The page's table filter pre-fills the source table; pick it only when the dialog asks for it.
+    if (await dialog.locator('input#rel-source').count()) await pickTable(page, '#rel-source', CALENDAR.schema, CALENDAR.name);
+    await expect(dialog).toContainText(`${CALENDAR.schema}.${CALENDAR.name}`);
     await pickTable(page, '#rel-target', CALENDAR.schema, CALENDAR.name);
     await dialog.locator('#rel-s0').selectOption('key');
     await dialog.locator('#rel-t0').selectOption('name');
@@ -59,21 +61,23 @@ test.describe('relationships, join paths, lineage and profiling (steward)', () =
     const remove = page.getByRole('button', { name: `Delete ${MANUAL}`, exact: true });
     await expect(remove).toBeVisible();
     await remove.click();
-    await page.locator('[data-test="confirm-action"]').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(page.getByText('Relationship deleted.')).toBeVisible();
     await expect(remove).toHaveCount(0);
   });
 
   test('finds the join path between two tables', async ({ page }) => {
     await page.goto('/catalog/graph?tab=join-path');
-    await expect(page.locator('[data-test="graph-state"], [data-test="graph-down"]').first()).toBeVisible();
+    await expect(page.locator('#jp-from')).toBeVisible();
     await pickTable(page, '#jp-from', APPDEF.schema, APPDEF.name);
     await pickTable(page, '#jp-to', RESOURCE.schema, RESOURCE.name);
     await page.locator('[data-test="jp-find"]').click();
     const result = page.locator('[data-test="jp-result"]');
     await expect(result).toBeVisible();
-    await expect(result.locator('[data-test="hop-0"]')).toContainText('act_app_deployment');
-    await expect(result.locator('[data-test="hop-1"]')).toContainText(RESOURCE.name);
+    await expect(result).toContainText('2 joins');
+    await expect(result).toContainText(/bpa_final_1\.act_app_deployment(?!_)/);
+    await expect(result.locator('[data-test="hop-0"]')).toContainText('deployment_id_ = id_');
+    await expect(result.locator('[data-test="hop-1"]')).toContainText('id_ = deployment_id_');
   });
 
   test('shows lineage and impact on a table', async ({ page }) => {
