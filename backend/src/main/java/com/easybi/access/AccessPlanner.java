@@ -41,9 +41,23 @@ public class AccessPlanner {
         }
     }
 
+    /**
+     * {@code sourceSql} is the SELECT of a custom SQL table (object type VIRTUAL), which queries read as a derived
+     * table instead of {@code schema.table}; null for every other table.
+     */
     public record TableAccessPlan(long tableId, String schema, String table, List<PlannedColumn> columns,
                                   List<String> hiddenColumns, List<RowFilter> rowFilters, boolean noRows,
-                                  String noRowsReason) {
+                                  String noRowsReason, String sourceSql) {
+
+        public TableAccessPlan(long tableId, String schema, String table, List<PlannedColumn> columns,
+                               List<String> hiddenColumns, List<RowFilter> rowFilters, boolean noRows,
+                               String noRowsReason) {
+            this(tableId, schema, table, columns, hiddenColumns, rowFilters, noRows, noRowsReason, null);
+        }
+
+        public boolean virtual() {
+            return sourceSql != null;
+        }
     }
 
     private final JdbcClient jdbc;
@@ -61,14 +75,19 @@ public class AccessPlanner {
 
     public TableAccessPlan plan(AppUser user, long tableId) {
         TableRef table = jdbc.sql("""
-                        select t.canonical_id, s.name as schema_name, t.name
+                        select t.canonical_id, s.name as schema_name, t.name, t.object_type, v.sql_text
                         from bi_table t join bi_schema s on s.id = t.schema_id
+                        left join bi_virtual_table v on v.catalog_table_id = t.id
                         where t.id = ? and t.status = 'ACTIVE'""")
                 .param(tableId)
                 .query((rs, i) -> new TableRef(rs.getString("canonical_id"), rs.getString("schema_name"),
-                        rs.getString("name")))
+                        rs.getString("name"), rs.getString("object_type"), rs.getString("sql_text")))
                 .optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Table not found"));
+        if ("VIRTUAL".equals(table.objectType()) && table.sql() == null) {
+            throw new ApiException(HttpStatus.CONFLICT, "The custom SQL table " + table.schema() + "."
+                    + table.name() + " no longer exists. Update the dataset.");
+        }
 
         Map<String, ColumnAction> columnActions = new HashMap<>();
         for (ColumnPolicy policy : policies.enabledColumnPolicies(table.canonicalId())) {
@@ -117,13 +136,13 @@ public class AccessPlanner {
             }
         }
         return new TableAccessPlan(tableId, table.schema(), table.name(), List.copyOf(columns), List.copyOf(hidden),
-                List.copyOf(filters), noRows, reason);
+                List.copyOf(filters), noRows, reason, table.sql());
     }
 
     private static boolean exempt(AppUser user, Set<Role> exemptRoles) {
         return exemptRoles.stream().anyMatch(user::hasRole);
     }
 
-    private record TableRef(String canonicalId, String schema, String name) {
+    private record TableRef(String canonicalId, String schema, String name, String objectType, String sql) {
     }
 }

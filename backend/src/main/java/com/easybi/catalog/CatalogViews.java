@@ -13,9 +13,12 @@ public final class CatalogViews {
                            ScanJobView lastScan) {
     }
 
-    /** {@code connection*}: the data connection the schema belongs to (null only for orphaned catalog rows). */
+    /**
+     * {@code connection*}: the data connection the schema belongs to (null only for orphaned catalog rows);
+     * {@code connectionKey} is always set. {@code views} counts views and custom SQL tables.
+     */
     public record SchemaView(long id, String name, String comment, long tables, long views, Long connectionId,
-                             String connectionName, String connectionType) {
+                             String connectionName, String connectionType, String connectionKey) {
     }
 
     public record Page<T>(List<T> items, int page, int size, long total) {

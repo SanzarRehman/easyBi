@@ -13,6 +13,8 @@ import com.easybi.connector.LiveDatabaseConnector;
 import com.easybi.connector.PostgresConnector;
 import com.easybi.connector.TestResult;
 import com.easybi.connector.dialect.PostgresDialect;
+import com.easybi.connector.dialect.SqlDialect;
+import com.easybi.connector.dialect.SqlServerDialect;
 import com.easybi.dataset.DatasetModel.Dataset;
 import com.easybi.datastore.ManagedStore;
 import com.easybi.source.SourceProperties;
@@ -31,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
+import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -112,6 +115,41 @@ public class SourceRegistry implements DisposableBean {
             return open(connection, live);
         });
         return pool.handle();
+    }
+
+    /** Work on one JDBC connection of a source, inside a read-only transaction. */
+    @FunctionalInterface
+    public interface ReadOnlyWork<T> {
+        T run(Connection connection, SqlDialect dialect) throws SQLException;
+    }
+
+    /**
+     * Runs {@code work} on one pooled connection of the source inside an explicit read-only transaction (on
+     * PostgreSQL and MySQL; SQL Server has none, so it relies on its read-only login) that is always rolled back,
+     * whatever the work did. The pool's own guarantees (read-only sessions, statement timeout) apply as well.
+     */
+    public <T> T inReadOnlyTransaction(DataConnection connection, ReadOnlyWork<T> work) throws SQLException {
+        SourceHandle handle = forConnection(connection);
+        DataSource dataSource = types.require(connection.type()) instanceof ImportConnector
+                ? store.readerDataSource() : pools.get(connection.id()).dataSource();
+        try (Connection c = dataSource.getConnection()) {
+            boolean autoCommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                if (!(handle.dialect() instanceof SqlServerDialect)) {
+                    try (Statement s = c.createStatement()) {
+                        s.execute("set transaction read only");
+                    }
+                }
+                return work.run(c, handle.dialect());
+            } finally {
+                try {
+                    c.rollback();
+                } finally {
+                    c.setAutoCommit(autoCommit);
+                }
+            }
+        }
     }
 
     /** Whether the connection is a live database (as opposed to imported data). */

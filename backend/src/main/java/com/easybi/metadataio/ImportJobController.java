@@ -26,9 +26,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class ImportJobController {
 
     private final ImportJobRepository jobs;
+    private final MetadataProperties properties;
 
-    public ImportJobController(ImportJobRepository jobs) {
+    public ImportJobController(ImportJobRepository jobs, MetadataProperties properties) {
         this.jobs = jobs;
+        this.properties = properties;
+    }
+
+    /** The import and export limits, so a client can check a file before sending it. */
+    public record Limits(int maxImportMb, int maxImportRows, int maxExportRows) {
+    }
+
+    @GetMapping("/limits")
+    public Limits limits() {
+        return new Limits(properties.maxImportMb(), properties.maxImportRows(), properties.maxExportRows());
     }
 
     @GetMapping

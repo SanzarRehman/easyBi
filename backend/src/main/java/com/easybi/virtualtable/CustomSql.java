@@ -85,11 +85,29 @@ public final class CustomSql {
         }
         Flavor flavor = flavor(dialect);
         String text = withoutTrailingSemicolons(sql);
+        // A reading in which a quote or comment never closes cannot be the engine's (it would refuse the text), so
+        // it is skipped; every reading that does tokenize must pass.
+        ApiErrorsException unreadable = null;
+        int readable = 0;
         for (boolean backslash : new boolean[] {false, true}) {
-            checkTokens(tokens(text, flavor, backslash));
+            List<Token> tokens;
+            try {
+                tokens = tokens(text, flavor, backslash);
+            } catch (ApiErrorsException e) {
+                if (!"INVALID_SQL".equals(e.errors().getFirst().code())) {
+                    throw e;
+                }
+                unreadable = unreadable == null ? e : unreadable;
+                continue;
+            }
+            readable++;
+            checkTokens(tokens);
+        }
+        if (readable == 0) {
+            throw unreadable;
         }
         checkParameters(text);
-        List<String> tables = parse(text, flavor);
+        List<String> tables = parse(withoutComments(text, flavor), flavor);
         return new Checked(text, tables);
     }
 
@@ -180,6 +198,53 @@ public final class CustomSql {
             }
         }
         return tokens;
+    }
+
+    /** The text with every comment blanked out (same length), for the parser, which knows fewer comment styles. */
+    static String withoutComments(String sql, Flavor flavor) {
+        StringBuilder out = new StringBuilder(sql);
+        int n = sql.length();
+        int i = 0;
+        boolean backslash = flavor == Flavor.MYSQL;
+        while (i < n) {
+            char c = sql.charAt(i);
+            int end;
+            if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-'
+                    && (flavor != Flavor.MYSQL || i + 2 >= n || Character.isWhitespace(sql.charAt(i + 2)))) {
+                end = lineEnd(sql, i);
+                blank(out, i, end);
+            } else if (c == '#' && flavor == Flavor.MYSQL) {
+                end = lineEnd(sql, i);
+                blank(out, i, end);
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                end = commentEnd(sql, i, flavor != Flavor.MYSQL);
+                blank(out, i, end);
+            } else if (c == '\'' || c == '"' && flavor == Flavor.MYSQL) {
+                end = stringEnd(sql, i, c, backslash);
+            } else if (c == '"') {
+                end = stringEnd(sql, i, '"', false);
+            } else if (c == '`' && flavor == Flavor.MYSQL) {
+                end = stringEnd(sql, i, '`', false);
+            } else if (c == '[' && flavor == Flavor.SQLSERVER) {
+                end = stringEnd(sql, i, ']', false);
+            } else if (c == '$' && flavor == Flavor.POSTGRES && dollarTag(sql, i) != null) {
+                String tag = dollarTag(sql, i);
+                int close = sql.indexOf(tag, i + tag.length());
+                end = close < 0 ? n : close + tag.length();
+            } else {
+                end = i + 1;
+            }
+            i = end;
+        }
+        return out.toString();
+    }
+
+    private static void blank(StringBuilder out, int from, int to) {
+        for (int k = from; k < to; k++) {
+            if (out.charAt(k) != '\n') {
+                out.setCharAt(k, ' ');
+            }
+        }
     }
 
     private static int lineEnd(String sql, int from) {
@@ -298,10 +363,15 @@ public final class CustomSql {
      * own and leave the named-parameter parser outside any quote once it ends.
      */
     private static void checkParameters(String sql) {
-        String probe = sql + "\n= :easybi_probe";
-        if (!NamedParameterUtils.parseSqlStatementIntoString(probe).equals(sql + "\n= ?")) {
+        if (!NamedParameterUtils.parseSqlStatementIntoString(sql).equals(sql)) {
             throw error("PARAMETERS_NOT_ALLOWED", "Custom SQL cannot contain parameters (':name' or '?'); write the "
                     + "values into the SQL, or use '::' for casts", null);
+        }
+        String probe = sql + "\n= :easybi_probe";
+        if (!NamedParameterUtils.parseSqlStatementIntoString(probe).equals(sql + "\n= ?")) {
+            throw error("UNSUPPORTED_QUOTING", "EasyBI cannot tell where a quoted part of this SQL ends (for "
+                    + "example a $$-quoted string or a backslash-escaped quote containing a quote character); "
+                    + "write that text with standard '...' quoting", null);
         }
     }
 

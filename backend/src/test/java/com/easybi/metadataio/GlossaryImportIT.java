@@ -119,6 +119,10 @@ class GlossaryImportIT extends SemanticTestSupport {
         assertThat(detail.get("fileName").asString()).isEqualTo("glossary.csv");
         assertThat(detail.get("fileSha256").asString()).hasSize(64);
         assertThat(get(admin, "/api/metadata/imports/99999999")).hasStatus(404);
+        JsonNode limits = body(get(admin, "/api/metadata/imports/limits"), 200);
+        assertThat(limits.get("maxImportMb").asInt()).isEqualTo(20);
+        assertThat(limits.get("maxImportRows").asInt()).isPositive();
+        assertThat(limits.get("maxExportRows").asInt()).isPositive();
     }
 
     @Test

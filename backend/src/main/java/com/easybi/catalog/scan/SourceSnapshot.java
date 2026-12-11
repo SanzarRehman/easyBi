@@ -61,7 +61,14 @@ public record SourceSnapshot(String sourceVersion, List<SchemaMeta> schemas, Lis
     public record SchemaMeta(String name, String comment) {
     }
 
-    public enum ObjectType { TABLE, PARTITIONED_TABLE, VIEW, MATERIALIZED_VIEW, FOREIGN_TABLE }
+    /** VIRTUAL: a custom SQL table, catalogued by EasyBI itself (never found by a scan). */
+    public enum ObjectType { TABLE, PARTITIONED_TABLE, VIEW, MATERIALIZED_VIEW, FOREIGN_TABLE, VIRTUAL }
+
+    /**
+     * The schema that holds a connection's custom SQL tables in the catalog. A source schema of this name is not
+     * catalogued, and scans neither add to nor remove from it.
+     */
+    public static final String VIRTUAL_SCHEMA = "easybi_virtual";
 
     public enum ConstraintType { PRIMARY_KEY, UNIQUE, FOREIGN_KEY, CHECK }
 

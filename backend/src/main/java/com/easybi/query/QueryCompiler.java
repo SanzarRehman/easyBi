@@ -1190,6 +1190,10 @@ public final class QueryCompiler {
         }
 
         private String tableRef(DatasetTable table) {
+            TableAccessPlan plan = plans.get(table.alias());
+            if (plan != null && plan.virtual()) {
+                return SecuredQueryBuilder.relation(plan, dialect, sqlAliases.get(table.alias()));
+            }
             return dialect.table(table.schema(), table.table()) + " as " + dialect.quote(sqlAliases.get(table.alias()));
         }
 
