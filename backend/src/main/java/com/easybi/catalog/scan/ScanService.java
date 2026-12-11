@@ -9,12 +9,17 @@ import com.easybi.connection.SourceHandle;
 import com.easybi.connection.SourceRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -43,15 +48,27 @@ public class ScanService {
     private final JdbcClient jdbc;
     private final AuditService audit;
     private final Executor executor;
+    private final FailedObjects failedObjects;
+    private final ApplicationEventPublisher events;
 
     public ScanService(SourceRegistry sources, ConnectionRepository connections, CatalogWriter writer,
-                       JdbcClient jdbc, AuditService audit, @Qualifier("applicationTaskExecutor") Executor executor) {
+                       JdbcClient jdbc, AuditService audit, @Qualifier("applicationTaskExecutor") Executor executor,
+                       FailedObjects failedObjects, ApplicationEventPublisher events) {
         this.sources = sources;
         this.connections = connections;
         this.writer = writer;
         this.jdbc = jdbc;
         this.audit = audit;
         this.executor = executor;
+        this.failedObjects = failedObjects;
+        this.events = events;
+    }
+
+    /**
+     * Published after a scan succeeded, on the scanning thread, so follow-up steps (view lineage, relationship
+     * discovery, graph sync) see the new catalog. {@code changed}: tables added, changed or removed.
+     */
+    public record CatalogScanned(String connectionKey, long scanJobId, String scanType, int changed) {
     }
 
     /** Thrown when a scan of the source is already running. */
@@ -95,11 +112,15 @@ public class ScanService {
     }
 
     private long createJob(String connectionKey, ScanType type, String actor) {
+        return createJob(connectionKey, type.name(), actor);
+    }
+
+    private long createJob(String connectionKey, String type, String actor) {
         try {
             return jdbc.sql("""
                             insert into bi_scan_job (source_id, scan_type, status, triggered_by)
                             values (?, ?, 'RUNNING', ?) returning id""")
-                    .params(connectionKey, type.name(), actor)
+                    .params(connectionKey, type, actor)
                     .query(Long.class).single();
         } catch (DuplicateKeyException e) {
             throw new ScanAlreadyRunningException();
@@ -114,31 +135,102 @@ public class ScanService {
             connectionId = source.connectionId();
             SourceSnapshot snapshot = source.metadataAdapter().readSnapshot(source.schemaFilter());
             WriteResult result = writer.apply(connectionKey, jobId, type == ScanType.FULL, snapshot);
-            jdbc.sql("""
-                            update bi_scan_job set status = 'SUCCEEDED', finished_at = now(), source_version = ?,
-                                   schemas_found = ?, tables_found = ?, columns_found = ?, added_count = ?,
-                                   changed_count = ?, removed_count = ?, unchanged_count = ?
-                            where id = ?""")
-                    .params(truncate(snapshot.sourceVersion(), 200), snapshot.schemas().size(),
-                            snapshot.tables().size(), snapshot.columnCount(), result.added(), result.changed(),
-                            result.removed(), result.unchanged(), jobId)
-                    .update();
-            long seconds = Duration.between(start, Instant.now()).toSeconds();
-            log.info("Scan {} ({}) finished in {}s: {} tables, +{} ~{} -{}", jobId, type, seconds,
-                    snapshot.tables().size(), result.added(), result.changed(), result.removed());
-            audit.record(actor, "METADATA_SCAN_SUCCEEDED", "SCAN_JOB", jobId, Map.of(
-                    "tables", snapshot.tables().size(), "added", result.added(), "changed", result.changed(),
-                    "removed", result.removed(), "seconds", seconds, "connection", connectionKey));
+            failedObjects.record(connectionKey, jobId, snapshot.issuesWithDerived(), FailedObjects.SCAN_STAGES, null);
+            finishJob(connectionKey, jobId, type.name(), actor, start, snapshot, result);
             connections.recordHealth(connectionId, true, null);
         } catch (RuntimeException e) {
-            log.error("Scan {} ({}) of '{}' failed", jobId, type, connectionKey, e);
-            failJob(jobId, describe(e));
-            if (connectionId != null) {
-                connections.recordHealth(connectionId, false, SourceRegistry.safeMessage(e, Map.of()));
-            }
-            audit.record(actor, "METADATA_SCAN_FAILED", "SCAN_JOB", jobId, AuditService.Outcome.FAILURE,
-                    Map.of("error", describe(e)));
+            fail(connectionKey, jobId, type.name(), actor, connectionId, e);
         }
+    }
+
+    /**
+     * Rescans only objects that failed before (META-15): the schemas they live in are read again, and only the
+     * failed schemas and tables are written back. Nothing else in the catalog changes. Returns the job id.
+     */
+    public long startRetry(String connectionKey, List<FailedObjects.FailedObject> objects, String actor) {
+        if (objects.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "There are no failed objects to retry");
+        }
+        long jobId = createJob(connectionKey, "RETRY", actor);
+        audit.record(actor, "METADATA_SCAN_STARTED", "SCAN_JOB", jobId, Map.of("type", "RETRY",
+                "connection", connectionKey, "objects", objects.size()));
+        executor.execute(() -> runRetry(connectionKey, jobId, objects, actor));
+        return jobId;
+    }
+
+    void runRetry(String connectionKey, long jobId, List<FailedObjects.FailedObject> objects, String actor) {
+        Instant start = Instant.now();
+        Long connectionId = null;
+        try {
+            SourceHandle source = sources.forKey(connectionKey);
+            connectionId = source.connectionId();
+            Set<String> schemas = new TreeSet<>();
+            Set<String> wholeSchemas = new HashSet<>();
+            Set<String> ids = new HashSet<>();
+            for (FailedObjects.FailedObject o : objects) {
+                schemas.add(o.schema());
+                ids.add(o.canonicalId());
+                if (o.name() == null) {
+                    wholeSchemas.add(o.schema());
+                }
+            }
+            SchemaFilter onlyThese = new SchemaFilter(List.copyOf(schemas), List.of());
+            SourceSnapshot read = source.metadataAdapter().readSnapshot(onlyThese);
+            SourceSnapshot partial = new SourceSnapshot(read.sourceVersion(),
+                    read.schemas().stream().filter(s -> schemas.contains(s.name())
+                            && source.schemaFilter().accepts(s.name())).toList(),
+                    read.tables().stream().filter(t -> wholeSchemas.contains(t.schema())
+                            || ids.contains(CanonicalIds.table(connectionKey, t.schema(), t.name()))).toList(),
+                    read.issues().stream().filter(i -> schemas.contains(i.schema())).toList());
+            WriteResult result = writer.applyPartial(connectionKey, jobId, partial);
+            Set<String> retried = new HashSet<>(ids);
+            partial.tables().forEach(t -> retried.add(CanonicalIds.table(connectionKey, t.schema(), t.name())));
+            List<SourceSnapshot.ObjectIssue> issues = partial.issuesWithDerived().stream()
+                    .filter(i -> wholeSchemas.contains(i.schema())
+                            || retried.contains(FailedObjects.canonicalId(connectionKey, i))).toList();
+            failedObjects.record(connectionKey, jobId, issues, FailedObjects.SCAN_STAGES, retried);
+            finishJob(connectionKey, jobId, "RETRY", actor, start, partial, result);
+            connections.recordHealth(connectionId, true, null);
+        } catch (RuntimeException e) {
+            fail(connectionKey, jobId, "RETRY", actor, connectionId, e);
+        }
+    }
+
+    private void finishJob(String connectionKey, long jobId, String type, String actor, Instant start,
+                           SourceSnapshot snapshot, WriteResult result) {
+        jdbc.sql("""
+                        update bi_scan_job set status = 'SUCCEEDED', finished_at = now(), source_version = ?,
+                               schemas_found = ?, tables_found = ?, columns_found = ?, added_count = ?,
+                               changed_count = ?, removed_count = ?, unchanged_count = ?
+                        where id = ?""")
+                .params(truncate(snapshot.sourceVersion(), 200), snapshot.schemas().size(),
+                        snapshot.tables().size(), snapshot.columnCount(), result.added(), result.changed(),
+                        result.removed(), result.unchanged(), jobId)
+                .update();
+        long seconds = Duration.between(start, Instant.now()).toSeconds();
+        log.info("Scan {} ({}) finished in {}s: {} tables, +{} ~{} -{}", jobId, type, seconds,
+                snapshot.tables().size(), result.added(), result.changed(), result.removed());
+        audit.record(actor, "METADATA_SCAN_SUCCEEDED", "SCAN_JOB", jobId, Map.of(
+                "tables", snapshot.tables().size(), "added", result.added(), "changed", result.changed(),
+                "removed", result.removed(), "seconds", seconds, "connection", connectionKey));
+        try {
+            events.publishEvent(new CatalogScanned(connectionKey, jobId, type,
+                    result.added() + result.changed() + result.removed()));
+        } catch (RuntimeException e) {
+            // Follow-up steps record their own failures; they never fail the scan.
+            log.warn("A step after scan {} of '{}' failed: {}", jobId, connectionKey, describe(e));
+        }
+    }
+
+    private void fail(String connectionKey, long jobId, String type, String actor, Long connectionId,
+                      RuntimeException e) {
+        log.error("Scan {} ({}) of '{}' failed", jobId, type, connectionKey, e);
+        failJob(jobId, describe(e));
+        if (connectionId != null) {
+            connections.recordHealth(connectionId, false, SourceRegistry.safeMessage(e, Map.of()));
+        }
+        audit.record(actor, "METADATA_SCAN_FAILED", "SCAN_JOB", jobId, AuditService.Outcome.FAILURE,
+                Map.of("error", describe(e)));
     }
 
     private void failJob(long jobId, String message) {

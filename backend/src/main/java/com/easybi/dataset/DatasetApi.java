@@ -65,11 +65,28 @@ public final class DatasetApi {
     public record DatasetDetail(long id, long workspaceId, String name, String description, Status status,
                                 int revision, String myRole, List<TableView> tables, List<FieldView> fields,
                                 List<String> warnings, String createdBy, OffsetDateTime createdAt, String updatedBy,
-                                OffsetDateTime updatedAt, String publishedBy, OffsetDateTime publishedAt) {
+                                OffsetDateTime updatedAt, String publishedBy, OffsetDateTime publishedAt,
+                                List<UnverifiedJoin> unverifiedJoins) {
     }
 
     /** Result of validating a request without saving it. */
-    public record Validation(List<TableView> tables, List<FieldView> fields, List<String> warnings) {
+    public record Validation(List<TableView> tables, List<FieldView> fields, List<String> warnings,
+                             List<UnverifiedJoin> unverifiedJoins) {
+    }
+
+    /**
+     * A join of the dataset that no VERIFIED relationship backs (KG-10): neither a declared foreign key nor an approved
+     * or human-defined relationship. {@code relationshipId} and {@code relationshipState} describe a registry entry
+     * for the same columns when there is one (PENDING_REVIEW, INFERRED or REJECTED).
+     */
+    public record UnverifiedJoin(String alias, String parentAlias, long parentTableId, String parentTable,
+                                 List<String> parentColumns, long tableId, String table, List<String> columns,
+                                 Cardinality cardinality, Relationship relationship, Long relationshipId,
+                                 String relationshipState) {
+    }
+
+    /** Publishing a dataset with unverified joins needs {@code acknowledgeUnverifiedJoins: true}. */
+    public record PublishRequest(Boolean acknowledgeUnverifiedJoins) {
     }
 
     // ---- suggestions ----------------------------------------------------------------------------------------------

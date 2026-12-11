@@ -13,11 +13,45 @@ import java.util.Objects;
  * catalog writer stores it. Row estimates and sizes are statistics, not structure, so they are excluded from
  * the fingerprint: a table only counts as "changed" when its definition changes.
  */
-public record SourceSnapshot(String sourceVersion, List<SchemaMeta> schemas, List<TableMeta> tables) {
+public record SourceSnapshot(String sourceVersion, List<SchemaMeta> schemas, List<TableMeta> tables,
+                             List<ObjectIssue> issues) {
 
     public SourceSnapshot {
         schemas = List.copyOf(schemas);
         tables = List.copyOf(tables);
+        issues = issues == null ? List.of() : List.copyOf(issues);
+    }
+
+    public SourceSnapshot(String sourceVersion, List<SchemaMeta> schemas, List<TableMeta> tables) {
+        this(sourceVersion, schemas, tables, List.of());
+    }
+
+    /** What kind of object could not be read completely. */
+    public enum IssueObjectType { SCHEMA, TABLE, VIEW }
+
+    /** Where reading failed (META-15). */
+    public enum IssueStage { SCHEMA_ACCESS, PRIVILEGES, VIEW_DEFINITION, COLUMNS, VIEW_LINEAGE }
+
+    /** An object the scan could list but not read completely; {@code name} is null for a schema. */
+    public record ObjectIssue(String schema, String name, IssueObjectType objectType, IssueStage stage,
+                              String reason) {
+    }
+
+    /** Views and tables listed without any column: usually an invalid view or missing privileges. */
+    public List<ObjectIssue> issuesWithDerived() {
+        List<ObjectIssue> all = new java.util.ArrayList<>(issues);
+        for (TableMeta t : tables) {
+            boolean view = t.objectType() == ObjectType.VIEW || t.objectType() == ObjectType.MATERIALIZED_VIEW;
+            if (t.columns().isEmpty()) {
+                all.add(new ObjectIssue(t.schema(), t.name(), view ? IssueObjectType.VIEW : IssueObjectType.TABLE,
+                        IssueStage.COLUMNS, "No column could be read" + (view ? "; the view may be invalid" : "")));
+            }
+            if (view && (t.viewDefinition() == null || t.viewDefinition().isBlank())) {
+                all.add(new ObjectIssue(t.schema(), t.name(), IssueObjectType.VIEW, IssueStage.VIEW_DEFINITION,
+                        "The view definition could not be read (the scan account may lack the privilege)"));
+            }
+        }
+        return all;
     }
 
     public int columnCount() {

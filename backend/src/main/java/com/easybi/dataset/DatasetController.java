@@ -3,6 +3,7 @@ package com.easybi.dataset;
 import com.easybi.dataset.DatasetApi.DatasetDetail;
 import com.easybi.dataset.DatasetApi.DatasetRequest;
 import com.easybi.dataset.DatasetApi.DatasetSummary;
+import com.easybi.dataset.DatasetApi.PublishRequest;
 import com.easybi.dataset.DatasetApi.Suggestions;
 import com.easybi.dataset.DatasetApi.Validation;
 import com.easybi.dataset.DatasetModel.Status;
@@ -89,10 +90,13 @@ public class DatasetController {
         datasets.update(user, id, body);
     }
 
+    /** 409 with {@code unverifiedJoins} when a join is not verified and the body does not acknowledge it. */
     @PostMapping("/{id}/publish")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void publish(@AuthenticationPrincipal AppUser user, @PathVariable long id) {
-        datasets.setStatus(user, id, Status.PUBLISHED);
+    public void publish(@AuthenticationPrincipal AppUser user, @PathVariable long id,
+                        @RequestBody(required = false) PublishRequest body) {
+        datasets.setStatus(user, id, Status.PUBLISHED,
+                body != null && Boolean.TRUE.equals(body.acknowledgeUnverifiedJoins()));
     }
 
     @PostMapping("/{id}/unpublish")

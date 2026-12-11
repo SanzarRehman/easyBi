@@ -11,6 +11,7 @@ import com.easybi.dataset.DatasetApi.DatasetSummary;
 import com.easybi.dataset.DatasetApi.FieldAccess;
 import com.easybi.dataset.DatasetApi.FieldView;
 import com.easybi.dataset.DatasetApi.TableView;
+import com.easybi.dataset.DatasetApi.UnverifiedJoin;
 import com.easybi.dataset.DatasetApi.Validation;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.Dataset;
@@ -18,6 +19,8 @@ import com.easybi.dataset.DatasetModel.DatasetField;
 import com.easybi.dataset.DatasetModel.DatasetTable;
 import com.easybi.dataset.DatasetModel.Status;
 import com.easybi.dataset.DatasetResolver.Resolved;
+import com.easybi.graph.guard.JoinGuard;
+import com.easybi.graph.guard.UnverifiedJoinsException;
 import com.easybi.identity.AppUser;
 import com.easybi.identity.Role;
 import com.easybi.workspace.WorkspaceAccess;
@@ -54,14 +57,16 @@ public class DatasetService {
     private final WorkspaceAccess access;
     private final AccessPlanner planner;
     private final AuditService audit;
+    private final JoinGuard joinGuard;
 
     public DatasetService(DatasetRepository repository, DatasetResolver resolver, WorkspaceAccess access,
-                          AccessPlanner planner, AuditService audit) {
+                          AccessPlanner planner, AuditService audit, JoinGuard joinGuard) {
         this.repository = repository;
         this.resolver = resolver;
         this.access = access;
         this.planner = planner;
         this.audit = audit;
+        this.joinGuard = joinGuard;
     }
 
     public List<DatasetSummary> list(AppUser user, Long workspaceId, String query) {
@@ -103,17 +108,23 @@ public class DatasetService {
     public DatasetDetail detail(AppUser user, long id) {
         Readable readable = readable(user, id);
         Dataset d = readable.dataset();
+        List<UnverifiedJoin> unverified = joinGuard.unverified(d.tables());
+        List<String> warnings = new ArrayList<>(warnings(d));
+        warnings.addAll(JoinGuard.warnings(unverified));
         return new DatasetDetail(d.id(), d.workspaceId(), d.name(), d.description(), d.status(), d.revision(),
                 readable.role().name(), tableViews(d.tables()), fieldViews(user, d.tables(), d.fields()),
-                warnings(d), d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(), d.publishedBy(),
-                d.publishedAt());
+                warnings, d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(), d.publishedBy(),
+                d.publishedAt(), unverified);
     }
 
     public Validation validate(AppUser user, DatasetRequest request) {
         requireBuilder(user);
         Resolved resolved = resolver.resolve(request);
+        List<UnverifiedJoin> unverified = joinGuard.unverified(resolved.tables());
+        List<String> warnings = new ArrayList<>(resolved.warnings());
+        warnings.addAll(JoinGuard.warnings(unverified));
         return new Validation(tableViews(resolved.tables()), fieldViews(user, resolved.tables(), resolved.fields()),
-                resolved.warnings());
+                warnings, unverified);
     }
 
     @Transactional
@@ -158,11 +169,32 @@ public class DatasetService {
     }
 
     public void setStatus(AppUser user, long id, Status status) {
+        setStatus(user, id, status, false);
+    }
+
+    /**
+     * Publishes or unpublishes. Publishing a dataset with joins no verified relationship backs (KG-10) needs
+     * {@code acknowledgeUnverifiedJoins}; without it the answer is 409 listing them, with it each is recorded as a
+     * human-defined relationship (audited).
+     */
+    @Transactional
+    public void setStatus(AppUser user, long id, Status status, boolean acknowledgeUnverifiedJoins) {
         Dataset current = load(id);
         access.require(user, current.workspaceId(), MemberRole.ADMIN, "Dataset");
+        int acknowledged = 0;
+        if (status == Status.PUBLISHED) {
+            List<UnverifiedJoin> unverified = joinGuard.unverified(current.tables());
+            if (!unverified.isEmpty() && !acknowledgeUnverifiedJoins) {
+                throw new UnverifiedJoinsException(unverified);
+            }
+            joinGuard.acknowledge(user, id, unverified);
+            acknowledged = unverified.size();
+        }
         repository.setStatus(id, status, user.id());
         audit.record(user.username(), status == Status.PUBLISHED ? "DATASET_PUBLISHED" : "DATASET_UNPUBLISHED",
-                "DATASET", id, Map.of("name", current.name(), "revision", current.revision()));
+                "DATASET", id, acknowledged == 0 ? Map.of("name", current.name(), "revision", current.revision())
+                        : Map.of("name", current.name(), "revision", current.revision(),
+                        "acknowledgedJoins", acknowledged));
     }
 
     @Transactional

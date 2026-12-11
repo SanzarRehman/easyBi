@@ -4,6 +4,9 @@ import com.easybi.catalog.scan.SourceSnapshot.ColumnMeta;
 import com.easybi.catalog.scan.SourceSnapshot.ConstraintMeta;
 import com.easybi.catalog.scan.SourceSnapshot.ConstraintType;
 import com.easybi.catalog.scan.SourceSnapshot.IndexMeta;
+import com.easybi.catalog.scan.SourceSnapshot.IssueObjectType;
+import com.easybi.catalog.scan.SourceSnapshot.IssueStage;
+import com.easybi.catalog.scan.SourceSnapshot.ObjectIssue;
 import com.easybi.catalog.scan.SourceSnapshot.ObjectType;
 import com.easybi.catalog.scan.SourceSnapshot.SchemaMeta;
 import com.easybi.catalog.scan.SourceSnapshot.TableMeta;
@@ -51,7 +54,42 @@ public class PostgresMetadataAdapter implements MetadataAdapter {
         Map<String, List<ConstraintMeta>> constraints = readConstraints(jdbc, filter);
         Map<String, List<IndexMeta>> indexes = readIndexes(jdbc, filter);
         List<TableMeta> tables = readTables(jdbc, filter, columns, constraints, indexes);
-        return new SourceSnapshot(version, schemas, tables);
+        return new SourceSnapshot(version, schemas, tables, readIssues(jdbc, filter));
+    }
+
+    /**
+     * Objects the scan account can see but not read (META-15): schemas without USAGE (their tables are invisible)
+     * and tables or views without SELECT (catalogued, but they cannot be queried or profiled).
+     */
+    private static List<ObjectIssue> readIssues(JdbcClient jdbc, SchemaFilter filter) {
+        List<ObjectIssue> issues = new ArrayList<>();
+        jdbc.sql("""
+                        select n.nspname as name from pg_namespace n
+                        where %s and not has_schema_privilege(n.oid, 'USAGE') order by n.nspname"""
+                        .formatted(SYSTEM_SCHEMA_FILTER))
+                .query((ResultSet rs) -> {
+                    String schema = rs.getString("name");
+                    if (filter.accepts(schema)) {
+                        issues.add(new ObjectIssue(schema, null, IssueObjectType.SCHEMA, IssueStage.SCHEMA_ACCESS,
+                                "The scan account has no USAGE privilege on this schema; its objects are not listed"));
+                    }
+                });
+        jdbc.sql("""
+                        select n.nspname as schema_name, c.relname as table_name, c.relkind
+                        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                        where %s and has_schema_privilege(n.oid, 'USAGE') and not has_table_privilege(c.oid, 'SELECT')
+                        order by n.nspname, c.relname""".formatted(RELATION_FILTER))
+                .query((ResultSet rs) -> {
+                    String schema = rs.getString("schema_name");
+                    if (filter.accepts(schema)) {
+                        String kind = rs.getString("relkind");
+                        boolean view = "v".equals(kind) || "m".equals(kind);
+                        issues.add(new ObjectIssue(schema, rs.getString("table_name"),
+                                view ? IssueObjectType.VIEW : IssueObjectType.TABLE, IssueStage.PRIVILEGES,
+                                "The scan account has no SELECT privilege; the object cannot be queried or profiled"));
+                    }
+                });
+        return issues;
     }
 
     private static List<SchemaMeta> readSchemas(JdbcClient jdbc, SchemaFilter filter) {
