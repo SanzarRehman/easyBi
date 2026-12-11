@@ -68,6 +68,29 @@ class ImportRunnerTest {
     }
 
     @Test
+    void aRunIsOnlySucceededAfterItsCleanUpAndTheCatalogScan() {
+        List<String> order = new java.util.ArrayList<>();
+        when(scans.runScanNow("shop", ScanType.INCREMENTAL, "a")).thenAnswer(i -> {
+            order.add("scan");
+            return 1L;
+        });
+        org.mockito.Mockito.doAnswer(i -> {
+            order.add("finished");
+            return null;
+        }).when(repository).finishRun(anyLong(), any(), any(), anyLong(), any());
+        runner.start(new ImportRunner.Job(connection, "orders", Trigger.MANUAL, "a", 3L, List.of(),
+                () -> {
+                    order.add("cleanup");
+                    throw new IllegalStateException("clean-up problems are only logged");
+                }), () -> {
+                    order.add("load");
+                    return 5L;
+                });
+        assertThat(order).containsExactly("load", "cleanup", "scan", "finished");
+        verify(repository).finishRun(eq(11L), eq(RunStatus.SUCCEEDED), eq(5L), anyLong(), isNull());
+    }
+
+    @Test
     void scheduledFailuresReachTheOwnersFeedWithoutSecrets() {
         runner.runNow(new ImportRunner.Job(connection, "orders", Trigger.SCHEDULED, "system:scheduler", 3L,
                 List.of("tok-123"), null), () -> {

@@ -172,6 +172,37 @@ class ApiGapsIT extends SemanticTestSupport {
                 .as("other 403s unchanged").isEqualTo("You do not have permission to do this");
     }
 
+    // ---- stable keys ------------------------------------------------------------------------------------------
+
+    @Test
+    void workspaceDatasetReportAndDashboardResponsesCarryTheirStableKey() {
+        String wsKey = body(get(admin, "/api/workspaces/" + workspace), 200).get("workspace").get("key").asString();
+        assertThat(wsKey).matches("[a-z][a-z0-9_.-]{0,79}");
+        assertThat(body(get(admin, "/api/workspaces"), 200)).anySatisfy(w ->
+                assertThat(w.get("key").asString()).isEqualTo(wsKey));
+
+        Map<String, Object> request = new java.util.HashMap<>(ordersDataset("LEFT"));
+        request.put("name", "Keyed Orders");
+        long dataset = createDataset(admin, request);
+        assertThat(body(get(admin, "/api/datasets/" + dataset), 200).get("key").asString())
+                .isEqualTo(wsKey + ".keyed_orders");
+        assertThat(body(get(admin, "/api/datasets?workspaceId=" + workspace), 200).get(0).get("key").asString())
+                .isEqualTo(wsKey + ".keyed_orders");
+
+        long report = id(post(admin, "/api/reports", report(workspace, dataset, "Keyed Revenue", "BAR")), 201);
+        assertThat(body(get(admin, "/api/reports/" + report), 200).get("key").asString())
+                .isEqualTo(wsKey + ".keyed_revenue");
+        assertThat(body(get(admin, "/api/reports?workspaceId=" + workspace), 200).get(0).get("key").asString())
+                .isEqualTo(wsKey + ".keyed_revenue");
+
+        long dashboard = id(post(admin, "/api/dashboards", Map.of("workspaceId", workspace, "name", "Keyed Board",
+                "layout", Map.of("tiles", List.of()))), 201);
+        assertThat(body(get(admin, "/api/dashboards/" + dashboard), 200).get("key").asString())
+                .isEqualTo(wsKey + ".keyed_board");
+        assertThat(body(get(admin, "/api/dashboards?workspaceId=" + workspace), 200).get(0).get("key").asString())
+                .isEqualTo(wsKey + ".keyed_board");
+    }
+
     // ---- AI not configured ------------------------------------------------------------------------------------
 
     @Test

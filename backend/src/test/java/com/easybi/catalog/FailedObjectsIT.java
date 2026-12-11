@@ -72,6 +72,10 @@ class FailedObjectsIT extends ConnectionTestSupport {
                     + (o.path("name").isString() ? o.get("name").asString() : "*"))
                     .containsExactlyInAnyOrder("SCHEMA_ACCESS locked_area.*", "PRIVILEGES open_area.secret");
             assertThat(open).allSatisfy(o -> assertThat(o.get("reason").asString()).doesNotContain(PASSWORD));
+            assertThat(open).allSatisfy(o -> {
+                assertThat(o.get("connectionId").asLong()).as("retry needs no connections list").isEqualTo(connectionId);
+                assertThat(o.get("connectionKey").asString()).isEqualTo(key);
+            });
 
             scanNow(key);
             JsonNode secret = failed(admin, connectionId, "FAILED").stream()

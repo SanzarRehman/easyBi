@@ -74,7 +74,7 @@ public final class DatasetApi {
     public record DatasetSummary(long id, long workspaceId, String workspaceName, String name, String description,
                                  Status status, long baseTableId, String baseTable, int tableCount, int fieldCount,
                                  String createdBy, OffsetDateTime createdAt, String updatedBy,
-                                 OffsetDateTime updatedAt) {
+                                 OffsetDateTime updatedAt, String key) {
     }
 
     /** What the caller may do with a field: VISIBLE, MASKED (count only) or HIDDEN (not usable). */
@@ -94,7 +94,8 @@ public final class DatasetApi {
                                 int revision, String myRole, List<TableView> tables, List<FieldView> fields,
                                 List<String> warnings, String createdBy, OffsetDateTime createdAt, String updatedBy,
                                 OffsetDateTime updatedAt, String publishedBy, OffsetDateTime publishedAt,
-                                List<UnverifiedJoin> unverifiedJoins, List<CalculatedFieldView> calculatedFields) {
+                                List<UnverifiedJoin> unverifiedJoins, List<CalculatedFieldView> calculatedFields,
+                                String key) {
     }
 
     /** Result of validating a request without saving it. */

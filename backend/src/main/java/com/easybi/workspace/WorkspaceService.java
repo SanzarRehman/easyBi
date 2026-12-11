@@ -39,7 +39,8 @@ public class WorkspaceService {
      */
     public record WorkspaceView(long id, String name, String description, String createdBy, OffsetDateTime createdAt,
                                 String myRole, long memberCount, SpaceColor color, SpaceIcon icon, long datasetCount,
-                                long reportCount, long dashboardCount, boolean favorite, OffsetDateTime updatedAt) {
+                                long reportCount, long dashboardCount, boolean favorite, OffsetDateTime updatedAt,
+                                String key) {
     }
 
     /** Name, description and appearance of a space; null color or icon means none. */
@@ -222,13 +223,13 @@ public class WorkspaceService {
                 rs.getString("my_role"), rs.getLong("member_count"), enumOrNull(SpaceColor.class, rs.getString("color")),
                 enumOrNull(SpaceIcon.class, rs.getString("icon")), rs.getLong("dataset_count"),
                 rs.getLong("report_count"), rs.getLong("dashboard_count"), rs.getBoolean("favorite"),
-                rs.getObject("updated_at", OffsetDateTime.class));
+                rs.getObject("updated_at", OffsetDateTime.class), rs.getString("key"));
     }
 
     /** Counts are of what the caller may read: editors (and platform admins) everything, viewers published items. */
     private static final String SELECT = """
-            select w.id, w.name, w.description, u.username as created_by, w.created_at, me.role as my_role,
-                   w.color, w.icon, coalesce(w.updated_at, w.created_at) as updated_at,
+            select w.id, w.key, w.name, w.description, u.username as created_by, w.created_at,
+                   me.role as my_role, w.color, w.icon, coalesce(w.updated_at, w.created_at) as updated_at,
                    (select count(*) from workspace_member m where m.workspace_id = w.id) as member_count,
                    (select count(*) from bi_dataset d where d.workspace_id = w.id
                       and (:admin or me.role in ('ADMIN', 'CONTRIBUTOR') or d.status = 'PUBLISHED')) as dataset_count,

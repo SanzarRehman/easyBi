@@ -120,7 +120,7 @@ public class DatasetService {
         return new DatasetDetail(d.id(), d.workspaceId(), d.name(), d.description(), d.status(), d.revision(),
                 readable.role().name(), tableViews(d.tables()), fieldViews(user, d.tables(), d.fields()),
                 warnings, d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(), d.publishedBy(),
-                d.publishedAt(), unverified, calculatedFieldViews(user, d));
+                d.publishedAt(), unverified, calculatedFieldViews(user, d), repository.key(d.id()));
     }
 
     public Validation validate(AppUser user, DatasetRequest request) {

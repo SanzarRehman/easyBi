@@ -25,7 +25,7 @@ public class ReportRepository {
     public record ReportRow(long id, long workspaceId, String name, long latestVersionId, Long publishedVersionId,
                             int latestVersionNo, Integer publishedVersionNo, String createdBy,
                             OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt, String publishedBy,
-                            OffsetDateTime publishedAt) {
+                            OffsetDateTime publishedAt, String key) {
     }
 
     private final JdbcClient jdbc;
@@ -38,7 +38,7 @@ public class ReportRepository {
 
     public Optional<ReportRow> find(long id) {
         return jdbc.sql("""
-                        select r.id, r.workspace_id, r.name, r.latest_version_id, r.published_version_id,
+                        select r.id, r.key, r.workspace_id, r.name, r.latest_version_id, r.published_version_id,
                                lv.version_no as latest_no, pv.version_no as published_no, cu.username as created_by,
                                r.created_at, uu.username as updated_by, r.updated_at, pu.username as published_by,
                                r.published_at
@@ -55,7 +55,8 @@ public class ReportRepository {
                         rs.getInt("latest_no"), rs.getObject("published_no", Integer.class),
                         rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class),
                         rs.getString("updated_by"), rs.getObject("updated_at", OffsetDateTime.class),
-                        rs.getString("published_by"), rs.getObject("published_at", OffsetDateTime.class)))
+                        rs.getString("published_by"), rs.getObject("published_at", OffsetDateTime.class),
+                        rs.getString("key")))
                 .optional();
     }
 
@@ -148,7 +149,8 @@ public class ReportRepository {
         String like = query == null || query.isBlank() ? null
                 : "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         return jdbc.sql("""
-                        select r.id, r.workspace_id, w.name as workspace_name, v.name, v.description, v.dataset_id,
+                        select r.id, r.key, r.workspace_id, w.name as workspace_name, v.name, v.description,
+                               v.dataset_id,
                                v.visual ->> 'type' as visual_type, lv.version_no as latest_no,
                                pv.version_no as published_no,
                                (r.published_version_id is distinct from r.latest_version_id) as unpublished,
@@ -177,7 +179,7 @@ public class ReportRepository {
                         rs.getObject("published_no", Integer.class), rs.getBoolean("unpublished"),
                         rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class),
                         rs.getString("updated_by"), rs.getObject("updated_at", OffsetDateTime.class),
-                        rs.getObject("published_at", OffsetDateTime.class)))
+                        rs.getObject("published_at", OffsetDateTime.class), rs.getString("key")))
                 .list();
     }
 

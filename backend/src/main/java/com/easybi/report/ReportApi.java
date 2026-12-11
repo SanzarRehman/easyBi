@@ -60,12 +60,13 @@ public final class ReportApi {
     public record ReportDetail(long id, long workspaceId, String myRole, VersionView version, int latestVersionNo,
                                Integer publishedVersionNo, String createdBy, OffsetDateTime createdAt,
                                String updatedBy, OffsetDateTime updatedAt, String publishedBy,
-                               OffsetDateTime publishedAt) {
+                               OffsetDateTime publishedAt, String key) {
     }
 
     public record ReportSummary(long id, long workspaceId, String workspaceName, String name, String description,
                                 long datasetId, VisualType visualType, int latestVersionNo, Integer publishedVersionNo,
                                 boolean unpublishedChanges, String createdBy, OffsetDateTime createdAt,
-                                String updatedBy, OffsetDateTime updatedAt, OffsetDateTime publishedAt) {
+                                String updatedBy, OffsetDateTime updatedAt, OffsetDateTime publishedAt,
+                                String key) {
     }
 }

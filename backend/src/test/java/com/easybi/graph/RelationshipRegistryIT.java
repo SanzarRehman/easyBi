@@ -127,6 +127,11 @@ class RelationshipRegistryIT extends GraphTestSupport {
         long definedId = defined.get("id").asLong();
         assertThat(countAudit("RELATIONSHIP_CREATED", definedId)).isEqualTo(1);
         assertThat(detail(post(steward, "/api/relationships", create), 409)).contains("already");
+        assertThat(relationships(steward, "state=ALL&q=GRAPHREG.CUSTOMER")).extracting(r -> r.get("id").asLong())
+                .as("q matches schema and table names of either side; state=ALL means any").contains(definedId);
+        assertThat(relationships(steward, "q=region")).extracting(r -> r.get("id").asLong()).contains(definedId);
+        assertThat(relationships(steward, "q=no_such_name_anywhere")).isEmpty();
+        assertThat(relationships(steward, "q=%25")).as("LIKE wildcards are literal").isEmpty();
 
         create.put("targetColumns", List.of("label", "code"));
         assertThat(post(steward, "/api/relationships", create)).hasStatus(400);

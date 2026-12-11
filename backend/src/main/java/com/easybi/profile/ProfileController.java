@@ -40,8 +40,9 @@ public class ProfileController {
     }
 
     @GetMapping("/jobs")
-    public List<JobView> jobs(@RequestParam(defaultValue = "20") int limit) {
-        return profiles.jobs(limit);
+    public List<JobView> jobs(@RequestParam(defaultValue = "20") int limit,
+                              @RequestParam(required = false) Long tableId) {
+        return profiles.jobs(limit, tableId);
     }
 
     @GetMapping("/jobs/{id}")

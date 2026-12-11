@@ -1,5 +1,6 @@
 package com.easybi.graph.relationship;
 
+import com.easybi.connector.dialect.PostgresDialect;
 import com.easybi.graph.relationship.RelationshipModel.Cardinality;
 import com.easybi.graph.relationship.RelationshipModel.Endpoint;
 import com.easybi.graph.relationship.RelationshipModel.Method;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -35,9 +37,16 @@ public class RelationshipRepository {
             join bi_table tt on tt.id = r.target_table_id join bi_schema ts on ts.id = tt.schema_id
             """;
 
-    /** Filters of the review list; null fields mean "any". */
+    /**
+     * Filters of the review list; null fields mean "any". {@code q} matches schema, table ({@code schema.table})
+     * and column names of either side (case-insensitive substring).
+     */
     public record Filter(State state, Method method, Long tableId, Long schemaId, String connectionKey,
-                         Double minConfidence, boolean includeRemoved) {
+                         Double minConfidence, boolean includeRemoved, String q) {
+        public Filter(State state, Method method, Long tableId, Long schemaId, String connectionKey,
+                      Double minConfidence, boolean includeRemoved) {
+            this(state, method, tableId, schemaId, connectionKey, minConfidence, includeRemoved, null);
+        }
     }
 
     /** What to write for a new or changed relationship. */
@@ -92,12 +101,18 @@ public class RelationshipRepository {
                                or tt.schema_id = :schemaId)
                           and (cast(:source as varchar) is null or r.source_id = :source)
                           and (cast(:minConfidence as numeric) is null or r.confidence >= :minConfidence)
-                          and (:includeRemoved or (st.status = 'ACTIVE' and tt.status = 'ACTIVE'))""" + tail)
+                          and (:includeRemoved or (st.status = 'ACTIVE' and tt.status = 'ACTIVE'))
+                          and (cast(:q as varchar) is null
+                               or lower(ss.name || '.' || st.name || ' ' || ts.name || '.' || tt.name || ' '
+                                        || array_to_string(r.source_columns, ' ') || ' '
+                                        || array_to_string(r.target_columns, ' ')) like :q escape '\\')""" + tail)
                 .param("state", f.state() == null ? null : f.state().name())
                 .param("method", f.method() == null ? null : f.method().name())
                 .param("tableId", f.tableId()).param("schemaId", f.schemaId()).param("source", f.connectionKey())
                 .param("minConfidence", f.minConfidence() == null ? null : BigDecimal.valueOf(f.minConfidence()))
-                .param("includeRemoved", f.includeRemoved());
+                .param("includeRemoved", f.includeRemoved())
+                .param("q", f.q() == null || f.q().isBlank() ? null
+                        : "%" + PostgresDialect.INSTANCE.escapeLike(f.q().trim().toLowerCase(Locale.ROOT)) + "%");
     }
 
     /** Every relationship between active tables in one of the states (join paths, graph sync). */
