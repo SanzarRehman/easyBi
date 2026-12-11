@@ -1,3 +1,4 @@
+import { ConnectionChipComponent } from '@features/data-sources/connection-chip.component';
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
@@ -17,7 +18,7 @@ const LIMIT = 100;
 /** Full catalog search: tables and columns. Matching (plain words, typos) happens on the server. */
 @Component({
   selector: 'eb-catalog-search',
-  imports: [RouterLink, IconComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent, CountPipe, DescriptionComponent],
+  imports: [RouterLink, IconComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent, CountPipe, DescriptionComponent, ConnectionChipComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './catalog-search.component.html',
   styleUrl: './catalog-search.component.scss',

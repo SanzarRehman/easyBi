@@ -1,3 +1,4 @@
+import { ConnectionChipComponent } from '@features/data-sources/connection-chip.component';
 import { TitleCasePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -48,6 +49,7 @@ const CONSTRAINT_LABELS: Record<string, string> = {
 @Component({
   selector: 'eb-table-detail',
   imports: [
+    ConnectionChipComponent,
     RouterLink,
     IconComponent,
     EmptyStateComponent,

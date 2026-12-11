@@ -63,11 +63,9 @@ over the BRD.
   `EASYBI_SOURCE_*` in `deploy/.env`.
 - **Images are built without tests.** Run the tests before deploying.
 
-- **Deployed state (2026-12-11):** the server runs branch `deploy/stable-ui`. It is `main` with the unfinished
-  data-sources screens (Get data, Connections) unhooked so the frontend builds. Once that UI is finished on
-  `main`, run `git checkout main && ./deploy.sh` on the server.
+- **Deployed state (2026-12-11):** the server runs `main`, including the data-sources UI.
   - Sign-in through Keycloak was tested end to end as bi.admin.
-  - All six connector types report as available.
+  - The old `deploy/stable-ui` branch was a temporary workaround and is no longer used.
 
 ## Git workflow
 - `main` is the integration branch.
@@ -90,23 +88,25 @@ over the BRD.
     (4200, with a proxy to 8090).
 
 ## Status (2026-12-11)
-- **Done and verified (earlier waves):**
-  - Identity, catalog scanning (4,264 tables), access policies, workspaces, datasets, the secured query engine,
-    the report designer and viewer, dashboards, AI (ask, explain, descriptions) and the wave-4 backend (home,
-    conversations, library, spaces, feed, routines).
-  - Backend: 234 tests and about 93% line coverage at wave 4.
-- **Wave 4 frontend (redesign and Quick-style UX):**
-  - 724 unit tests are green and the build passes.
-  - **The Playwright e2e suite has not been run yet.**
-- **Wave 5 backend (data connectors):**
-  - The code is complete and 161 unit tests pass.
-  - **The integration tests have not been run yet** (the laptop's Docker was hung). This includes the MySQL and
-    MariaDB tests and the import tests.
-- **Wave 5 frontend ("Get data" gallery, connection wizard, CSV/Excel/API import, connections pages):**
-  - In progress, not yet complete.
-  - Its contract is the "Data sources (connections)" section of `backend/README.md`.
+- **Done and verified:**
+  - Identity, catalog (4,264 tables), access policies, workspaces, datasets, the secured query engine, reports,
+    dashboards and AI (ask, explain, descriptions).
+  - Home, conversations, library, spaces, feed and routines.
+  - The redesign: rail, violet theme, logo.
+  - Data connectors: live PostgreSQL, MySQL/MariaDB and SQL Server; imported CSV, Excel and REST API; plus the
+    Get data and Connections UI.
+- **Test results:**
+  - Backend `./mvnw verify`: 161 unit and 144 integration tests, 91.6% line coverage. `SqlServerConnectorIT` is
+    skipped on arm64.
+  - Frontend: 844 unit tests, 96% line coverage.
+  - Playwright: 37 passed, 2 skipped (the screenshot spec only runs with `E2E_SHOTS=1`).
+- **Known gaps:**
+  - Feed items have no connectionId. The DATA_REFRESH_FAILED link matches the connection by name.
+  - `catalogTableId` can be null right after an import.
+  - The upload size limit isn't exposed by the API (the UI hard-codes 100 MB).
+  - The scans page's "Source connection" card still reads `/api/source`.
+  - The Home stylesheet is over its 6 kB budget (it's 9.3 kB).
 - **Still to do:**
-  - Run all integration tests and e2e tests.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
   - An independent security and code review.
   - A real AI provider: the owner chooses one and sets the key in `deploy/.env`.

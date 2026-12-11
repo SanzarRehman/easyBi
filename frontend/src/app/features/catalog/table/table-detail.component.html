@@ -28,6 +28,7 @@
           @if (d.status !== 'ACTIVE') {
             <span class="eb-badge eb-badge--danger">{{ d.status | titlecase }}</span>
           }
+          <eb-connection-chip [name]="d.table.connectionName" [type]="d.table.connectionType" />
         </div>
         <h1 class="name">{{ d.table.name }}</h1>
         <eb-description class="desc" [comment]="d.table.comment" [ai]="d.table.aiDescription" [status]="d.table.aiStatus ?? d.aiStatus" [showEmpty]="true" />

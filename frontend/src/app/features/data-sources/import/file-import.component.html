@@ -1,0 +1,168 @@
+<div class="eb-page import">
+  @if (connection.error() || types.error()) {
+    <eb-error-state [error]="connection.error() ?? types.error()" title="Could not load this connection" (retry)="connection.reload(); types.reload()" />
+  } @else if (!connection.value() || !connector()) {
+    <div class="panel"><eb-skeleton [rows]="6" /></div>
+  } @else {
+    @let c = connection.value()!;
+    @if (wizard()) {
+      <eb-wizard-steps current="load" />
+    }
+    <header class="head">
+      <eb-connector-icon [type]="c.type" [category]="c.category" [size]="48" />
+      <div>
+        <h1>{{ table() ? 'Upload a new version of “' + table() + '”' : 'Upload a file' }}</h1>
+        <p class="eb-muted">
+          Into <a [routerLink]="['/data/connections', c.id]">{{ c.name }}</a>. EasyBI reads the file, shows the first rows, and loads them into a table of
+          its data store. The file itself is not kept.
+        </p>
+      </div>
+    </header>
+
+    <!-- 1. File -->
+    <section class="panel" aria-labelledby="import-file-heading">
+      <h2 id="import-file-heading" class="title"><span class="num" aria-hidden="true">1</span> File</h2>
+      @if (!file() || uploadError()) {
+        <label class="drop" [class.over]="dragging()" (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)" data-test="dropzone">
+          <input #picker class="eb-visually-hidden" type="file" [attr.accept]="accept()" aria-describedby="import-drop-hint" (change)="onPick(picker)" />
+          <span class="drop-icon" aria-hidden="true"><eb-icon name="upload" [size]="24" /></span>
+          <span class="drop-title">Drop a file here or <span class="link">choose one</span></span>
+          <span class="eb-subtle" id="import-drop-hint">{{ excel() ? 'Excel workbook (.xlsx)' : 'CSV or text file (.csv, .tsv, .txt)' }} · up to 100 MB</span>
+        </label>
+      } @else {
+        <div class="file-row">
+          <eb-icon name="file" [size]="20" />
+          <div class="file-name">
+            <strong>{{ file()!.name }}</strong>
+            <span class="eb-subtle">{{ file()!.size | ebBytes }}</span>
+          </div>
+          @if (uploading()) {
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="cancelUpload()">Cancel</button>
+          } @else if (!run()) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="reset()"><eb-icon name="refresh" [size]="14" /> Choose another file</button>
+          }
+        </div>
+      }
+      @if (uploading()) {
+        <div class="progress-wrap" role="status" aria-live="polite">
+          <div class="progress" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progress()">
+            <span [style.width.%]="progress() ?? 100"></span>
+          </div>
+          <span class="eb-subtle eb-num">{{ progress() === 100 ? 'Reading the file…' : progress() !== null ? 'Uploading… ' + progress() + '%' : 'Uploading…' }}</span>
+        </div>
+      }
+      @if (uploadError(); as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="upload-error">
+          <eb-icon name="alert" />
+          <div class="eb-banner__body">{{ message }}</div>
+        </div>
+      }
+    </section>
+
+    @if (upload(); as up) {
+      <!-- 2. Preview, options and columns -->
+      <section class="panel" aria-labelledby="import-preview-heading" [attr.aria-busy]="previewing()">
+        <h2 id="import-preview-heading" class="title" tabindex="-1"><span class="num" aria-hidden="true">2</span> Check the data</h2>
+        <div class="split">
+          <div class="options">
+            <h3 class="sub">Read options</h3>
+            @if (up.sheets?.length) {
+              <div class="eb-field sheet">
+                <label for="import-sheet">Sheet</label>
+                <select id="import-sheet" class="eb-select" [disabled]="!!run()" (change)="pickSheet($any($event.target).value)">
+                  @for (s of up.sheets; track s) {
+                    <option [value]="s" [selected]="s === sheet()">{{ s }}</option>
+                  }
+                </select>
+              </div>
+            }
+            <eb-dynamic-form [fields]="optionFields()" [values]="options()" (valuesChange)="optionsChanged($event)" [errors]="optionErrors()" [showErrors]="showErrors()" [disabled]="!!run()" idPrefix="opt" />
+            @if (detected(); as d) {
+              <p class="eb-subtle note"><eb-icon name="info" [size]="12" /> Detected: {{ d }}</p>
+            }
+          </div>
+          <div class="data">
+            <div class="sub-row">
+              <h3 class="sub">Preview</h3>
+              <span class="eb-subtle status" role="status" aria-live="polite">
+                @if (previewing()) {
+                  <eb-spinner [size]="12" /> Updating the preview…
+                }
+              </span>
+            </div>
+            @if (previewError(); as message) {
+              <div class="eb-banner eb-banner--warning" role="alert" data-test="preview-error">
+                <eb-icon name="alert" />
+                <div class="eb-banner__body">
+                  <div class="eb-banner__title">The file could not be read with these options</div>
+                  <div>{{ message }} Change the options to try again.</div>
+                </div>
+              </div>
+            }
+            @if (preview(); as p) {
+              <eb-preview-table [preview]="p" [edits]="edits()" [class.stale]="previewing()" />
+            }
+          </div>
+        </div>
+
+        @if (edits().length) {
+          <h3 class="sub cols">Columns</h3>
+          <p class="eb-subtle hint">Untick a column to leave it out. Names use a-z, 0-9 and _. Types are guessed from the first rows; change them if needed.</p>
+          <eb-column-editor [(edits)]="edits" [errors]="columnCheck().byColumn" [showErrors]="showErrors()" [disabled]="!!run()" idPrefix="import-col" />
+          @if (showErrors() && columnCheck().general; as message) {
+            <p class="eb-field__error" id="import-columns-error" tabindex="-1">{{ message }}</p>
+          }
+        }
+      </section>
+
+      <!-- 3. Table name and import -->
+      <section class="panel" aria-labelledby="import-run-heading">
+        <h2 id="import-run-heading" class="title"><span class="num" aria-hidden="true">3</span> Import</h2>
+        @if (run(); as r) {
+          <eb-run-progress [connectionId]="c.id" [run]="r" (retry)="retry()" />
+          <div class="after">
+            <button type="button" class="eb-btn eb-btn--ghost" (click)="reset()"><eb-icon name="upload" [size]="14" /> Upload another file</button>
+          </div>
+        } @else {
+          <div class="name-row">
+            <div class="eb-field">
+              <label for="import-table">Table name</label>
+              <input
+                id="import-table"
+                class="eb-input eb-mono"
+                maxlength="63"
+                spellcheck="false"
+                autocomplete="off"
+                [value]="tableName()"
+                [attr.aria-invalid]="showErrors() && !!tableError()"
+                aria-describedby="import-table-hint"
+                (input)="tableName.set($any($event.target).value)"
+              />
+              <span class="eb-field__hint" id="import-table-hint">
+                @if (showErrors() && tableError(); as message) {
+                  <span class="eb-field__error">{{ message }}</span>
+                } @else {
+                  In schema <code class="eb-mono">conn_{{ c.key }}</code>. Importing under an existing name replaces that table.
+                }
+              </span>
+            </div>
+            <button type="button" class="eb-btn eb-btn--primary" (click)="start()" [disabled]="importing() || previewing()" data-test="start-import">
+              @if (importing()) {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon name="download" [size]="14" />
+              }
+              Import
+            </button>
+          </div>
+          @if (importError(); as message) {
+            <div class="eb-banner eb-banner--danger" role="alert">
+              <eb-icon name="alert" />
+              <div class="eb-banner__body">{{ message }}</div>
+            </div>
+          }
+        }
+      </section>
+    }
+  }
+</div>

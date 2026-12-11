@@ -1,0 +1,91 @@
+@if (tables.error()) {
+  <eb-error-state [error]="tables.error()" title="Could not load the imported tables" (retry)="tables.reload()" />
+} @else if (!tables.value()) {
+  <eb-skeleton [rows]="3" [rowHeight]="44" />
+} @else if (!tables.value()!.length) {
+  <eb-empty-state icon="table" title="No tables imported yet" [message]="connection().category === 'FILE' ? 'Upload a file to create the first table.' : 'Set up a request to load the first table.'" [compact]="true">
+    @if (connection().category === 'FILE') {
+      <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', connection().id, 'upload']"><eb-icon name="upload" [size]="14" /> Upload a file</a>
+    } @else {
+      <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', connection().id, 'api-import']"><eb-icon name="download" [size]="14" /> Import an endpoint</a>
+    }
+  </eb-empty-state>
+} @else {
+  @if (refreshing(); as r) {
+    <div class="refresh">
+      <eb-run-progress [connectionId]="connection().id" [run]="r.run" (finished)="finished()" (retry)="refreshing.set(null)" />
+    </div>
+  }
+  <ul class="tables" role="list">
+    @for (t of tables.value()!; track t.id) {
+      <li class="table" data-test="imported-table" [attr.data-table]="t.tableName">
+        <div class="top">
+          <eb-icon name="table" [size]="18" class="lead" />
+          <div class="titles">
+            <h3 class="name eb-mono" [id]="'table-' + t.id">{{ t.tableName }}</h3>
+            <span class="eb-subtle source">{{ isApi(t) ? 'From ' + (t.sourceName || 'the API') : 'From ' + (t.sourceName || 'an uploaded file') }}</span>
+          </div>
+          @if (t.lastStatus) {
+            <eb-status-pill [status]="t.lastStatus" />
+          }
+        </div>
+        <dl class="facts">
+          <div>
+            <dt>Rows</dt>
+            <dd class="eb-num">{{ t.rowCount | ebCount }}</dd>
+          </div>
+          <div>
+            <dt>Last refresh</dt>
+            <dd>
+              @if (t.lastRefreshAt) {
+                <time [attr.datetime]="t.lastRefreshAt" [title]="t.lastRefreshAt | ebDateTime">{{ t.lastRefreshAt | ebAgo }}</time>
+              } @else {
+                <span class="eb-subtle">Never</span>
+              }
+            </dd>
+          </div>
+          <div>
+            <dt>Schedule</dt>
+            <dd>
+              @if (isApi(t)) {
+                {{ describe(t.schedule) }}
+                @if (t.schedule?.nextRunAt && t.schedule?.frequency !== 'MANUAL') {
+                  <span class="eb-subtle next">Next {{ t.schedule!.nextRunAt | ebDateTime }}@if (t.schedule!.timeZone) { ({{ t.schedule!.timeZone }})}</span>
+                }
+              } @else {
+                <span class="eb-subtle">Upload a new version to update</span>
+              }
+            </dd>
+          </div>
+          <div>
+            <dt>Columns</dt>
+            <dd class="eb-num">{{ t.columns.length }}</dd>
+          </div>
+        </dl>
+        @if (t.lastStatus === 'FAILED' && t.lastError) {
+          <p class="eb-banner eb-banner--danger err"><eb-icon name="alert" [size]="14" /> {{ t.lastError }}</p>
+        }
+        <div class="actions">
+          @if (isApi(t)) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="refresh(t)" [disabled]="!!starting() || refreshing()?.run?.status === 'RUNNING'" [attr.aria-describedby]="'table-' + t.id" data-test="refresh-table">
+              @if (starting() === t.tableName) {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon name="refresh" [size]="14" />
+              }
+              Refresh now
+            </button>
+            <button type="button" class="eb-btn eb-btn--sm" (click)="schedule(t)" [attr.aria-describedby]="'table-' + t.id" data-test="edit-schedule"><eb-icon name="clock" [size]="14" /> Schedule</button>
+          } @else {
+            <a class="eb-btn eb-btn--sm" [routerLink]="['/data/connections', connection().id, 'upload']" [queryParams]="{ table: t.tableName }" [attr.aria-describedby]="'table-' + t.id"><eb-icon name="upload" [size]="14" /> Upload new version</a>
+          }
+          @if (t.catalogTableId) {
+            <a class="eb-btn eb-btn--sm eb-btn--ghost" [routerLink]="['/catalog/tables', t.catalogTableId]" [attr.aria-describedby]="'table-' + t.id"><eb-icon name="database" [size]="14" /> Catalog</a>
+          }
+          <span class="spacer"></span>
+          <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="remove(t)" [attr.aria-describedby]="'table-' + t.id" data-test="delete-table"><eb-icon name="trash" [size]="14" /> Delete</button>
+        </div>
+      </li>
+    }
+  </ul>
+}

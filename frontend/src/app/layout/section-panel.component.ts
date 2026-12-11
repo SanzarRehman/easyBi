@@ -218,6 +218,17 @@ export class SectionPanelComponent {
     effect(() => {
       if (this.section() === 'ask') untracked(() => this.conversations.reload());
     });
+    // Moving between space pages (after creating, renaming or archiving one): refresh "Your spaces", keeping the old
+    // list on screen meanwhile.
+    let lastPath: string | null = null;
+    effect(() => {
+      const path = this.path();
+      const previous = lastPath;
+      lastPath = path;
+      if (previous !== null && previous !== path && previous.startsWith('/workspaces') && path.startsWith('/workspaces')) {
+        untracked(() => this.spaces.reload());
+      }
+    });
   }
 
   private readonly activeLink = computed(() => activeChildLink(this.nav.url(), this.item()?.children ?? []));

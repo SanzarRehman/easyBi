@@ -19,6 +19,8 @@ test('library: tabs and type filters live in the URL, the layout choice is remem
   await expect(page.locator('eb-library-card article:not([data-type="REPORT"])')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'List', exact: true }).click();
+  // The choice is saved when the page has re-rendered; reload only after that.
+  await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
   await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(cards).toHaveCount(0); // rows, not cards

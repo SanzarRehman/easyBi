@@ -84,6 +84,11 @@ export interface ScanJob {
   removed: number | null;
   unchanged: number | null;
   error: string | null;
+  /** Key of the scanned connection (wave 5). */
+  connectionKey?: string | null;
+  connectionId?: number | null;
+  connectionName?: string | null;
+  connectionType?: string | null;
 }
 
 export type ScanType = 'FULL' | 'INCREMENTAL';
@@ -113,6 +118,10 @@ export interface SchemaView {
   comment: string | null;
   tables: number;
   views: number;
+  /** The data connection the object belongs to (wave 5; null only for orphaned catalog rows). */
+  connectionId?: number | null;
+  connectionName?: string | null;
+  connectionType?: string | null;
 }
 
 export interface Page<T> {
@@ -137,6 +146,10 @@ export interface TableSummary {
   columnCount: number;
   schemaId?: number;
   aiStatus?: AiDescriptionStatus | null;
+  /** The data connection the object belongs to (wave 5; null only for orphaned catalog rows). */
+  connectionId?: number | null;
+  connectionName?: string | null;
+  connectionType?: string | null;
 }
 
 export interface ColumnView {
@@ -213,6 +226,10 @@ export interface TableHit {
   comment?: string | null;
   aiDescription?: string | null;
   aiStatus?: AiDescriptionStatus | null;
+  /** The data connection the object belongs to (wave 5; null only for orphaned catalog rows). */
+  connectionId?: number | null;
+  connectionName?: string | null;
+  connectionType?: string | null;
 }
 
 export interface ColumnHit {
@@ -222,6 +239,8 @@ export interface ColumnHit {
   tableId: number;
   schema: string;
   table: string;
+  connectionId?: number | null;
+  connectionName?: string | null;
 }
 
 export interface SearchResult {
@@ -1193,7 +1212,7 @@ export interface ConversationQuery {
   size?: number;
 }
 
-export type FeedItemType = 'METRIC_CHANGE' | 'METRIC_RECORD' | 'ROUTINE_ALERT' | 'ROUTINE_DIGEST' | 'DAILY_BRIEFING';
+export type FeedItemType = 'METRIC_CHANGE' | 'METRIC_RECORD' | 'ROUTINE_ALERT' | 'ROUTINE_DIGEST' | 'DAILY_BRIEFING' | 'DATA_REFRESH_FAILED';
 export type FeedSeverity = 'INFO' | 'GOOD' | 'WARNING' | 'CRITICAL';
 
 export interface FeedMetric {

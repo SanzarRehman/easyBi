@@ -49,7 +49,19 @@ describe('CreateService', () => {
       expect(service.kinds()).toEqual(['report', 'dashboard', 'dataset']);
       TestBed.resetTestingModule();
       setup(['PLATFORM_ADMIN']);
-      expect(service.kinds()).toEqual(['report', 'dashboard', 'dataset', 'space']);
+      expect(service.kinds()).toEqual(['report', 'dashboard', 'dataset', 'space', 'data']);
+      TestBed.resetTestingModule();
+      setup(['DATA_ADMIN']);
+      expect(service.kinds()).toEqual(['report', 'dashboard', 'dataset', 'space', 'data']);
+    });
+  });
+
+  describe('data', () => {
+    it('Get data opens the gallery', async () => {
+      setup(['DATA_ADMIN']);
+      await service.create('data');
+      expect(navigate).toHaveBeenCalledWith(['/data/get']);
+      expect(dialogs.open).not.toHaveBeenCalled();
     });
   });
 

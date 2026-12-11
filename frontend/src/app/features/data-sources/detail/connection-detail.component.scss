@@ -1,0 +1,107 @@
+@use '../ds';
+
+.detail {
+  max-width: 1180px;
+}
+
+.panel {
+  @include ds.panel;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--eb-space-4);
+  margin-bottom: var(--eb-space-5);
+
+  h1 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.titles {
+  flex: 1;
+  min-width: 220px;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--eb-accent-text);
+  font-size: var(--eb-fs-xs);
+  font-weight: var(--eb-fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-2);
+  margin: var(--eb-space-2) 0 0;
+}
+
+.locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--eb-text-2);
+  font-size: var(--eb-fs-sm);
+}
+
+.actions,
+.manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-2);
+}
+
+.manage {
+  margin-top: var(--eb-space-4);
+  padding-top: var(--eb-space-4);
+  border-top: 1px solid var(--eb-border-subtle);
+}
+
+.eb-banner {
+  margin-bottom: var(--eb-space-4);
+}
+
+.tabs {
+  display: block;
+  margin-bottom: var(--eb-space-4);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--eb-space-4);
+  align-items: start;
+}
+
+.title {
+  @include ds.section-title;
+}
+
+.ok {
+  color: var(--eb-success);
+}
+
+.bad {
+  color: var(--eb-danger);
+}
+
+dd {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .panel {
+    padding: var(--eb-space-4);
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

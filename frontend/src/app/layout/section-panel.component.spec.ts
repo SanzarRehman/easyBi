@@ -98,6 +98,17 @@ describe('SectionPanelComponent', () => {
     expect(apis.dashboards).not.toHaveBeenCalled();
   });
 
+  it('Spaces: moving between space pages refreshes "Your spaces"', async () => {
+    setup();
+    await at('/workspaces/3');
+    expect(apis.workspaces).toHaveBeenCalledTimes(1);
+    apis.workspaces.and.returnValue(of([workspace(4, 'Ops')]));
+    await at('/workspaces');
+    await at('/workspaces');
+    expect(apis.workspaces).toHaveBeenCalledTimes(2);
+    expect(Array.from(el.querySelectorAll('.eb-truncate')).map((s) => s.textContent)).toEqual(['Ops']);
+  });
+
   it('Spaces: says when there are none', async () => {
     setup({ workspaces: [] });
     await at('/workspaces');
@@ -108,8 +119,14 @@ describe('SectionPanelComponent', () => {
   it('Data: catalog destinations, the most specific one current', async () => {
     setup();
     await at('/catalog/search?q=x');
-    expect(links()).toEqual(['Data catalog', 'Search', 'Metadata scans']);
+    expect(links()).toEqual(['Get data', 'Connections', 'Data catalog', 'Search', 'Metadata scans']);
     expect(current()).toBe('Search');
+  });
+
+  it('Data: Get data and Connections pages belong to the Data section', async () => {
+    setup();
+    await at('/data/connections/4');
+    expect(current()).toBe('Connections');
   });
 
   it('the hide button closes the panel', async () => {

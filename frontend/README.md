@@ -239,6 +239,45 @@ table by `tableId`, and search shows the AI badge from `aiStatus`.
 Home links a question to `/ask?q=…&send=1&workspaceId=…[&datasetId=…]`; the Ask page
 starts the conversation and moves to `/ask/<id>`.
 
+## Data sources
+
+Data admins (`PLATFORM_ADMIN`, `DATA_ADMIN`: `CONNECTION_ADMINS` in `core/auth/roles.ts`)
+connect databases, files and APIs. The Data rail area lists Get data and Connections above
+the catalog and scans, and Create → Get data opens the gallery. `/data/**` is guarded by
+`roleGuard(CONNECTION_ADMINS)`. API: `ConnectionApi` (`core/api/connection-api.service.ts`,
+types in `connection-models.ts`) → `/api/connections`.
+
+| Screen | Route | Notes |
+|---|---|---|
+| Get data: tiles from `GET /types`, grouped by Databases / Files / Online services, with search; unavailable types are disabled and show `unavailableReason` | `/data/get` | `gallery/` |
+| Connection wizard: name and optional key (derived-key preview), the type's dynamic form, Test connection (latency, version or error), Save; a live source then offers "Scan tables now" | `/data/connections/new/:type`, `/data/connections/:id/edit` | `wizard/` |
+| File import (CSV, Excel): drag-drop upload with progress, read options that re-run the preview, sheet picker, column edits (rename, type, date format, skip), table name, import (202), run polling | `/data/connections/:id/upload[?table=]` | `import/file-import` |
+| REST API import: request from the type's `tableFields`, Preview, column edits, table name, refresh schedule, import, polling | `/data/connections/:id/api-import` | `import/api-import` |
+| Connections: status, last test, tables and datasets, origin (server-defined ones are locked), category filter, search (`?q=`); test, scan, edit, enable/disable, delete | `/data/connections` | `list/` |
+| Connection page: summary and settings (secrets only as Set / Not set), actions; import sources get Imported tables (schedule, Refresh now, new version, delete) and Run history tabs (`?tab=`) | `/data/connections/:id` | `detail/` |
+
+**Dynamic form** (`dynamic-form/`, rules in `field-rules.ts`): one control per field kind
+(`text`, `textarea`, `number`, `password`, `select`, `boolean`, `list` one value per line,
+`keyvalue` rows, `file`), with `required`, `min`/`max`, `help`, `defaultValue`, `showWhen`
+(evaluated in field order on the values with defaults applied, as the backend does) and
+an Advanced fold that opens by itself when it holds an error. Secret fields go to
+`secrets` and never to `config`. When editing, a stored secret shows "Set" with Change
+(and Clear when it is optional, sent as `clearSecrets`); leaving it alone keeps it.
+Server-defined connections (`origin: PROPERTIES`) only allow name and status changes.
+
+**Imports** answer 202 with a run; `eb-run-progress` polls `GET /{id}/runs/{runId}` every
+1.5 s until it is no longer `RUNNING`, then links to the table in the catalog
+(`catalogTableId`, or `/catalog?connectionId=` while the scan catches up). Friendly
+messages: 413 (file over the upload limit), `.xls` (refused before upload; save as
+.xlsx), 404 on import (the upload expired or belongs to someone else).
+
+**Elsewhere:** the catalog groups schemas by connection with a connection filter
+(`/catalog?connectionId=`) and shows a connection chip (`eb-connection-chip`) on tables
+and search hits; Metadata scans take `?connectionId=` and show the connection per scan;
+the feed has `DATA_REFRESH_FAILED` items with a link to the connection (found by the name
+in the item body, as feed items carry no connection id). Connector icons
+(`eb-connector-icon`) are inline SVG drawn with the chart palette tokens.
+
 ## Design tokens
 
 All colours, sizes and spacing come from CSS custom properties in
@@ -293,12 +332,13 @@ first; main screens have component specs with fake APIs (`features/*/testing/`).
 AI specs mock HTTP with `HttpTestingController` and the status with
 `core/ai/testing/fake-ai-status.ts`; fixtures are in `features/ai/testing/ai-fixtures.ts`.
 Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
-`shellDataFakes` for the unread count and conversations); Library/Spaces fixtures are in
+`shellDataFakes` for the unread count and conversations); Data sources fixtures are in
+`features/data-sources/testing/connection-fixtures.ts`; Library/Spaces fixtures are in
 `features/library/testing/library-fixtures.ts`, Feed/Routines in
 `features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
 often: it turns off the persistent build cache, which otherwise grows by gigabytes
 under `.angular/cache`.
-Coverage target: 85% lines or more (currently about 95.6% lines, 723 specs).
+Coverage target: 85% lines or more (currently about 96.1% lines, 844 specs).
 
 ## End-to-end tests (Playwright)
 
@@ -341,3 +381,13 @@ rerun → save; Explain on a report (follow-up question, Escape returns focus);
 descriptions review (approve with edit, reject, approve table, queue empties). The last
 test uses the real backend with AI disabled and checks that no AI control is shown and
 the admin hint lists the env vars.
+
+`data-sources.spec.ts`: three tests mock the connection writes with `page.route`
+(`e2e/data-sources-support.ts`; connector types come from the real backend): gallery →
+PostgreSQL → test → save → scan; CSV upload → preview → option change → column overrides
+→ import with run polling; connections list test / disable / delete with the typed name.
+Three use the real backend: a CSV connection is created, a file uploaded, previewed and
+imported, and the table is found in the catalog, the Imported tables tab and Run history
+(connections named `E2E …` are deleted with `force` after each test); the server-defined
+source is locked; analysts cannot open `/data`. `data-sources-shots.spec.ts` takes light
+and dark screenshots of the data sources pages, only when `E2E_SHOTS` names a folder.

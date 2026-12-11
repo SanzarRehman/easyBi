@@ -1,0 +1,184 @@
+@use '../ds';
+
+.connections {
+  max-width: 1320px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--eb-space-3);
+  margin-bottom: var(--eb-space-4);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-2);
+}
+
+.chip {
+  @include ds.chip;
+}
+
+.search {
+  @include ds.search(280px);
+}
+
+.card {
+  @include ds.panel;
+
+  &.flush {
+    padding: 0;
+    overflow: hidden;
+  }
+}
+
+.count {
+  margin: 0 0 var(--eb-space-2);
+  font-size: var(--eb-fs-sm);
+}
+
+.list {
+  td {
+    vertical-align: middle;
+  }
+}
+
+.ident {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-3);
+  min-width: 240px;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  font-weight: var(--eb-fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  color: var(--eb-text-2);
+  font-size: var(--eb-fs-xs);
+}
+
+.test-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--eb-success);
+  white-space: nowrap;
+
+  &.bad {
+    color: var(--eb-danger);
+  }
+
+  time {
+    margin-left: 2px;
+  }
+}
+
+.origin,
+.updated {
+  font-size: var(--eb-fs-sm);
+}
+
+.locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--eb-text-2);
+}
+
+.actions {
+  white-space: nowrap;
+  text-align: right;
+
+  .eb-btn + .eb-btn {
+    margin-left: var(--eb-space-1);
+  }
+}
+
+.danger {
+  color: var(--eb-danger);
+}
+
+.note {
+  height: auto;
+  min-height: 32px;
+  font-size: var(--eb-fs-sm);
+}
+
+// Phones: each connection becomes a card; cells show their column name.
+@media (max-width: 760px) {
+  .card.flush {
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .list,
+  .list tbody,
+  .list tr,
+  .list td {
+    display: block;
+  }
+
+  .list thead {
+    display: none;
+  }
+
+  .list tr {
+    margin-bottom: var(--eb-space-3);
+    padding: var(--eb-space-3) var(--eb-space-4);
+    border: 1px solid var(--eb-border);
+    border-radius: var(--eb-radius-lg);
+    background: var(--eb-surface);
+  }
+
+  .list td {
+    height: auto;
+    padding: var(--eb-space-1) 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+
+    &[data-label]::before {
+      content: attr(data-label);
+      display: inline-block;
+      min-width: 96px;
+      color: var(--eb-text-3);
+      font-size: var(--eb-fs-xs);
+    }
+  }
+
+  .list td.ident {
+    display: flex;
+    min-width: 0;
+    padding-bottom: var(--eb-space-2) !important;
+  }
+
+  .list td.actions {
+    display: flex;
+    gap: var(--eb-space-2);
+    padding-top: var(--eb-space-2) !important;
+    text-align: left;
+  }
+
+  .list tbody tr:hover td {
+    background: none;
+  }
+
+  .search,
+  .search input {
+    width: 100%;
+  }
+}

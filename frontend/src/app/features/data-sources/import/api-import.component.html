@@ -1,0 +1,125 @@
+<div class="eb-page import">
+  @if (connection.error() || types.error()) {
+    <eb-error-state [error]="connection.error() ?? types.error()" title="Could not load this connection" (retry)="connection.reload(); types.reload()" />
+  } @else if (!connection.value() || !connector()) {
+    <div class="panel"><eb-skeleton [rows]="6" /></div>
+  } @else {
+    @let c = connection.value()!;
+    @if (wizard()) {
+      <eb-wizard-steps current="load" />
+    }
+    <header class="head">
+      <eb-connector-icon [type]="c.type" [category]="c.category" [size]="48" />
+      <div>
+        <h1>Import from {{ c.name }}</h1>
+        <p class="eb-muted">
+          Describe one request to <code class="eb-mono">{{ baseUrl() || 'the API' }}</code>. Preview it, adjust the columns, then load the records into a table
+          (<a [routerLink]="['/data/connections', c.id]">connection settings</a>).
+        </p>
+      </div>
+    </header>
+
+    <!-- 1. Request -->
+    <section class="panel" aria-labelledby="api-request-heading">
+      <h2 id="api-request-heading" class="title"><span class="num" aria-hidden="true">1</span> Request</h2>
+      <eb-dynamic-form [fields]="fields()" [values]="request()" (valuesChange)="requestChanged($event)" [errors]="requestErrors()" [showErrors]="showErrors()" [disabled]="!!run()" idPrefix="req" />
+      <div class="after">
+        <button type="button" class="eb-btn" (click)="previewNow()" [disabled]="previewing() || !!run()" data-test="api-preview">
+          @if (previewing()) {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="eye" [size]="14" />
+          }
+          Preview
+        </button>
+      </div>
+      <div role="status" aria-live="polite">
+        @if (previewError(); as message) {
+          <div class="eb-banner eb-banner--danger" data-test="api-preview-error">
+            <eb-icon name="alert" />
+            <div class="eb-banner__body">
+              <div class="eb-banner__title">The preview failed</div>
+              <div>{{ message }}</div>
+            </div>
+          </div>
+        } @else if (preview()) {
+          <p class="eb-subtle note"><eb-icon name="check-circle" [size]="12" /> {{ preview()!.columns.length }} columns and {{ preview()!.rows.length }} sample records found.</p>
+        }
+      </div>
+    </section>
+
+    @if (preview(); as p) {
+      <!-- 2. Columns -->
+      <section class="panel" aria-labelledby="api-columns-heading">
+        <h2 id="api-columns-heading" class="title"><span class="num" aria-hidden="true">2</span> Check the data</h2>
+        @if (stale()) {
+          <div class="eb-banner eb-banner--warning">
+            <eb-icon name="alert" />
+            <div class="eb-banner__body">The request changed since this preview. Preview again before importing.</div>
+          </div>
+        }
+        <eb-preview-table [preview]="p" [edits]="edits()" label="Sample records" />
+        <h3 class="sub cols">Columns</h3>
+        <p class="eb-subtle hint">Nested fields are flattened (customer.name → customer_name); arrays are stored as JSON text.</p>
+        <eb-column-editor [(edits)]="edits" [errors]="columnCheck().byColumn" [showErrors]="showErrors()" [disabled]="!!run()" idPrefix="api-col" />
+        @if (showErrors() && columnCheck().general; as message) {
+          <p class="eb-field__error">{{ message }}</p>
+        }
+      </section>
+
+      <!-- 3. Table, schedule, import -->
+      <section class="panel" aria-labelledby="api-run-heading">
+        <h2 id="api-run-heading" class="title"><span class="num" aria-hidden="true">3</span> Import</h2>
+        @if (run(); as r) {
+          <eb-run-progress [connectionId]="c.id" [run]="r" (retry)="retry()" />
+          <div class="after">
+            <button type="button" class="eb-btn eb-btn--ghost" (click)="another()"><eb-icon name="plus" [size]="14" /> Import another endpoint</button>
+          </div>
+        } @else {
+          <div class="eb-stack">
+            <div class="eb-field name-field">
+              <label for="api-table">Table name</label>
+              <input
+                id="api-table"
+                class="eb-input eb-mono"
+                maxlength="63"
+                spellcheck="false"
+                autocomplete="off"
+                [value]="tableName()"
+                [attr.aria-invalid]="showErrors() && !!tableError()"
+                aria-describedby="api-table-hint"
+                (input)="tableName.set($any($event.target).value)"
+              />
+              <span class="eb-field__hint" id="api-table-hint">
+                @if (showErrors() && tableError(); as message) {
+                  <span class="eb-field__error">{{ message }}</span>
+                } @else {
+                  In schema <code class="eb-mono">conn_{{ c.key }}</code>. An existing table with this name is replaced.
+                }
+              </span>
+            </div>
+            @if (schedulable()) {
+              <eb-schedule-editor [(value)]="schedule" idPrefix="api-schedule" />
+            }
+            <div>
+              <button type="button" class="eb-btn eb-btn--primary" (click)="start()" [disabled]="importing() || previewing() || stale()" data-test="api-import">
+                @if (importing()) {
+                  <eb-spinner [size]="12" />
+                } @else {
+                  <eb-icon name="download" [size]="14" />
+                }
+                Import
+              </button>
+            </div>
+          </div>
+          @if (importError(); as message) {
+            <div class="eb-banner eb-banner--danger" role="alert">
+              <eb-icon name="alert" />
+              <div class="eb-banner__body">{{ message }}</div>
+            </div>
+          }
+        }
+      </section>
+    }
+  }
+</div>

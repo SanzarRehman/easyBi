@@ -37,10 +37,12 @@ function idFrom(page: Page, pattern: RegExp): number {
 }
 
 test('admin: workspace → dataset with a join → report → publish', async ({ page, browser }) => {
-  // People appear in the user directory after their first sign-in: make sure the viewer has signed in once.
-  const first = await browser.newPage();
-  await signIn(first, VIEWER);
-  await first.close();
+  // People appear in the user directory after their first sign-in: make sure the analyst and viewer have signed in once.
+  for (const user of [ANALYST, VIEWER]) {
+    const first = await browser.newPage();
+    await signIn(first, user);
+    await first.close();
+  }
   await signIn(page, ADMIN);
 
   // Workspace with the analyst as contributor and the viewer as viewer.
@@ -52,6 +54,7 @@ test('admin: workspace → dataset with a join → report → publish', async ({
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page.getByRole('heading', { level: 1, name: names.workspace })).toBeVisible();
   created.workspaces.push(idFrom(page, /\/workspaces\/(\d+)/));
+  await page.getByRole('tab', { name: /Members/ }).click(); // the space page opens on Overview
   await workspaceMember(page, ANALYST, 'CONTRIBUTOR');
   await workspaceMember(page, VIEWER, 'VIEWER');
 
@@ -187,7 +190,8 @@ test('members: analyst and viewer open the published dashboard; only the contrib
     try {
       await signIn(page, user);
       await page.goto('/dashboards');
-      await expect(page.getByRole('link', { name: names.dashboard })).toBeVisible();
+      // The section panel's recent items may list it too: look in the page itself.
+      await expect(page.locator('#eb-main').getByRole('link', { name: names.dashboard })).toBeVisible();
       await page.goto(`/dashboards/${id}`);
       await expect(page.getByRole('heading', { level: 1, name: names.dashboard })).toBeVisible();
       const view = page.getByRole('list', { name: 'Dashboard tiles' });

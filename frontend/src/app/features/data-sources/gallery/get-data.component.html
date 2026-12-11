@@ -1,0 +1,76 @@
+<div class="eb-page get-data">
+  <eb-page-header title="Get data" subtitle="Connect a database to query it live, or bring in files and API data. Pick a source to start.">
+    <ng-container actions>
+      <a class="eb-btn" routerLink="/data/connections"><eb-icon name="server" [size]="14" /> Connections</a>
+    </ng-container>
+  </eb-page-header>
+
+  <div class="toolbar">
+    <div class="search">
+      <eb-icon name="search" [size]="14" />
+      <label class="eb-visually-hidden" for="get-data-search">Search data sources</label>
+      <input id="get-data-search" class="eb-input" type="search" placeholder="Search data sources" maxlength="100" [value]="query()" (input)="query.set($any($event.target).value)" />
+    </div>
+    @if (types.value(); as list) {
+      <span class="eb-subtle" role="status" aria-live="polite">{{ query() ? groups().length ? 'Showing matches' : 'No matches' : list.length + ' sources' }}</span>
+    }
+  </div>
+
+  @if (types.error()) {
+    <eb-error-state [error]="types.error()" title="Could not load the data sources" (retry)="types.reload()" />
+  } @else if (!types.value()) {
+    <div class="grid" aria-busy="true">
+      @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+        <div class="tile skeleton"><eb-skeleton [rows]="3" [rowHeight]="26" /></div>
+      }
+    </div>
+  } @else if (!groups().length) {
+    <eb-empty-state icon="search" title="No source matches" [message]="'Nothing matches “' + query() + '”. Try another name, like PostgreSQL, CSV or API.'">
+      <button type="button" class="eb-btn" (click)="query.set('')">Show all sources</button>
+    </eb-empty-state>
+  } @else {
+    @for (group of groups(); track group.category) {
+      <section class="group" [attr.aria-labelledby]="'cat-' + group.category">
+        <header class="group-head">
+          <h2 [id]="'cat-' + group.category">{{ group.label }}</h2>
+          <p class="eb-subtle">{{ hints[group.category] }}</p>
+        </header>
+        <ul class="grid" role="list">
+          @for (t of group.types; track t.type) {
+            <li class="cell">
+              <button
+                type="button"
+                class="tile"
+                [class.unavailable]="!t.available"
+                [attr.aria-disabled]="!t.available || null"
+                [attr.aria-describedby]="'tile-desc-' + t.type + (t.available ? '' : ' tile-tip-' + t.type)"
+                [attr.data-type]="t.type"
+                (click)="choose(t)"
+              >
+                <eb-connector-icon [type]="t.type" [category]="t.category" [size]="48" />
+                <span class="text">
+                  <span class="name">{{ t.displayName }}</span>
+                  <span class="desc" [id]="'tile-desc-' + t.type">{{ t.description }}</span>
+                  <span class="caps">
+                    @for (c of t.capabilities; track c) {
+                      <span class="cap">{{ capabilityLabels[c] }}</span>
+                    }
+                    @if (!t.available) {
+                      <span class="cap off"><eb-icon name="lock" [size]="11" /> Not available</span>
+                    }
+                  </span>
+                </span>
+                @if (t.available) {
+                  <eb-icon name="arrow-right" [size]="16" class="go" />
+                }
+              </button>
+              @if (!t.available) {
+                <span class="tip" role="tooltip" [id]="'tile-tip-' + t.type">{{ t.unavailableReason || 'Not available on this server.' }}</span>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+</div>

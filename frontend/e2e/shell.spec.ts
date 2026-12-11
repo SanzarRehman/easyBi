@@ -16,10 +16,12 @@ test('the sign-in page shows the welcome, single sign-on first, and the product 
 test('the rail moves between sections, with the section panel', async ({ page }) => {
   await signIn(page, ADMIN);
   const rail = page.getByRole('navigation', { name: 'Main' });
+  // Feed's name ends with ", N unread" when there are unread items.
+  const railLink = (label: string) => rail.getByRole('link', { name: new RegExp(`^${label}\\s*(,\\s*\\d+ unread)?$`) });
   const go = async (label: string, url: RegExp) => {
-    await rail.getByRole('link', { name: label, exact: true }).click();
+    await railLink(label).click();
     await expect(page).toHaveURL(url);
-    await expect(rail.getByRole('link', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(railLink(label)).toHaveAttribute('aria-current', 'page');
   };
 
   await go('Library', /\/library/);
@@ -27,7 +29,7 @@ test('the rail moves between sections, with the section panel', async ({ page })
   await expect(panel.getByRole('link', { name: 'Dashboards' })).toBeVisible();
   await panel.getByRole('link', { name: 'Dashboards' }).click();
   await expect(page).toHaveURL(/\/dashboards$/);
-  await expect(rail.getByRole('link', { name: 'Library', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(railLink('Library')).toHaveAttribute('aria-current', 'page');
 
   await go('Spaces', /\/workspaces$/);
   await expect(page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: 'All spaces' })).toBeVisible();

@@ -48,6 +48,13 @@ describe('railFor', () => {
     expect(adminData.children.map((c) => c.link)).toContain('/scans');
   });
 
+  it('data admins get Get data and Connections first in the Data section; /data pages belong to it', () => {
+    const data = rail(['DATA_ADMIN']).find((i) => i.id === 'data')!;
+    expect(data.children.map((c) => c.link)).toEqual(['/data/get', '/data/connections', '/catalog', '/catalog/search', '/scans']);
+    expect(activeRailId('/data/connections/3/upload', rail(['DATA_ADMIN']))).toBe('data');
+    expect(activeChildLink('/data/connections/3', data.children)).toBe('/data/connections');
+  });
+
   it('shows Ask only when the user can ask', () => {
     expect(ids(['VIEWER'])).not.toContain('ask');
     expect(ids(['VIEWER'], true)).toEqual(['home', 'ask', 'library', 'spaces', 'feed', 'routines']);

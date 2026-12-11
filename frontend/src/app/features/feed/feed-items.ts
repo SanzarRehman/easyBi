@@ -30,6 +30,7 @@ export const TYPE_ICONS: Readonly<Record<FeedItemType, IconName>> = {
   ROUTINE_ALERT: 'bell',
   ROUTINE_DIGEST: 'repeat',
   DAILY_BRIEFING: 'sun',
+  DATA_REFRESH_FAILED: 'database',
 };
 
 export const TYPE_LABELS: Readonly<Record<FeedItemType, string>> = {
@@ -38,7 +39,19 @@ export const TYPE_LABELS: Readonly<Record<FeedItemType, string>> = {
   ROUTINE_ALERT: 'Routine alert',
   ROUTINE_DIGEST: 'Routine result',
   DAILY_BRIEFING: 'Daily briefing',
+  DATA_REFRESH_FAILED: 'Data refresh failed',
 };
+
+/**
+ * The connection named in a DATA_REFRESH_FAILED item ("<connection>: <error>"); the item has no connection id, so
+ * the link searches the connections list by name. Null for other items.
+ */
+export function refreshConnection(item: Pick<FeedItem, 'type' | 'body'>): string | null {
+  if (item.type !== 'DATA_REFRESH_FAILED') return null;
+  const body = item.body ?? '';
+  const at = body.indexOf(': ');
+  return at > 0 ? body.slice(0, at).trim() : '';
+}
 
 function dayKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;

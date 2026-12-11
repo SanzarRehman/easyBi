@@ -70,7 +70,7 @@
       </div>
     }
 
-    @if (it.routineId || it.reportId || it.dashboardId || !it.read) {
+    @if (it.routineId || it.reportId || it.dashboardId || connection() !== null || !it.read) {
       <div class="footer">
         @if (it.reportId) {
           <a class="link" [routerLink]="['/reports', it.reportId]"><eb-icon name="report" [size]="14" /> Open report</a>
@@ -80,6 +80,9 @@
         }
         @if (it.routineId) {
           <a class="link" routerLink="/routines" [queryParams]="{ open: it.routineId }"><eb-icon name="repeat" [size]="14" /> View routine</a>
+        }
+        @if (connection() !== null) {
+          <a class="link" routerLink="/data/connections" [queryParams]="{ q: connection() || null }" data-test="feed-connection-link"><eb-icon name="server" [size]="14" /> Open the connection</a>
         }
         <span class="spacer"></span>
         @if (!it.read) {

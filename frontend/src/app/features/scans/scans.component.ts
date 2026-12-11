@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { CatalogApi } from '@core/api/catalog-api.service';
@@ -16,12 +16,14 @@ import { AgoPipe, CountPipe, DateTimePipe, DurationPipe } from '@shared/pipes/fo
 import { Subscription } from 'rxjs';
 import { SchemaCache } from '../catalog/schema-cache.service';
 import { pollScan } from './scan-poller';
+import { ConnectionChipComponent } from '@features/data-sources/connection-chip.component';
 
 /** Source connection status, starting scans with live progress, and scan history. */
 @Component({
   selector: 'eb-scans',
   imports: [
     RouterLink,
+    ConnectionChipComponent,
     IconComponent,
     PageHeaderComponent,
     EmptyStateComponent,
@@ -44,8 +46,15 @@ export class ScansComponent {
   private readonly schemaCache = inject(SchemaCache);
   private readonly destroyRef = inject(DestroyRef);
 
+  /** Query parameter ?connectionId=: scans of that connection only (new scans start on it too). */
+  readonly connectionId = input<number | null, unknown>(null, {
+    transform: (v: unknown) => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? null : Number(v)),
+  });
+
   protected readonly source = rxResource({ loader: () => this.api.source() });
-  protected readonly history = rxResource({ loader: () => this.api.scans(30) });
+  protected readonly history = rxResource({ request: () => this.connectionId(), loader: ({ request }) => this.api.scans(30, request) });
+  /** Scans of several connections are listed: show which one each scan read. */
+  protected readonly showConnection = computed(() => new Set((this.history.value() ?? []).map((j) => j.connectionKey ?? null)).size > 1);
   protected readonly running = signal<ScanJob | null>(null);
   protected readonly starting = signal<ScanType | null>(null);
   protected readonly startError = signal<string | null>(null);
@@ -69,7 +78,7 @@ export class ScansComponent {
     this.starting.set(type);
     this.startError.set(null);
     this.api
-      .startScan(type, { silent: true })
+      .startScan(type, { silent: true }, this.connectionId())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (id) => {

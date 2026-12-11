@@ -22,12 +22,13 @@ import { WriteOptions, params, readContext, writeContext } from './http-options'
 export class CatalogApi {
   private readonly http = inject(HttpClient);
 
-  overview(): Observable<CatalogOverview> {
-    return this.http.get<CatalogOverview>('/api/catalog/overview', { context: readContext() });
+  /** `connectionId` limits the numbers to one data connection. */
+  overview(connectionId: number | null = null): Observable<CatalogOverview> {
+    return this.http.get<CatalogOverview>('/api/catalog/overview', { params: params({ connectionId }), context: readContext() });
   }
 
-  schemas(): Observable<SchemaView[]> {
-    return this.http.get<SchemaView[]>('/api/catalog/schemas', { context: readContext() });
+  schemas(connectionId: number | null = null): Observable<SchemaView[]> {
+    return this.http.get<SchemaView[]>('/api/catalog/schemas', { params: params({ connectionId }), context: readContext() });
   }
 
   tables(schemaId: number, filter: string | null, page: number, size = 100): Observable<Page<TableSummary>> {
@@ -48,15 +49,15 @@ export class CatalogApi {
     });
   }
 
-  search(query: string, limit = 30): Observable<SearchResult> {
+  search(query: string, limit = 30, connectionId: number | null = null): Observable<SearchResult> {
     return this.http.get<SearchResult>('/api/catalog/search', {
-      params: params({ q: query.trim().slice(0, 200), limit }),
+      params: params({ q: query.trim().slice(0, 200), limit, connectionId }),
       context: readContext(),
     });
   }
 
-  scans(limit = 20): Observable<ScanJob[]> {
-    return this.http.get<ScanJob[]>('/api/catalog/scans', { params: params({ limit }), context: readContext() });
+  scans(limit = 20, connectionId: number | null = null): Observable<ScanJob[]> {
+    return this.http.get<ScanJob[]>('/api/catalog/scans', { params: params({ limit, connectionId }), context: readContext() });
   }
 
   scan(id: number): Observable<ScanJob> {
@@ -70,9 +71,10 @@ export class CatalogApi {
     });
   }
 
-  startScan(type: ScanType, options?: WriteOptions): Observable<number> {
+  /** Without `connectionId` the server scans the source configured in its properties. */
+  startScan(type: ScanType, options?: WriteOptions, connectionId: number | null = null): Observable<number> {
     return this.http
-      .post<IdResponse>('/api/catalog/scans', { type }, { context: writeContext(options) })
+      .post<IdResponse>('/api/catalog/scans', connectionId === null ? { type } : { type, connectionId }, { context: writeContext(options) })
       .pipe(map((r) => r.id));
   }
 

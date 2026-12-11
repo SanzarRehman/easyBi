@@ -1,0 +1,188 @@
+<div class="eb-page wizard">
+  @if (loadError()) {
+    <eb-error-state [error]="loadError()" [title]="editing() ? 'Could not load this connection' : 'Could not load the data sources'" (retry)="types.reload(); connection.reload()" />
+  } @else if (!ready()) {
+    <div class="panel"><eb-skeleton [rows]="7" /></div>
+  } @else if (!connector()) {
+    <eb-empty-state icon="plug" title="Unknown data source" message="This kind of source is not offered by the server. Pick one from Get data.">
+      <a class="eb-btn eb-btn--primary" routerLink="/data/get">Get data</a>
+    </eb-empty-state>
+  } @else {
+    @let c = connector()!;
+    @if (!editing()) {
+      <eb-wizard-steps [current]="step()" />
+    }
+    <header class="head">
+      <eb-connector-icon [type]="c.type" [category]="c.category" [size]="52" />
+      <div class="titles">
+        <p class="eyebrow">{{ categoryLabels[c.category] }}</p>
+        <h1>{{ editing() ? 'Edit ' + (connection.value()?.name ?? 'connection') : 'Connect to ' + c.displayName }}</h1>
+        <p class="eb-muted">{{ c.description }}</p>
+      </div>
+    </header>
+
+    @if (saved(); as s) {
+      <section class="panel load" aria-labelledby="wizard-load-heading">
+        <h2 id="wizard-load-heading" tabindex="-1"><eb-icon name="check-circle" class="ok" /> “{{ s.name }}” is connected</h2>
+        <p class="eb-muted">
+          Key <code class="eb-mono">{{ s.key }}</code>. Scan it to read its schemas and tables into the catalog; after that its tables can be used in datasets.
+        </p>
+        <div class="actions" role="status" aria-live="polite">
+          @if (scanId(); as job) {
+            <div class="eb-banner eb-banner--success">
+              <eb-icon name="scan" />
+              <div class="eb-banner__body">
+                <div class="eb-banner__title">Scan #{{ job }} started</div>
+                <div>It runs in the background; large databases can take a few minutes.</div>
+              </div>
+            </div>
+            <a class="eb-btn eb-btn--primary" routerLink="/scans" [queryParams]="{ connectionId: s.id }"><eb-icon name="activity" [size]="14" /> Follow the scan</a>
+          } @else {
+            <button type="button" class="eb-btn eb-btn--primary" (click)="scanNow()" [disabled]="scanning()">
+              @if (scanning()) {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon name="scan" [size]="14" />
+              }
+              Scan tables now
+            </button>
+          }
+          <a class="eb-btn" [routerLink]="['/data/connections', s.id]">Open connection</a>
+          <a class="eb-btn eb-btn--ghost" routerLink="/data/get">Get more data</a>
+        </div>
+        @if (scanError(); as message) {
+          <div class="eb-banner eb-banner--danger" role="alert">
+            <eb-icon name="alert" />
+            <div class="eb-banner__body">{{ message }}</div>
+          </div>
+        }
+      </section>
+    } @else {
+      @if (!editing() && !c.available) {
+        <div class="eb-banner eb-banner--warning" role="alert">
+          <eb-icon name="lock" />
+          <div class="eb-banner__body">
+            <div class="eb-banner__title">Not available on this server</div>
+            <div>{{ c.unavailableReason || 'The server cannot use this kind of source right now.' }}</div>
+          </div>
+        </div>
+      }
+      @if (readOnly()) {
+        <div class="eb-banner" data-test="read-only">
+          <eb-icon name="lock" />
+          <div class="eb-banner__body">
+            <div class="eb-banner__title">Defined in server configuration</div>
+            <div>Its settings come from the server's properties. Only the name can change here; you can still test it.</div>
+          </div>
+        </div>
+      }
+
+      <form class="layout" novalidate (submit)="$event.preventDefault(); save()" aria-labelledby="wizard-form-heading">
+        <section class="panel main">
+          <h2 id="wizard-form-heading" class="eb-visually-hidden">Connection settings</h2>
+          <div class="naming">
+            <div class="eb-field">
+              <label for="conn-name">Name <span class="req" aria-hidden="true">*</span></label>
+              <input
+                id="conn-name"
+                class="eb-input"
+                maxlength="120"
+                autocomplete="off"
+                placeholder="e.g. Sales warehouse"
+                [value]="name()"
+                [attr.aria-invalid]="showErrors() && !!nameError()"
+                [attr.aria-describedby]="showErrors() && nameError() ? 'conn-name-error' : null"
+                (input)="name.set($any($event.target).value)"
+              />
+              @if (showErrors() && nameError(); as message) {
+                <span class="eb-field__error" id="conn-name-error">{{ message }}</span>
+              }
+            </div>
+            @if (!editing()) {
+              <div class="eb-field">
+                <label for="conn-key">Key <span class="eb-subtle">(optional)</span></label>
+                <input
+                  id="conn-key"
+                  class="eb-input eb-mono"
+                  maxlength="40"
+                  autocomplete="off"
+                  spellcheck="false"
+                  [placeholder]="derivedKey() || 'derived from the name'"
+                  [value]="key()"
+                  [attr.aria-invalid]="!!keyError()"
+                  aria-describedby="conn-key-hint"
+                  (input)="key.set($any($event.target).value)"
+                />
+                <span class="eb-field__hint" id="conn-key-hint" aria-live="polite">
+                  @if (keyError(); as message) {
+                    <span class="eb-field__error">{{ message }}</span>
+                  } @else if (derivedKey()) {
+                    Key: <code class="eb-mono">{{ derivedKey() }}</code>. It prefixes every table id and never changes; a number is added if it is taken.
+                  } @else {
+                    Used in table ids; derived from the name when left empty.
+                  }
+                </span>
+              </div>
+            } @else {
+              <div class="eb-field">
+                <span class="eb-field__label">Key</span>
+                <code class="eb-code key">{{ connection.value()?.key }}</code>
+              </div>
+            }
+          </div>
+
+          @if (fields().length) {
+            <eb-dynamic-form
+              [fields]="fields()"
+              [values]="values()"
+              (valuesChange)="changed($event)"
+              [(secrets)]="secrets"
+              [errors]="errors()"
+              [showErrors]="showErrors()"
+              [disabled]="readOnly()"
+              idPrefix="conn"
+            />
+          }
+        </section>
+
+        <aside class="panel side" aria-labelledby="wizard-test-heading">
+          <h2 id="wizard-test-heading" class="side-title"><eb-icon name="plug" [size]="16" /> Test the connection</h2>
+          <p class="eb-subtle">
+            @if (live(c)) {
+              EasyBI connects with these settings and reads the server version. Nothing is saved yet.
+            } @else {
+              Checks the settings before you save. Files are checked when you upload them.
+            }
+          </p>
+          <button type="button" class="eb-btn" (click)="test()" [disabled]="testing()" data-test="test-connection">
+            @if (testing()) {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="play" [size]="14" />
+            }
+            Test connection
+          </button>
+          <eb-test-result [result]="testResult()" [error]="testError()" [testing]="testing()" />
+        </aside>
+
+        <div class="footer">
+          @if (saveError(); as message) {
+            <div class="eb-banner eb-banner--danger" role="alert" id="wizard-save-error" tabindex="-1">
+              <eb-icon name="alert" />
+              <div class="eb-banner__body">{{ message }}</div>
+            </div>
+          }
+          <div class="buttons">
+            <a class="eb-btn eb-btn--ghost" [routerLink]="editing() ? ['/data/connections', id()] : '/data/get'">Cancel</a>
+            <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving() || (!editing() && !c.available)" data-test="save-connection">
+              @if (saving()) {
+                <eb-spinner [size]="12" />
+              }
+              {{ editing() ? 'Save changes' : nextStep() }}
+            </button>
+          </div>
+        </div>
+      </form>
+    }
+  }
+</div>

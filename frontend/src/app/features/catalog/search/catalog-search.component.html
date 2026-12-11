@@ -37,6 +37,7 @@
                       }
                     </span>
                     <span class="hit-meta eb-num">
+                      <eb-connection-chip [name]="t.connectionName" [type]="t.connectionType" />
                       @if (t.objectType !== 'TABLE') {
                         <span class="eb-badge eb-badge--info">{{ typeLabel(t.objectType) }}</span>
                       }

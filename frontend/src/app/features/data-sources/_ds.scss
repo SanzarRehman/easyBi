@@ -1,0 +1,81 @@
+// Shared mixins of the data source screens (emit CSS only where included).
+
+@mixin search($width: 260px) {
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  eb-icon {
+    position: absolute;
+    left: 10px;
+    color: var(--eb-text-3);
+    pointer-events: none;
+  }
+
+  input {
+    width: $width;
+    max-width: 100%;
+    padding-left: 30px;
+  }
+}
+
+@mixin chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--eb-space-3);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-surface);
+  color: var(--eb-text-2);
+  font-weight: var(--eb-fw-medium);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--eb-border-strong);
+    color: var(--eb-text);
+  }
+
+  &[aria-pressed='true'] {
+    border-color: transparent;
+    background: var(--eb-accent-subtle-2);
+    color: var(--eb-accent-text);
+  }
+
+  &:focus-visible {
+    border-radius: var(--eb-radius-pill);
+  }
+}
+
+@mixin panel {
+  padding: var(--eb-space-5);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius-lg);
+  background: var(--eb-surface);
+  box-shadow: var(--eb-shadow-sm);
+}
+
+@mixin section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  margin: 0 0 var(--eb-space-3);
+  font-size: var(--eb-fs-md);
+  font-weight: var(--eb-fw-semibold);
+}
+
+@mixin progress {
+  height: 8px;
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-surface-3);
+  overflow: hidden;
+
+  > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--eb-brand-gradient);
+    transition: width var(--eb-duration-slow) var(--eb-ease);
+  }
+}

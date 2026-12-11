@@ -12,6 +12,7 @@ import {
   describeChange,
   formatChange,
   formatMetricValue,
+  refreshConnection,
 } from './feed-items';
 
 /**
@@ -35,6 +36,8 @@ export class FeedCardComponent {
   protected readonly severityLabel = computed(() => SEVERITY_LABELS[this.item().severity]);
   protected readonly briefing = computed(() => this.item().type === 'DAILY_BRIEFING');
   protected readonly lines = computed(() => (this.briefing() ? briefingLines(this.item().body) : []));
+  /** DATA_REFRESH_FAILED: the connection to open (by name; '' = the whole list). */
+  protected readonly connection = computed(() => refreshConnection(this.item()));
   protected readonly titleId = computed(() => `feed-item-${this.item().id}`);
   protected readonly metric = computed(() => {
     const m = this.item().metric;

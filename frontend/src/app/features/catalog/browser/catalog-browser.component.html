@@ -6,6 +6,17 @@
         <span class="eb-subtle eb-num">{{ list.length }}</span>
       }
     </div>
+    @if (connections().length) {
+      <div class="filter">
+        <label for="connection-filter" class="eb-visually-hidden">Connection</label>
+        <select id="connection-filter" class="eb-select eb-select--sm" (change)="chooseConnection($any($event.target).value)">
+          <option value="" [selected]="connectionId() === undefined">All connections</option>
+          @for (g of connections(); track g.connectionId) {
+            <option [value]="g.connectionId" [selected]="g.connectionId === connectionId()">{{ g.connectionName }}</option>
+          }
+        </select>
+      </div>
+    }
     <div class="filter">
       <label for="schema-filter" class="eb-visually-hidden">Filter schemas</label>
       <eb-icon name="filter" [size]="14" class="lead" />
@@ -17,19 +28,24 @@
       } @else if (schemas.isLoading()) {
         <div class="pad"><eb-skeleton [rows]="10" [rowHeight]="30" /></div>
       } @else {
-        <ul role="list">
-          @for (schema of visibleSchemas(); track schema.id) {
-            <li>
-              <a class="schema" [routerLink]="['/catalog/schemas', schema.id]" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-                <eb-icon name="layers" [size]="14" />
-                <span class="eb-truncate name">{{ schema.name }}</span>
-                <span class="count eb-num" [attr.aria-label]="schema.tables + ' tables'">{{ schema.tables + schema.views }}</span>
-              </a>
-            </li>
-          } @empty {
-            <li class="none">No schema matches “{{ schemaFilter() }}”.</li>
+        @for (group of schemaGroups(); track group.connectionId) {
+          @if (group.connectionName && (schemaGroups().length > 1 || connections().length)) {
+            <p class="conn-head"><eb-connection-chip [name]="group.connectionName" [type]="group.connectionType" /></p>
           }
-        </ul>
+          <ul role="list" [attr.aria-label]="group.connectionName ? 'Schemas of ' + group.connectionName : null">
+            @for (schema of group.schemas; track schema.id) {
+              <li>
+                <a class="schema" [routerLink]="['/catalog/schemas', schema.id]" queryParamsHandling="preserve" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+                  <eb-icon name="layers" [size]="14" />
+                  <span class="eb-truncate name">{{ schema.name }}</span>
+                  <span class="count eb-num" [attr.aria-label]="schema.tables + ' tables'">{{ schema.tables + schema.views }}</span>
+                </a>
+              </li>
+            }
+          </ul>
+        } @empty {
+          <p class="none">{{ schemaFilter() ? 'No schema matches “' + schemaFilter() + '”.' : 'No schemas for this connection yet. Scan it to fill the catalog.' }}</p>
+        }
       }
     </div>
   </aside>
@@ -41,6 +57,7 @@
           <eb-icon name="layers" />
           <h2 id="tables-heading">{{ schema.name }}</h2>
           <span class="eb-subtle eb-num">{{ schema.tables | ebCount }} tables@if (schema.views) {, {{ schema.views | ebCount }} views}</span>
+          <eb-connection-chip [name]="schema.connectionName" [type]="schema.connectionType" />
         </div>
         @if (schema.comment) {
           <p class="eb-muted comment">{{ schema.comment }}</p>

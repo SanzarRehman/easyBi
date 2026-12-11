@@ -1,0 +1,140 @@
+<div class="eb-page detail">
+  @if (connection.error()) {
+    <eb-error-state [error]="connection.error()" title="Could not load this connection" (retry)="connection.reload()" />
+  } @else if (!connection.value()) {
+    <div class="panel"><eb-skeleton [rows]="6" /></div>
+  } @else {
+    @let c = connection.value()!;
+    @let s = statusOf(c.status);
+    <header class="head">
+      <eb-connector-icon [type]="c.type" [category]="c.category" [size]="56" />
+      <div class="titles">
+        <p class="eyebrow">{{ c.typeDisplayName }} · {{ categoryLabels[c.category] }}</p>
+        <h1>{{ c.name }}</h1>
+        <p class="meta">
+          <span class="eb-badge" [class]="'eb-badge eb-badge--' + s.tone" data-test="status"><eb-icon [name]="s.icon" [size]="11" /> {{ s.label }}</span>
+          <code class="eb-mono">{{ c.key }}</code>
+          @if (c.origin === 'PROPERTIES') {
+            <span class="locked"><eb-icon name="lock" [size]="13" /> Defined in server configuration</span>
+          }
+        </p>
+      </div>
+      <div class="actions">
+        <button type="button" class="eb-btn" (click)="test(c)" [disabled]="!!busy()" data-test="detail-test">
+          @if (busy() === 'test') {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="plug" [size]="14" />
+          }
+          Test
+        </button>
+        @if (live()) {
+          <button type="button" class="eb-btn" (click)="scan(c)" [disabled]="!!busy()">
+            @if (busy() === 'scan') {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="scan" [size]="14" />
+            }
+            Scan tables
+          </button>
+          <a class="eb-btn eb-btn--primary" routerLink="/catalog" [queryParams]="{ connectionId: c.id }"><eb-icon name="database" [size]="14" /> Browse in catalog</a>
+        } @else if (kind() === 'file') {
+          <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'upload']"><eb-icon name="upload" [size]="14" /> Upload a file</a>
+        } @else if (kind() === 'api') {
+          <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'api-import']"><eb-icon name="download" [size]="14" /> Import an endpoint</a>
+        }
+      </div>
+    </header>
+
+    @if (c.status === 'ERROR' && c.lastError) {
+      <div class="eb-banner eb-banner--danger" role="alert">
+        <eb-icon name="alert" />
+        <div class="eb-banner__body"><div class="eb-banner__title">The last check failed</div>{{ c.lastError }}</div>
+      </div>
+    }
+
+    @if (kind()) {
+      <eb-tabs class="tabs" [tabs]="tabs()" [selected]="selected()" (selectedChange)="selectTab($event)" label="Connection sections" idPrefix="conn" />
+    }
+
+    <div [attr.role]="kind() ? 'tabpanel' : null" [attr.id]="kind() ? 'conn-panel-' + selected() : null" [attr.aria-labelledby]="kind() ? 'conn-tab-' + selected() : null">
+      @switch (kind() ? selected() : 'overview') {
+        @case ('tables') {
+          <eb-imported-tables [connection]="c" />
+        }
+        @case ('runs') {
+          <eb-run-history [connectionId]="c.id" />
+        }
+        @default {
+          <div class="grid">
+            <section class="panel" aria-labelledby="summary-heading">
+              <h2 id="summary-heading" class="title">Summary</h2>
+              <dl class="eb-dl">
+                <dt>Last test</dt>
+                <dd>
+                  @if (c.lastTestedAt) {
+                    <span [class.ok]="c.lastTestOk" [class.bad]="c.lastTestOk === false">{{ c.lastTestOk ? 'Connected' : 'Failed' }}</span>
+                    · <time [attr.datetime]="c.lastTestedAt" [title]="c.lastTestedAt | ebDateTime">{{ c.lastTestedAt | ebAgo }}</time>
+                  } @else {
+                    <span class="eb-subtle">Not tested yet</span>
+                  }
+                </dd>
+                @if (live()) {
+                  <dt>Last scan</dt>
+                  <dd>
+                    @if (c.lastScan; as scan) {
+                      <eb-status-pill [status]="scan.status" />
+                      <a [routerLink]="['/scans', scan.id]">#{{ scan.id }}</a> · {{ scan.startedAt | ebAgo }}
+                    } @else {
+                      <span class="eb-subtle">Never scanned</span>
+                    }
+                  </dd>
+                }
+                <dt>Tables</dt>
+                <dd class="eb-num">{{ c.tableCount | ebCount }}</dd>
+                <dt>Datasets</dt>
+                <dd class="eb-num">{{ c.datasetCount | ebCount }}</dd>
+                <dt>Created</dt>
+                <dd>{{ c.createdAt ? (c.createdAt | ebDateTime) : '—' }}@if (c.createdBy) { by {{ c.createdBy }}}</dd>
+                <dt>Updated</dt>
+                <dd>{{ c.updatedAt ? (c.updatedAt | ebDateTime) : '—' }}@if (c.updatedBy) { by {{ c.updatedBy }}}</dd>
+              </dl>
+            </section>
+            <section class="panel" aria-labelledby="settings-heading">
+              <h2 id="settings-heading" class="title">Settings</h2>
+              @if (settings().length) {
+                <dl class="eb-dl">
+                  @for (row of settings(); track row.label) {
+                    <dt>{{ row.label }}</dt>
+                    <dd [class.eb-mono]="!row.secret">
+                      @if (row.secret) {
+                        <eb-icon name="lock" [size]="12" />
+                      }
+                      {{ row.value }}
+                    </dd>
+                  }
+                </dl>
+              } @else {
+                <p class="eb-subtle">No settings.</p>
+              }
+              <div class="manage">
+                <a class="eb-btn eb-btn--sm" [routerLink]="['/data/connections', c.id, 'edit']"><eb-icon name="edit" [size]="14" /> {{ c.editable ? 'Edit settings' : 'Rename' }}</a>
+                <button type="button" class="eb-btn eb-btn--sm" (click)="toggle(c)" [disabled]="!!busy()">
+                  @if (busy() === 'toggle') {
+                    <eb-spinner [size]="12" />
+                  } @else {
+                    <eb-icon name="power" [size]="14" />
+                  }
+                  {{ c.status === 'DISABLED' ? 'Enable' : 'Disable' }}
+                </button>
+                @if (c.editable) {
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="remove(c)" data-test="detail-delete"><eb-icon name="trash" [size]="14" /> Delete</button>
+                }
+              </div>
+            </section>
+          </div>
+        }
+      }
+    </div>
+  }
+</div>

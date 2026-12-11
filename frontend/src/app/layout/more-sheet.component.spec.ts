@@ -43,9 +43,9 @@ describe('MoreSheetComponent', () => {
   const labels = (group: number) => cells(group).map((c) => c.querySelector('span')!.textContent!.trim());
 
   it('lists the rail items not in the tab bar, sections expanded to their pages', () => {
-    expect(labels(0)).toEqual(['Feed', 'Routines', 'Data catalog', 'Search', 'Metadata scans', 'Users', 'Data access', 'AI descriptions']);
+    expect(labels(0)).toEqual(['Feed', 'Routines', 'Get data', 'Connections', 'Data catalog', 'Search', 'Metadata scans', 'Users', 'Data access', 'AI descriptions']);
     expect(cells(0).some((c) => c.textContent!.includes('Soon'))).toBeFalse();
-    expect(cells(0)[5].getAttribute('href')).toBe('/admin/users');
+    expect(cells(0)[7].getAttribute('href')).toBe('/admin/users');
   });
 
   it('closes when a destination is chosen', () => {

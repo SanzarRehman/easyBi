@@ -12,9 +12,10 @@ import {
   untracked,
 } from '@angular/core';
 import { rxResource, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { CatalogApi } from '@core/api/catalog-api.service';
-import { TableSummary } from '@core/api/models';
+import { SchemaView, TableSummary } from '@core/api/models';
+import { ConnectionChipComponent } from '@features/data-sources/connection-chip.component';
 import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { EmptyStateComponent } from '@shared/components/states/empty-state.component';
@@ -28,6 +29,32 @@ import { objectTypeIcon, objectTypeLabel } from '../object-type';
 import { SchemaCache } from '../schema-cache.service';
 
 const PAGE_SIZE = 200;
+
+export interface SchemaGroup {
+  connectionId: number | null;
+  connectionName: string | null;
+  connectionType: string | null;
+  schemas: SchemaView[];
+}
+
+/** Schemas grouped by their data connection, in first-seen order. */
+export function groupByConnection(schemas: readonly SchemaView[]): SchemaGroup[] {
+  const groups: SchemaGroup[] = [];
+  for (const s of schemas) {
+    const id = s.connectionId ?? null;
+    let group = groups.find((g) => g.connectionId === id);
+    if (!group) {
+      group = { connectionId: id, connectionName: s.connectionName ?? null, connectionType: s.connectionType ?? null, schemas: [] };
+      groups.push(group);
+    }
+    group.schemas.push(s);
+  }
+  return groups;
+}
+
+function optionalNumber(v: unknown): number | undefined {
+  return v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? undefined : Number(v);
+}
 const ROW_HEIGHT = 36;
 
 /**
@@ -47,6 +74,7 @@ const ROW_HEIGHT = 36;
     SpinnerComponent,
     DescriptionComponent,
     CountPipe,
+    ConnectionChipComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './catalog-browser.component.html',
@@ -56,20 +84,31 @@ export class CatalogBrowserComponent {
   private readonly api = inject(CatalogApi);
   private readonly schemaCache = inject(SchemaCache);
   private readonly breadcrumbs = inject(BreadcrumbService);
+  private readonly router = inject(Router);
 
   /** Route parameter; absent on /catalog. */
   readonly schemaId = input<number | undefined, unknown>(undefined, {
     transform: (v: unknown) => (v === undefined || v === null || v === '' ? undefined : numberAttribute(v)),
   });
 
+  /** Query parameter ?connectionId=: only that connection's schemas. */
+  readonly connectionId = input<number | undefined, unknown>(undefined, { transform: optionalNumber });
+
   protected readonly rowHeight = ROW_HEIGHT;
   protected readonly schemas = rxResource({ loader: () => this.schemaCache.schemas() });
   protected readonly schemaFilter = signal('');
+  /** The connections that own schemas (for the filter), when there is more than one. */
+  protected readonly connections = computed(() => {
+    const groups = groupByConnection(this.schemas.value() ?? []).filter((g) => g.connectionId !== null);
+    return groups.length > 1 || this.connectionId() !== undefined ? groups : [];
+  });
   protected readonly visibleSchemas = computed(() => {
     const q = this.schemaFilter().trim().toLowerCase();
-    const list = this.schemas.value() ?? [];
+    const connection = this.connectionId();
+    const list = (this.schemas.value() ?? []).filter((s) => connection === undefined || s.connectionId === connection);
     return q ? list.filter((s) => s.name.toLowerCase().includes(q)) : list;
   });
+  protected readonly schemaGroups = computed(() => groupByConnection(this.visibleSchemas()));
   protected readonly selected = computed(() => (this.schemas.value() ?? []).find((s) => s.id === this.schemaId()) ?? null);
   protected readonly totals = computed(() =>
     (this.schemas.value() ?? []).reduce((acc, s) => ({ tables: acc.tables + s.tables, views: acc.views + s.views }), {
@@ -113,6 +152,10 @@ export class CatalogBrowserComponent {
       );
     });
     inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
+  }
+
+  protected chooseConnection(value: string): void {
+    void this.router.navigate(['/catalog'], { queryParams: { connectionId: value || null } });
   }
 
   protected onScrolled(index: number, viewportRows = 30): void {

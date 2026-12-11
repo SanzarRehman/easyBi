@@ -72,7 +72,11 @@
         }
       </div>
     } @else {
-      <label [for]="id(f)">{{ f.label }}@if (showRequired(f)) {<span class="req" aria-hidden="true"> *</span>}</label>
+      @if (f.kind === 'keyvalue') {
+        <span class="eb-field__label" [id]="id(f) + '-label'">{{ f.label }}</span>
+      } @else {
+        <label [for]="id(f)">{{ f.label }}@if (showRequired(f)) {<span class="req" aria-hidden="true"> *</span>}</label>
+      }
       @switch (f.kind) {
         @case ('select') {
           <select
@@ -173,9 +177,6 @@
             (blur)="leave(f.name)"
           />
         }
-      }
-      @if (f.kind === 'keyvalue') {
-        <span class="eb-visually-hidden" [id]="id(f) + '-label'">{{ f.label }}</span>
       }
     }
     @if (f.help) {

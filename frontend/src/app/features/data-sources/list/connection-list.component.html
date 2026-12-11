@@ -1,0 +1,154 @@
+<div class="eb-page connections">
+  <eb-page-header title="Connections" subtitle="Every data source EasyBI reads from: live databases, uploaded files and APIs.">
+    <ng-container actions>
+      <a class="eb-btn eb-btn--primary" routerLink="/data/get"><eb-icon name="plus" [size]="14" /> Get data</a>
+    </ng-container>
+  </eb-page-header>
+
+  <div class="toolbar">
+    <div class="chips" role="group" aria-label="Show">
+      <button type="button" class="chip" [attr.aria-pressed]="category() === ''" (click)="category.set('')">All</button>
+      @for (cat of categories; track cat) {
+        <button type="button" class="chip" [attr.aria-pressed]="category() === cat" (click)="category.set(cat)">{{ categoryLabels[cat] }}</button>
+      }
+    </div>
+    <div class="search">
+      <eb-icon name="search" [size]="14" />
+      <label class="eb-visually-hidden" for="connections-search">Search connections</label>
+      <input id="connections-search" class="eb-input" type="search" placeholder="Search by name, key or type" maxlength="100" [value]="query()" (input)="query.set($any($event.target).value)" />
+    </div>
+  </div>
+
+  @if (connections.error()) {
+    <eb-error-state [error]="connections.error()" title="Could not load the connections" (retry)="connections.reload()" />
+  } @else if (!connections.value()) {
+    <div class="card"><eb-skeleton [rows]="4" [rowHeight]="48" /></div>
+  } @else if (!connections.value()!.length) {
+    <div class="card">
+      <eb-empty-state icon="plug" title="Connect your first data source" message="Query a PostgreSQL, MySQL or SQL Server database live, or upload CSV and Excel files, or pull JSON from an API.">
+        <a class="eb-btn eb-btn--primary" routerLink="/data/get"><eb-icon name="plus" [size]="14" /> Get data</a>
+      </eb-empty-state>
+    </div>
+  } @else if (!list().length) {
+    <div class="card">
+      <eb-empty-state icon="search" title="No connection matches" message="Try another name, or show every category.">
+        <button type="button" class="eb-btn" (click)="clearFilters()">Clear filters</button>
+      </eb-empty-state>
+    </div>
+  } @else {
+    <p class="eb-subtle count" role="status" aria-live="polite">{{ list().length }} of {{ connections.value()!.length }} connections</p>
+    <div class="card flush">
+      <table class="eb-table list" aria-label="Connections">
+        <thead>
+          <tr>
+            <th scope="col">Connection</th>
+            <th scope="col">Status</th>
+            <th scope="col">Last test</th>
+            <th scope="col" class="is-num">Tables</th>
+            <th scope="col" class="is-num">Datasets</th>
+            <th scope="col">Origin</th>
+            <th scope="col">Updated</th>
+            <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of list(); track c.id) {
+            <tr data-test="connection-row" [attr.data-key]="c.key">
+              <td class="ident">
+                <eb-connector-icon [type]="c.type" [category]="c.category" [size]="34" />
+                <div class="names">
+                  <a class="name" [routerLink]="['/data/connections', c.id]" [id]="'conn-' + c.id">{{ c.name }}</a>
+                  <span class="meta"><code class="eb-mono">{{ c.key }}</code> · {{ c.typeDisplayName }}</span>
+                </div>
+              </td>
+              <td data-label="Status">
+                @let s = statusOf(c.status);
+                <span class="eb-badge" [class]="'eb-badge eb-badge--' + s.tone" [attr.title]="c.status === 'ERROR' ? c.lastError : null">
+                  <eb-icon [name]="s.icon" [size]="11" /> {{ s.label }}
+                </span>
+              </td>
+              <td data-label="Last test" class="test">
+                @if (c.lastTestedAt) {
+                  <span class="test-line" [class.bad]="c.lastTestOk === false" [attr.title]="c.lastError">
+                    <eb-icon [name]="c.lastTestOk ? 'check-circle' : 'x-circle'" [size]="13" />
+                    {{ c.lastTestOk ? 'OK' : 'Failed' }}
+                    <time class="eb-subtle" [attr.datetime]="c.lastTestedAt" [title]="c.lastTestedAt | ebDateTime">{{ c.lastTestedAt | ebAgo }}</time>
+                  </span>
+                } @else {
+                  <span class="eb-subtle">Not tested</span>
+                }
+              </td>
+              <td data-label="Tables" class="is-num">{{ c.tableCount | ebCount }}</td>
+              <td data-label="Datasets" class="is-num">{{ c.datasetCount | ebCount }}</td>
+              <td data-label="Origin" class="origin">
+                @if (c.origin === 'PROPERTIES') {
+                  <span class="locked" title="Only its name and status can change here"><eb-icon name="lock" [size]="13" /> Defined in server configuration</span>
+                } @else {
+                  <span class="eb-subtle">Added in EasyBI</span>
+                }
+              </td>
+              <td data-label="Updated" class="updated">
+                @if (c.updatedAt) {
+                  <time [attr.datetime]="c.updatedAt" [title]="c.updatedAt | ebDateTime">{{ c.updatedAt | ebAgo }}</time>
+                  @if (c.updatedBy) {
+                    <span class="eb-subtle"> by {{ c.updatedBy }}</span>
+                  }
+                } @else {
+                  <span class="eb-subtle">—</span>
+                }
+              </td>
+              <td class="actions">
+                <button type="button" class="eb-btn eb-btn--sm" (click)="test(c)" [disabled]="!!busyWith(c)" [attr.aria-describedby]="'conn-' + c.id" data-test="row-test">
+                  @if (busyWith(c) === 'test') {
+                    <eb-spinner [size]="12" label="Testing" />
+                  } @else {
+                    <eb-icon name="plug" [size]="14" />
+                  }
+                  Test
+                </button>
+                <button
+                  type="button"
+                  class="eb-btn eb-btn--sm eb-btn--ghost eb-btn--icon"
+                  [cdkMenuTriggerFor]="menu"
+                  [cdkMenuTriggerData]="{ $implicit: c }"
+                  [attr.aria-label]="'More actions for ' + c.name"
+                  [disabled]="!!busyWith(c)"
+                  data-test="row-menu"
+                >
+                  @if (busyWith(c) && busyWith(c) !== 'test') {
+                    <eb-spinner [size]="12" />
+                  } @else {
+                    <eb-icon name="more" [size]="16" />
+                  }
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+<ng-template #menu let-c>
+  <div class="eb-menu" cdkMenu [attr.aria-label]="'Actions for ' + c.name">
+    @if (live(c)) {
+      <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="scan(c)"><eb-icon name="scan" /> Scan tables</button>
+    }
+    @if (importKind(c) === 'file') {
+      <a class="eb-menu__item" cdkMenuItem [routerLink]="['/data/connections', c.id, 'upload']"><eb-icon name="upload" /> Upload a file</a>
+    } @else if (importKind(c) === 'api') {
+      <a class="eb-menu__item" cdkMenuItem [routerLink]="['/data/connections', c.id, 'api-import']"><eb-icon name="download" /> Import an endpoint</a>
+    }
+    <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="edit(c)"><eb-icon name="edit" /> {{ c.editable ? 'Edit' : 'Rename' }}</button>
+    <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="toggle(c)">
+      <eb-icon name="power" /> {{ c.status === 'DISABLED' ? 'Enable' : 'Disable' }}
+    </button>
+    <div class="eb-menu__sep" role="separator"></div>
+    @if (c.editable) {
+      <button type="button" class="eb-menu__item danger" cdkMenuItem (cdkMenuItemTriggered)="remove(c)"><eb-icon name="trash" /> Delete…</button>
+    } @else {
+      <span class="eb-menu__item eb-subtle note" role="note"><eb-icon name="lock" /> Defined on the server; cannot be deleted</span>
+    }
+  </div>
+</ng-template>
