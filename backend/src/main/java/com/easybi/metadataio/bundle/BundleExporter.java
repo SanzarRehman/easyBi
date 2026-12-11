@@ -253,7 +253,8 @@ public class BundleExporter {
                 content.connections.put(connection, true);
             }
             tables.add(new BundleModel.DatasetTable(t.alias(), connection, t.schema(), t.table(), t.parentAlias(),
-                    t.joinType(), t.cardinality(), t.base() ? null : t.joinColumns()));
+                    t.joinType(), t.cardinality(), t.base() ? null : t.joinColumns(),
+                    t.rangeConditions().isEmpty() ? null : t.rangeConditions()));
         }
         List<Field> fields = new ArrayList<>();
         for (DatasetField f : d.fields()) {

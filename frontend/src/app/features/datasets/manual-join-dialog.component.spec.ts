@@ -74,6 +74,98 @@ describe('ManualJoinDialogComponent', () => {
     );
   }));
 
+  function click(text: string): void {
+    (Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.includes(text)) as HTMLButtonElement).click();
+    fixture.detectChanges();
+  }
+
+  function check(id: string, checked: boolean): void {
+    const box = el.querySelector(id) as HTMLInputElement;
+    box.checked = checked;
+    box.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+
+  const RATES = { ...TASK, tableId: 31, table: 'fx_rate', alias: 'rate', fields: [sf('code'), sf('valid_from', 'from_', { dataType: 'DATE' as const }), sf('valid_to', 'to_', { dataType: 'DATE' as const })] };
+
+  it('adds range conditions: between with an open or inclusive end, or a comparison', fakeAsync(() => {
+    suggest.and.returnValue(of(RATES));
+    const submit = el.querySelector('button[type="submit"]') as HTMLButtonElement;
+    pick({ id: 31, schema: 's', name: 'fx_rate' });
+    click('Add range condition');
+    // Only numbers, dates and timestamps can be range columns.
+    expect(Array.from((el.querySelector('#mj-rc0') as HTMLSelectElement).options).map((o) => o.value)).toEqual(['', 'from_', 'to_']);
+    // The empty column pair can go now that a range condition exists; the incomplete range blocks the join.
+    (el.querySelector('button[aria-label="Remove column pair 1"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(submit.disabled).toBeTrue();
+    select('#mj-rp0', 'id_');
+    select('#mj-rc0', 'from_');
+    expect(submit.disabled).toBeTrue();
+    select('#mj-re0', 'to_');
+    check('#mj-ri0', true);
+    expect(submit.disabled).toBeFalse();
+    expect((el.querySelector('button[aria-label="Remove range condition 1"]') as HTMLButtonElement).disabled).toBeTrue();
+    click('Add range condition');
+    select('#mj-ro1', 'GTE');
+    expect(el.querySelector('#mj-re1')).toBeNull();
+    select('#mj-rp1', 'name_');
+    select('#mj-rc1', 'to_');
+    select('#mj-type', 'INNER');
+    submit.click();
+    expect(ref.close).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        joinType: 'INNER',
+        joinColumns: [],
+        rangeConditions: [
+          { parentColumn: 'id_', operator: 'BETWEEN', childColumn: 'from_', childEndColumn: 'to_', endInclusive: true },
+          { parentColumn: 'name_', operator: 'GTE', childColumn: 'to_', childEndColumn: null, endInclusive: null },
+        ],
+      }),
+    );
+  }));
+
+  it('removes a range condition', fakeAsync(() => {
+    suggest.and.returnValue(of(RATES));
+    pick({ id: 31, schema: 's', name: 'fx_rate' });
+    click('Add range condition');
+    expect(el.querySelector('#mj-rp0')).not.toBeNull();
+    (el.querySelector('button[aria-label="Remove range condition 1"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('#mj-rp0')).toBeNull();
+  }));
+
+  it('joins FULL on column pairs only', fakeAsync(() => {
+    suggest.and.returnValue(of(RATES));
+    const submit = el.querySelector('button[type="submit"]') as HTMLButtonElement;
+    pick({ id: 31, schema: 's', name: 'fx_rate' });
+    click('Add range condition');
+    select('#mj-type', 'FULL');
+    expect(el.querySelector('[data-test="mj-ranges"]')).toBeNull();
+    expect(el.querySelector('[data-test="mj-full-hint"]')).not.toBeNull();
+    select('#mj-p0', 'name_');
+    select('#mj-c0', 'code_');
+    expect(submit.disabled).toBeFalse();
+    submit.click();
+    expect(ref.close).toHaveBeenCalledWith(
+      jasmine.objectContaining({ joinType: 'FULL', joinColumns: [{ parentColumn: 'name_', childColumn: 'code_' }], rangeConditions: [] }),
+    );
+  }));
+
+  it('joins CROSS without conditions', fakeAsync(() => {
+    const submit = el.querySelector('button[type="submit"]') as HTMLButtonElement;
+    pick({ id: 21, schema: 's', name: 'calendar' });
+    select('#mj-type', 'CROSS');
+    expect(el.querySelector('#mj-p0')).toBeNull();
+    expect(el.querySelector('#mj-card')).toBeNull();
+    expect(el.querySelector('[data-test="mj-cross-hint"]')!.textContent).toContain('1,000 rows');
+    expect(submit.disabled).toBeFalse();
+    submit.click();
+    expect(ref.close).toHaveBeenCalledWith(
+      jasmine.objectContaining({ joinType: 'CROSS', joinColumns: [], rangeConditions: [], cardinality: 'ONE_TO_MANY' }),
+    );
+  }));
+
   it('offers the columns of the chosen parent', fakeAsync(() => {
     pick({ id: 21, schema: 's', name: 'calendar' });
     select('#mj-parent', 'proc');

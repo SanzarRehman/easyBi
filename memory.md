@@ -42,7 +42,7 @@ over the BRD.
 
 ## Stack and layout
 - `backend/` holds Spring Boot 4.2 on Java 25 (Maven wrapper), with:
-  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V24. V14–V19 are
+  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V25. V14–V19 are
     unused gaps; never reuse them.
   - Tests: Testcontainers 2 and JaCoCo (target 90% lines). `*IT` classes run under Failsafe.
   - Packages: identity, access, catalog, source, connection, connector(+dialect), ingest, datastore, dataset,
@@ -155,6 +155,17 @@ over the BRD.
     - Custom SQL tables, and database copies (import mode) for joining different sources.
     - Hybrid retrieval with embeddings, the accuracy eval harness and pages, and ask-2 (two-step table choice,
       computed joins, clarification, the new query constructs).
+  - **Branch `server/security-fixes` (not merged, not deployed):** the security fixes (see Still to do) plus new
+    dataset join kinds (Flyway V25):
+    - Range joins: `parent.col` BETWEEN `child.from` AND `child.to` (start inclusive, end exclusive unless
+      `endInclusive`, a NULL end is open-ended) or <, <=, >, >=. Columns only; numbers or dates/timestamps.
+    - FULL OUTER: both sides read as row-policy-filtered derived tables, then full-joined on keys. The FULL table
+      must be a leaf and join on key columns only. Rejected (not emulated) on MySQL/MariaDB.
+    - CROSS: capped by `easybi.dataset.cross-join-max-rows` (default 1,000; catalog estimate, else a capped count).
+    - Range and CROSS joins are MANUAL, always unverified (each publish needs a reviewer's acknowledgement), get
+      the fan-out warning on both sides, and their columns go through JOIN_KEY_RESTRICTED. The AI still emits only
+      verified LEFT equality joins.
+    - Bundles carry them; the manual-join dialog in the dataset builder offers FULL, CROSS and range conditions.
 - **Test results (2026-12-11):**
   - Backend `./mvnw clean verify`: 312 unit and 226 integration tests, about 93% line coverage.
     `SqlServerConnectorIT` is skipped on arm64.
@@ -170,10 +181,16 @@ over the BRD.
   - The connection view doesn't give a copy connection's source id; the UI matches it by key or name.
   - The dev Keycloak has no BI_DEVELOPER user; the e2e spec fakes that role in the UI only.
   - Each glossary e2e run leaves one deprecated "E2E Margin …" term, because approved terms can't be deleted.
+  - Join kinds: the CROSS size cap is checked only when the dataset is saved (a table that grows later is not
+    re-checked). A FULL-joined table can't have tables joined below it, and a query whose base table the user may
+    not read at all returns nothing, even rows that only the FULL-joined side has. Range-join validity periods
+    are not checked for overlaps (the builder only warns). No e2e spec covers the new join UI yet.
 - **Still to do:**
   - **Run the accuracy gold set against a real model** once the owner chooses an AI provider and key. Until then
     there are no real accuracy numbers.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
+  - Review and merge branch `server/security-fixes` (one merge request: the security fixes plus the FULL, CROSS
+    and range join kinds), then deploy with `./deploy.sh deploy --pull`. It adds Flyway V25.
   - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed on branch
     `server/security-fixes` (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
     XSS, formula expansion DoS, edits of published datasets skipping the join guard, non-reviewers acknowledging

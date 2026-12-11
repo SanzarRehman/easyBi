@@ -20,6 +20,7 @@ import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.DatasetModel.RangeCondition;
 import com.easybi.dataset.DatasetResolver;
 import com.easybi.query.AnalyticStatement.Source;
 import com.easybi.query.QueryDefinition.CalculatedField;
@@ -66,8 +67,14 @@ import org.springframework.http.HttpStatus;
  *   <li>Row security of the base table goes in WHERE; that of a joined table in the ON clause of its own join, so an
  *       outer join can never bring back rows the user may not see (they come back as empty values instead). Joins
  *       below an outer join are nested, so an inner join there cannot cut rows of the outer side.</li>
- *   <li>A row-restricted table that the dataset joins INNER but the query does not need still restricts the
- *       result, as a semi-join (EXISTS), so dropping a field never widens what a user sees and adds no fan-out.</li>
+ *   <li>A row-restricted table that the dataset joins INNER (or CROSS) but the query does not need still restricts
+ *       the result, as a semi-join (EXISTS), so dropping a field never widens what a user sees and adds no
+ *       fan-out.</li>
+ *   <li>FULL joins keep unmatched rows of both sides, so neither WHERE nor ON can hold row security: both sides (the
+ *       FULL-joined leaf and its parent) are read as derived tables that apply their own row policy and expose only
+ *       visible columns, and the join itself is on key equality alone. MySQL and MariaDB have no FULL join.</li>
+ *   <li>Range conditions are ON-clause comparisons of columns; CROSS joins are inner joins on a true condition,
+ *       with the crossed table's row security in ON. Their columns are checked like join keys.</li>
  *   <li>Hidden columns cannot be used at all. Masked columns show only in masked form (in grouping, filtering and
  *       sorting alike) and can only be counted, in formulas too. Joins over hidden or masked key columns are
  *       refused.</li>
@@ -188,6 +195,8 @@ public final class QueryCompiler {
         private final List<String> having = new ArrayList<>();
         private final List<String> outer = new ArrayList<>();
         private final Set<String> secured = new LinkedHashSet<>();
+        /** Tables read as row-filtered derived tables: both sides of a FULL join. */
+        private final Set<String> prefiltered = new HashSet<>();
         private final Map<String, CalculatedField> adHoc = new LinkedHashMap<>();
         private final Map<String, FormulaCompiler.Result> formulas = new HashMap<>();
         private AnalyticStatement.Top top;
@@ -255,11 +264,14 @@ public final class QueryCompiler {
             closeOverParents();
             checkJoinKeys();
             needed.forEach(this::requireActive);
+            prepareFullJoins();
 
             String noRowsReason = noRowsReason();
             String from = from(dataset.base());
             List<String> where = new ArrayList<>();
-            addSecurity(where, dataset.base());
+            if (!prefiltered.contains(dataset.base().alias())) {
+                addSecurity(where, dataset.base());
+            }
             where.addAll(conditions);
             fanOutWarnings();
 
@@ -1156,6 +1168,35 @@ public final class QueryCompiler {
                     checkKey(t.parentAlias(), c.parentColumn(), t);
                     checkKey(t.alias(), c.childColumn(), t);
                 }
+                for (RangeCondition r : t.rangeConditions()) {
+                    checkKey(t.parentAlias(), r.parentColumn(), t);
+                    for (String column : r.childColumns()) {
+                        checkKey(t.alias(), column, t);
+                    }
+                }
+            }
+        }
+
+        /**
+         * A FULL-joined table must be a leaf joined on key columns (the dataset resolver enforces it; checked again
+         * for datasets saved otherwise), on an engine that has FULL joins. It and its parent are then pre-filtered.
+         */
+        private void prepareFullJoins() {
+            for (String alias : needed) {
+                DatasetTable t = dataset.table(alias).orElseThrow();
+                if (t.joinType() != JoinType.FULL) {
+                    continue;
+                }
+                if (!dialect.supportsFullOuterJoin()) {
+                    throw error(HttpStatus.BAD_REQUEST, "JOIN_NOT_SUPPORTED", "'" + alias + "' is FULL OUTER joined, "
+                            + "which " + dialect.name() + " does not support. Change it to a LEFT join.", null);
+                }
+                if (!dataset.children(alias).isEmpty() || t.rangeJoin() || t.joinColumns().isEmpty()) {
+                    throw error(HttpStatus.BAD_REQUEST, "INVALID_JOIN", "'" + alias + "' is FULL OUTER joined, so it "
+                            + "must join on key columns only and no table may join to it. Update the dataset.", null);
+                }
+                prefiltered.add(alias);
+                prefiltered.add(t.parentAlias());
             }
         }
 
@@ -1175,18 +1216,56 @@ public final class QueryCompiler {
         }
 
         private String from(DatasetTable table) {
-            StringBuilder sql = new StringBuilder(tableRef(table));
+            StringBuilder sql = new StringBuilder(prefiltered.contains(table.alias()) ? filteredRef(table)
+                    : tableRef(table));
             for (DatasetTable child : dataset.children(table.alias())) {
                 if (!needed.contains(child.alias())) {
                     continue;
                 }
                 boolean nested = dataset.children(child.alias()).stream().anyMatch(c -> needed.contains(c.alias()));
                 String inner = from(child);
-                sql.append(child.joinType() == JoinType.INNER ? " join " : " left join ")
-                        .append(nested ? "(" + inner + ")" : inner)
-                        .append(" on ").append(joinCondition(child));
+                sql.append(switch (child.joinType()) {
+                    case INNER, CROSS -> " join ";
+                    case LEFT -> " left join ";
+                    case FULL -> " full join ";
+                }).append(nested ? "(" + inner + ")" : inner).append(" on ").append(joinCondition(child));
             }
             return sql.toString();
+        }
+
+        /**
+         * The table as a derived table of the rows and columns the user may read: its row restriction (and the
+         * semi-joins of its restricted children) applied inside, hidden columns left out. Its columns keep their
+         * names and the derived table keeps the table's SQL alias, so the rest of the query reads it unchanged.
+         */
+        private String filteredRef(DatasetTable table) {
+            String alias = sqlAliases.get(table.alias());
+            TableAccessPlan plan = plans.get(table.alias());
+            List<String> conditions = new ArrayList<>();
+            addSecurity(conditions, table);
+            Set<String> columns = new LinkedHashSet<>();
+            plan.columns().forEach(c -> columns.add(c.name()));
+            columns.addAll(keyColumns(table));
+            columns.removeAll(plan.hiddenColumns());
+            List<String> select = columns.stream().map(c -> dialect.column(alias, c)).toList();
+            return "(select " + (select.isEmpty() ? "1 as " + dialect.quote("_") : String.join(", ", select))
+                    + " from " + tableRef(table)
+                    + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions)) + ") as "
+                    + dialect.quote(alias);
+        }
+
+        /** Columns of the table that its own join and the joins of its needed children compare. */
+        private Set<String> keyColumns(DatasetTable table) {
+            Set<String> keys = new LinkedHashSet<>();
+            table.joinColumns().forEach(c -> keys.add(c.childColumn()));
+            table.rangeConditions().forEach(r -> keys.addAll(r.childColumns()));
+            for (DatasetTable child : dataset.children(table.alias())) {
+                if (needed.contains(child.alias())) {
+                    child.joinColumns().forEach(c -> keys.add(c.parentColumn()));
+                    child.rangeConditions().forEach(r -> keys.add(r.parentColumn()));
+                }
+            }
+            return keys;
         }
 
         private String tableRef(DatasetTable table) {
@@ -1197,16 +1276,49 @@ public final class QueryCompiler {
             return dialect.table(table.schema(), table.table()) + " as " + dialect.quote(sqlAliases.get(table.alias()));
         }
 
-        /** Key equality plus the joined table's own row security and that of restricted tables it needs. */
+        /**
+         * Key equality and range conditions, plus the joined table's own row security and that of restricted tables
+         * it needs (unless it is pre-filtered). A CROSS join without row security joins on a true condition.
+         */
         private String joinCondition(DatasetTable child) {
+            List<String> parts = keyConditions(child);
+            if (!prefiltered.contains(child.alias())) {
+                addSecurity(parts, child);
+            }
+            return parts.isEmpty() ? dialect.trueCondition() : String.join(" and ", parts);
+        }
+
+        /** The join's column comparisons: key equality, then range conditions. */
+        private List<String> keyConditions(DatasetTable child) {
             List<String> parts = new ArrayList<>();
             String parent = sqlAliases.get(child.parentAlias());
             String self = sqlAliases.get(child.alias());
             for (JoinColumn c : child.joinColumns()) {
                 parts.add(dialect.column(parent, c.parentColumn()) + " = " + dialect.column(self, c.childColumn()));
             }
-            addSecurity(parts, child);
-            return String.join(" and ", parts);
+            for (RangeCondition r : child.rangeConditions()) {
+                parts.add(range(dialect.column(parent, r.parentColumn()), r, self));
+            }
+            return parts;
+        }
+
+        /**
+         * {@code value <op> child.column}; BETWEEN as {@code value >= start and (end is null or value < end)}
+         * ({@code <=} for an inclusive end): a NULL end is open-ended, a NULL start never matches.
+         */
+        private String range(String value, RangeCondition r, String self) {
+            String c = dialect.column(self, r.childColumn());
+            return switch (r.operator()) {
+                case LT -> value + " < " + c;
+                case LTE -> value + " <= " + c;
+                case GT -> value + " > " + c;
+                case GTE -> value + " >= " + c;
+                case BETWEEN -> {
+                    String end = dialect.column(self, r.childEndColumn());
+                    yield "(" + value + " >= " + c + " and (" + end + " is null or " + value
+                            + (Boolean.TRUE.equals(r.endInclusive()) ? " <= " : " < ") + end + "))";
+                }
+            };
         }
 
         /** Adds the table's row restriction and the semi-joins for its restricted, unneeded inner children. */
@@ -1218,7 +1330,7 @@ public final class QueryCompiler {
                 conditions.add(restriction);
             }
             for (DatasetTable child : dataset.children(table.alias())) {
-                if (!needed.contains(child.alias()) && child.joinType() == JoinType.INNER && restricts(child)) {
+                if (!needed.contains(child.alias()) && child.joinType().mandatory() && restricts(child)) {
                     conditions.add(semiJoin(child));
                 }
             }
@@ -1235,18 +1347,14 @@ public final class QueryCompiler {
                 return true;
             }
             return dataset.children(table.alias()).stream()
-                    .anyMatch(c -> c.joinType() == JoinType.INNER && restricts(c));
+                    .anyMatch(c -> c.joinType().mandatory() && restricts(c));
         }
 
         private String semiJoin(DatasetTable child) {
-            List<String> inner = new ArrayList<>();
-            String parent = sqlAliases.get(child.parentAlias());
-            String self = sqlAliases.get(child.alias());
-            for (JoinColumn c : child.joinColumns()) {
-                inner.add(dialect.column(parent, c.parentColumn()) + " = " + dialect.column(self, c.childColumn()));
-            }
+            List<String> inner = keyConditions(child);
             addSecurity(inner, child);
-            return "exists (select 1 from " + tableRef(child) + " where " + String.join(" and ", inner) + ")";
+            return "exists (select 1 from " + tableRef(child) + " where "
+                    + (inner.isEmpty() ? dialect.trueCondition() : String.join(" and ", inner)) + ")";
         }
 
         /**
@@ -1274,7 +1382,7 @@ public final class QueryCompiler {
                 return plan.noRowsReason() + " (" + table.qualifiedName() + ")";
             }
             for (DatasetTable child : dataset.children(table.alias())) {
-                if (child.joinType() == JoinType.INNER && (needed.contains(child.alias()) || restricts(child))) {
+                if (child.joinType().mandatory() && (needed.contains(child.alias()) || restricts(child))) {
                     String reason = mandatoryNoRows(child);
                     if (reason != null) {
                         return reason;
@@ -1287,7 +1395,7 @@ public final class QueryCompiler {
         private boolean mandatory(DatasetTable table) {
             DatasetTable t = table;
             while (!t.base()) {
-                if (t.joinType() != JoinType.INNER) {
+                if (!t.joinType().mandatory()) {
                     return false;
                 }
                 t = dataset.table(t.parentAlias()).orElseThrow();
@@ -1313,7 +1421,9 @@ public final class QueryCompiler {
 
         /**
          * A SUM, AVG or COUNT over a table on the "one" side of a joined one-to-many relationship counts each of its
-         * rows once per matching row on the "many" side. MIN, MAX and COUNT_DISTINCT are not affected.
+         * rows once per matching row on the "many" side. MIN, MAX and COUNT_DISTINCT are not affected. How many rows
+         * a range join matches cannot be known, and a CROSS join repeats the rows of both sides, so for those two
+         * measures on either side always get the warning.
          */
         private void fanOutWarnings() {
             for (FanOut fanOut : fanOuts) {
@@ -1321,12 +1431,15 @@ public final class QueryCompiler {
                 for (String measureTable : fanOut.tables()) {
                     for (String alias : needed) {
                         DatasetTable join = dataset.table(alias).orElseThrow();
-                        if (join.base() || join.cardinality() == Cardinality.ONE_TO_ONE) {
+                        if (join.base()) {
                             continue;
                         }
                         boolean below = subtree(join.alias()).contains(measureTable);
                         String many = null;
-                        if (join.cardinality() == Cardinality.MANY_TO_ONE && below) {
+                        if (join.joinType() == JoinType.CROSS || join.rangeJoin()) {
+                            // Whatever cardinality was declared, either side may repeat.
+                            many = below ? join.parentAlias() : join.alias();
+                        } else if (join.cardinality() == Cardinality.MANY_TO_ONE && below) {
                             many = join.parentAlias();
                         } else if (join.cardinality() == Cardinality.ONE_TO_MANY && !below) {
                             many = join.alias();

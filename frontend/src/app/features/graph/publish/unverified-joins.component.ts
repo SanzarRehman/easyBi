@@ -23,15 +23,20 @@ import { STATE_LABELS } from '../graph-labels';
       <ul role="list">
         @for (j of joins(); track j.alias) {
           <li>
-            <span class="eb-mono">{{ j.parentTable }}({{ j.parentColumns.join(', ') }}) = {{ j.table }}({{ j.columns.join(', ') }})</span>
-            <span class="eb-badge" [class.eb-badge--danger]="j.relationshipState === 'REJECTED'">{{ j.relationshipState ? stateLabels[j.relationshipState] : 'Not in the registry' }}</span>
+            @if (j.kind === 'RANGE' || j.kind === 'CROSS') {
+              <span class="eb-mono">{{ j.parentTable }} → {{ j.table }}{{ j.conditions?.length ? ': ' + j.conditions!.join('; ') : '' }}</span>
+              <span class="eb-badge eb-badge--warning">{{ j.kind === 'RANGE' ? 'Range join' : 'Cross join' }}</span>
+            } @else {
+              <span class="eb-mono">{{ j.parentTable }}({{ j.parentColumns.join(', ') }}) = {{ j.table }}({{ j.columns.join(', ') }})</span>
+              <span class="eb-badge" [class.eb-badge--danger]="j.relationshipState === 'REJECTED'">{{ j.relationshipState ? stateLabels[j.relationshipState] : 'Not in the registry' }}</span>
+            }
             @if (canOpen()) {
               <a [routerLink]="['/catalog/relationships']" [queryParams]="{ state: 'ALL', tableId: j.tableId }">Relationships</a>
             }
           </li>
         }
       </ul>
-      <p class="eb-subtle">Publishing asks to acknowledge them; a data steward can approve them instead.</p>
+      <p class="eb-subtle">Publishing asks to acknowledge them; a data steward can approve them instead. Range and cross joins cannot be approved in the registry, so each publish needs a reviewer's acknowledgement.</p>
     </details>
   }`,
   styles: `

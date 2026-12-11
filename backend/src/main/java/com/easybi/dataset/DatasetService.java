@@ -197,7 +197,8 @@ public class DatasetService {
     }
 
     private static String joinKey(UnverifiedJoin j) {
-        return j.parentTableId() + ":" + j.parentColumns() + ">" + j.tableId() + ":" + j.columns();
+        return j.kind() + "|" + j.parentTableId() + ":" + j.parentColumns() + ">" + j.tableId() + ":" + j.columns()
+                + "|" + j.conditions();
     }
 
     public void setStatus(AppUser user, long id, Status status) {
@@ -316,7 +317,10 @@ public class DatasetService {
             if (!t.active()) {
                 warnings.add("Table " + t.qualifiedName() + " ('" + t.alias() + "') no longer exists in the source");
             }
-            if (t.cardinality() == Cardinality.ONE_TO_MANY) {
+            if (t.joinType() == DatasetModel.JoinType.CROSS) {
+                warnings.add("'" + t.alias() + "' is CROSS joined: every '" + t.parentAlias() + "' row repeats once "
+                        + "per '" + t.alias() + "' row. EasyBi warns when measures may be overstated.");
+            } else if (t.cardinality() == Cardinality.ONE_TO_MANY) {
                 warnings.add("'" + t.alias() + "' joins one-to-many: when its fields are used, measures from '"
                         + t.parentAlias() + "' repeat once per '" + t.alias() + "' row. EasyBi warns on such "
                         + "queries.");
@@ -341,7 +345,7 @@ public class DatasetService {
     static List<TableView> tableViews(List<DatasetTable> tables) {
         return tables.stream().map(t -> new TableView(t.alias(), t.tableId(), t.schema(), t.table(), t.active(),
                 t.parentAlias(), t.joinType(), t.cardinality(), t.relationship(), t.constraintName(),
-                t.joinColumns())).toList();
+                t.joinColumns(), t.rangeConditions())).toList();
     }
 
     /** True when the user's platform role lets them build datasets from the catalog. */

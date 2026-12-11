@@ -17,7 +17,42 @@ public final class DatasetModel {
 
     public enum Status { DRAFT, PUBLISHED }
 
-    public enum JoinType { INNER, LEFT }
+    /**
+     * INNER and LEFT join on key equality and/or range conditions. FULL (outer) keeps unmatched rows of both sides;
+     * a FULL-joined table must be a leaf of the tree and join on key equality only. CROSS pairs every parent row with
+     * every row of a small table (no conditions; its size is capped).
+     */
+    public enum JoinType {
+        INNER, LEFT, FULL, CROSS;
+
+        /** Whether a row of the parent needs a row of this table to stay in the result (INNER and CROSS). */
+        public boolean mandatory() {
+            return this == INNER || this == CROSS;
+        }
+    }
+
+    /**
+     * How a range condition compares a parent column with child columns. LT, LTE, GT and GTE read
+     * {@code parent <op> child}. BETWEEN reads {@code child.start <= parent < child.end} (end exclusive, or
+     * {@code <=} when the end is inclusive); an empty (NULL) end is open-ended, as in "valid until further notice".
+     */
+    public enum RangeOperator { BETWEEN, LT, LTE, GT, GTE }
+
+    /**
+     * A non-equality join condition between columns only (no expressions), for validity periods (SCD2), price
+     * lists and rate tables. {@code childEndColumn} is set for BETWEEN only; {@code endInclusive} applies to it.
+     */
+    public record RangeCondition(String parentColumn, RangeOperator operator, String childColumn,
+                                 String childEndColumn, Boolean endInclusive) {
+        public RangeCondition {
+            endInclusive = operator == RangeOperator.BETWEEN ? Boolean.TRUE.equals(endInclusive) : null;
+        }
+
+        /** The columns of the joined (child) table it reads. */
+        public List<String> childColumns() {
+            return childEndColumn == null ? List.of(childColumn) : List.of(childColumn, childEndColumn);
+        }
+    }
 
     /** As seen from the parent table: MANY_TO_ONE means many parent rows share one row of the joined table. */
     public enum Cardinality { MANY_TO_ONE, ONE_TO_MANY, ONE_TO_ONE }
@@ -81,13 +116,29 @@ public final class DatasetModel {
 
     /**
      * One table of the dataset. For the base table {@code parentAlias}, {@code joinType}, {@code cardinality} and
-     * {@code relationship} are null and {@code joinColumns} is empty.
+     * {@code relationship} are null and {@code joinColumns} is empty. {@code rangeConditions} are non-equality join
+     * conditions (MANUAL joins only); a CROSS join has neither join columns nor range conditions.
      */
     public record DatasetTable(String alias, long tableId, String schema, String table, boolean active,
                                String parentAlias, JoinType joinType, Cardinality cardinality,
-                               Relationship relationship, String constraintName, List<JoinColumn> joinColumns) {
+                               Relationship relationship, String constraintName, List<JoinColumn> joinColumns,
+                               List<RangeCondition> rangeConditions) {
         public DatasetTable {
             joinColumns = joinColumns == null ? List.of() : List.copyOf(joinColumns);
+            rangeConditions = rangeConditions == null ? List.of() : List.copyOf(rangeConditions);
+        }
+
+        /** A table joined on key equality only. */
+        public DatasetTable(String alias, long tableId, String schema, String table, boolean active,
+                            String parentAlias, JoinType joinType, Cardinality cardinality, Relationship relationship,
+                            String constraintName, List<JoinColumn> joinColumns) {
+            this(alias, tableId, schema, table, active, parentAlias, joinType, cardinality, relationship,
+                    constraintName, joinColumns, List.of());
+        }
+
+        /** Whether the join compares columns with something other than equality (range conditions). */
+        public boolean rangeJoin() {
+            return !rangeConditions.isEmpty();
         }
 
         public boolean base() {

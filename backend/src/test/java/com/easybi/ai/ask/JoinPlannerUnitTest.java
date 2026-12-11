@@ -66,6 +66,12 @@ class JoinPlannerUnitTest {
         assertThat(plan.tables().get(1).cardinality()).isEqualTo(Cardinality.ONE_TO_MANY);
         assertThat(plan.tables().get(1).joinColumns().getFirst().childColumn()).isEqualTo("a_id");
         assertThat(plan.warnings()).isEmpty();
+        // The AI path only ever joins LEFT on verified key equality: never FULL, CROSS or range conditions.
+        assertThat(plan.tables().subList(1, plan.tables().size())).allSatisfy(t -> {
+            assertThat(t.joinType()).isEqualTo(com.easybi.dataset.DatasetModel.JoinType.LEFT);
+            assertThat(t.joinColumns()).isNotEmpty();
+            assertThat(t.rangeConditions()).isNull();
+        });
 
         assertThatThrownBy(() -> planner.plan(List.of(new Requested("a", 1), new Requested("x", 1)), Set.of(),
                 id -> "t")).isInstanceOf(Invalid.class).hasMessageContaining("once");

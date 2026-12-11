@@ -179,12 +179,12 @@
                       @if (canEdit()) {
                         <label class="eb-visually-hidden" [for]="'jt-' + t.alias">Join type of {{ t.alias }}</label>
                         <select class="eb-select eb-input--sm jt" [id]="'jt-' + t.alias" [value]="t.joinType" (change)="setJoinType(t.alias, $any($event.target).value)">
-                          @for (jt of joinTypes; track jt) {
-                            <option [value]="jt" [selected]="jt === t.joinType">{{ jt === 'LEFT' ? 'Left' : 'Inner' }}</option>
+                          @for (jt of joinChoices(t); track jt) {
+                            <option [value]="jt" [selected]="jt === t.joinType">{{ joinLabel(jt) }}</option>
                           }
                         </select>
                       } @else {
-                        <span class="eb-badge eb-badge--outline">{{ t.joinType === 'INNER' ? 'Inner' : 'Left' }}</span>
+                        <span class="eb-badge eb-badge--outline">{{ joinLabel(t.joinType) }}</span>
                       }
                       <span class="eb-badge" [class.eb-badge--warning]="t.cardinality === 'ONE_TO_MANY'">{{ cardLabel(t.cardinality) }}</span>
                       @if (t.relationship === 'MANUAL') {
@@ -202,7 +202,7 @@
                     }
                   </div>
                   @if (node.depth) {
-                    <div class="node__on eb-subtle eb-mono">on {{ t.parentAlias }}.{{ columnsText(t.joinColumns) }}</div>
+                    <div class="node__on eb-subtle eb-mono" [attr.data-test]="'on-' + t.alias">on {{ onText(t) }}</div>
                   }
                   @if (canEdit()) {
                     @let open = suggestionsFor(t);

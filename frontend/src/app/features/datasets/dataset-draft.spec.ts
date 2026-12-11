@@ -14,6 +14,10 @@ import {
   putFormula,
   removeFormula,
   joinColumnsText,
+  joinText,
+  joinTypeChoices,
+  joinTypeLabel,
+  rangeConditionText,
   openSuggestions,
   removeTable,
   requestKey,
@@ -118,6 +122,71 @@ describe('dataset draft', () => {
     expect(f.fields.find((x) => fieldKey(x) === 'task.name_')).toEqual(jasmine.objectContaining({ label: 'Task name', included: false }));
     const off = setTableIncluded(d, 'procdef', false);
     expect(off.fields.filter((x) => x.tableAlias === 'procdef').every((x) => !x.included)).toBeTrue();
+  });
+
+  describe('join kinds', () => {
+    const rates: DatasetSuggestion = { ...TASK, tableId: 31, table: 'fx_rate', alias: 'rate', fields: [sf('valid_from'), sf('valid_to')] };
+    const period = { parentColumn: 'due_', operator: 'BETWEEN' as const, childColumn: 'valid_from_', childEndColumn: 'valid_to_', endInclusive: false };
+
+    it('keeps range conditions of a manual join and sends them', () => {
+      const d = addManualJoin(withBaseTable(emptyDraft(5), TASK), {
+        parentAlias: 'task',
+        child: rates,
+        joinColumns: [],
+        joinType: 'LEFT',
+        cardinality: 'MANY_TO_ONE',
+        rangeConditions: [period],
+      });
+      expect(d.tables[1].rangeConditions).toEqual([period]);
+      expect(buildRequest(d).tables[1]).toEqual({
+        alias: 'rate',
+        tableId: 31,
+        parentAlias: 'task',
+        joinType: 'LEFT',
+        cardinality: 'MANY_TO_ONE',
+        joinColumns: [],
+        rangeConditions: [period],
+      });
+      expect(joinText(d.tables[1])).toBe('task.due_ between rate.valid_from_ and rate.valid_to_ (end exclusive, open when empty)');
+      expect(joinTypeChoices(d.tables[1])).toEqual(['LEFT', 'INNER']);
+    });
+
+    it('drops conditions of a CROSS join and describes it', () => {
+      const d = addManualJoin(withBaseTable(emptyDraft(5), TASK), {
+        parentAlias: 'task',
+        child: rates,
+        joinColumns: [{ parentColumn: 'name_', childColumn: 'valid_from_' }],
+        joinType: 'CROSS',
+        cardinality: 'ONE_TO_MANY',
+        rangeConditions: [period],
+      });
+      expect(d.tables[1].joinColumns).toEqual([]);
+      expect(buildRequest(d).tables[1].rangeConditions).toBeUndefined();
+      expect(joinText(d.tables[1])).toBe('every row (cross join)');
+      expect(joinTypeChoices(d.tables[1])).toEqual(['CROSS']);
+    });
+
+    it('labels join types and comparisons', () => {
+      expect(joinTypeLabel('FULL')).toBe('Full outer');
+      expect(joinTypeLabel('CROSS')).toBe('Cross');
+      expect(joinTypeLabel(null)).toBe('');
+      expect(rangeConditionText('a', 'b', { parentColumn: 'x', operator: 'GTE', childColumn: 'y' })).toBe('a.x >= b.y');
+      expect(rangeConditionText('a', 'b', { ...period, endInclusive: true })).toContain('end inclusive');
+      expect(joinTypeChoices({ joinType: 'FULL' })).toEqual(['LEFT', 'INNER', 'FULL']);
+      expect(joinText({ alias: 'p', parentAlias: 't', joinType: 'FULL', joinColumns: [{ parentColumn: 'a', childColumn: 'b' }] })).toBe('t.a = p.b');
+    });
+
+    it('reads range conditions of a saved dataset', () => {
+      const d = draftFromDataset({
+        ...dataset,
+        tables: [
+          ...dataset.tables,
+          { alias: 'rate', tableId: 31, schema: 's', table: 'fx_rate', active: true, parentAlias: 'task', joinType: 'INNER', cardinality: 'MANY_TO_ONE', relationship: 'MANUAL', constraintName: null, joinColumns: [], rangeConditions: [period] },
+        ],
+      });
+      expect(d.tables[1].rangeConditions).toEqual([period]);
+      expect(d.tables[0].rangeConditions).toBeUndefined();
+    });
   });
 
   it('builds the request: parents first, included fields only, join details for joins', () => {

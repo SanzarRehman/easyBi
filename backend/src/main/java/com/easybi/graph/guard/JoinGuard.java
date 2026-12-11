@@ -1,7 +1,10 @@
 package com.easybi.graph.guard;
 
 import com.easybi.common.ApiException;
+import com.easybi.dataset.DatasetApi.JoinKind;
 import com.easybi.dataset.DatasetApi.UnverifiedJoin;
+import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.RangeConditions;
 import com.easybi.dataset.DatasetModel.DatasetTable;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.graph.relationship.RelationshipModel;
@@ -51,7 +54,14 @@ public class JoinGuard {
         List<UnverifiedJoin> result = new ArrayList<>();
         for (DatasetTable child : tables) {
             DatasetTable parent = child.parentAlias() == null ? null : byAlias.get(child.parentAlias());
-            if (parent == null || !child.active() || !parent.active() || child.joinColumns().isEmpty()) {
+            if (parent == null || !child.active() || !parent.active()) {
+                continue;
+            }
+            if (child.joinType() == JoinType.CROSS || child.rangeJoin()) {
+                result.add(unregistrable(parent, child));
+                continue;
+            }
+            if (child.joinColumns().isEmpty()) {
                 continue;
             }
             List<String> parentColumns = child.joinColumns().stream().map(JoinColumn::parentColumn).toList();
@@ -73,12 +83,34 @@ public class JoinGuard {
         return result;
     }
 
+    /**
+     * A range or CROSS join: the relationship registry (and the graph) only holds key equality, so no relationship
+     * can back it. It is always reported, and acknowledging it records nothing in the registry.
+     */
+    private static UnverifiedJoin unregistrable(DatasetTable parent, DatasetTable child) {
+        boolean cross = child.joinType() == JoinType.CROSS;
+        List<String> conditions = new ArrayList<>();
+        child.joinColumns().forEach(c -> conditions.add(parent.alias() + "." + c.parentColumn() + " = "
+                + child.alias() + "." + c.childColumn()));
+        conditions.addAll(RangeConditions.describe(child));
+        return new UnverifiedJoin(child.alias(), parent.alias(), parent.tableId(), parent.qualifiedName(),
+                child.joinColumns().stream().map(JoinColumn::parentColumn).toList(), child.tableId(),
+                child.qualifiedName(), child.joinColumns().stream().map(JoinColumn::childColumn).toList(),
+                child.cardinality(), child.relationship(), null, null, cross ? JoinKind.CROSS : JoinKind.RANGE,
+                conditions);
+    }
+
     /** A warning text per unverified join. */
     public static List<String> warnings(List<UnverifiedJoin> joins) {
-        return joins.stream().map(j -> "Join '" + j.alias() + "' (" + j.parentTable() + j.parentColumns() + " = "
+        return joins.stream().map(j -> j.kind() == JoinKind.EQUALITY
+                ? "Join '" + j.alias() + "' (" + j.parentTable() + j.parentColumns() + " = "
                 + j.table() + j.columns() + ") is not backed by a verified relationship"
                 + (j.relationshipState() == null ? "" : " (the registry has it as " + j.relationshipState() + ")")
-                + "; publishing needs an acknowledgement").toList();
+                + "; publishing needs an acknowledgement"
+                : "Join '" + j.alias() + "' (" + j.parentTable() + " to " + j.table() + ") is a "
+                + (j.kind() == JoinKind.CROSS ? "CROSS join" : "range join (" + String.join("; ", j.conditions())
+                + ")") + ", which no relationship can verify; publishing needs a reviewer's acknowledgement")
+                .toList();
     }
 
     /**
@@ -103,6 +135,9 @@ public class JoinGuard {
             }
         }
         for (UnverifiedJoin j : joins) {
+            if (j.kind() != JoinKind.EQUALITY) {
+                continue; // nothing to record: the registry holds key equality only
+            }
             Cardinality cardinality = j.cardinality() == null ? Cardinality.MANY_TO_ONE
                     : Cardinality.valueOf(j.cardinality().name());
             service.acknowledge(user, j.parentTableId(), j.parentColumns(), j.tableId(), j.columns(), cardinality,

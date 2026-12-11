@@ -78,6 +78,11 @@ public interface SqlDialect {
     /** Whether {@code GROUP BY 1, 2} (select-list positions) is understood. Otherwise expressions are repeated. */
     boolean supportsPositionalGroupBy();
 
+    /** Whether {@code FULL OUTER JOIN} exists (MySQL and MariaDB have none; datasets there cannot use FULL joins). */
+    default boolean supportsFullOuterJoin() {
+        return true;
+    }
+
     /**
      * A filter value (always received as text) as the parameter to bind for a column of the given kind. Engines that
      * cannot compare untyped text with every column type get typed values.

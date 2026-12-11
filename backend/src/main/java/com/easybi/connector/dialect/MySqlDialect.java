@@ -97,6 +97,11 @@ public final class MySqlDialect implements SqlDialect {
     }
 
     @Override
+    public boolean supportsFullOuterJoin() {
+        return false;
+    }
+
+    @Override
     public Object bind(String text, DataKind kind) {
         return SqlDialect.typed(text, kind);
     }

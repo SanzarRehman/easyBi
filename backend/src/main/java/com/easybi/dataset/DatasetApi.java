@@ -8,6 +8,7 @@ import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.DatasetModel.RangeCondition;
 import com.easybi.dataset.DatasetModel.Relationship;
 import com.easybi.dataset.DatasetModel.Status;
 import java.time.OffsetDateTime;
@@ -61,9 +62,17 @@ public final class DatasetApi {
      * {@code joinColumns} may be omitted when exactly one foreign key links the table to its parent; then the
      * cardinality is derived from the key. Joins that follow no foreign key need {@code joinColumns},
      * {@code joinType} and {@code cardinality}. {@code joinType} defaults to LEFT for foreign-key joins.
+     * {@code rangeConditions} add non-equality conditions (with or instead of join columns; INNER or LEFT only, and
+     * {@code joinType} is required). A CROSS join takes no columns or conditions and only a small table (see
+     * {@code easybi.dataset.cross-join-max-rows}); a FULL join must be a leaf and join on columns only.
      */
     public record TableRequest(String alias, Long tableId, String parentAlias, JoinType joinType,
-                               Cardinality cardinality, List<JoinColumn> joinColumns) {
+                               Cardinality cardinality, List<JoinColumn> joinColumns,
+                               List<RangeCondition> rangeConditions) {
+        public TableRequest(String alias, Long tableId, String parentAlias, JoinType joinType,
+                            Cardinality cardinality, List<JoinColumn> joinColumns) {
+            this(alias, tableId, parentAlias, joinType, cardinality, joinColumns, null);
+        }
     }
 
     /** {@code name} defaults from the column; label, role, aggregation and format default to suggestions. */
@@ -82,7 +91,8 @@ public final class DatasetApi {
 
     public record TableView(String alias, long tableId, String schema, String table, boolean active,
                             String parentAlias, JoinType joinType, Cardinality cardinality, Relationship relationship,
-                            String constraintName, List<JoinColumn> joinColumns) {
+                            String constraintName, List<JoinColumn> joinColumns,
+                            List<RangeCondition> rangeConditions) {
     }
 
     public record FieldView(String name, String tableAlias, String column, String label, String description,
@@ -106,13 +116,30 @@ public final class DatasetApi {
     /**
      * A join of the dataset that no VERIFIED relationship backs (KG-10): neither a declared foreign key nor an approved
      * or human-defined relationship. {@code relationshipId} and {@code relationshipState} describe a registry entry
-     * for the same columns when there is one (PENDING_REVIEW, INFERRED or REJECTED).
+     * for the same columns when there is one (PENDING_REVIEW, INFERRED or REJECTED). {@code kind} is EQUALITY for
+     * key joins; RANGE and CROSS joins cannot be recorded in the relationship registry, so they are never backed and
+     * every publish needs the acknowledgement again ({@code conditions} describes them).
      */
     public record UnverifiedJoin(String alias, String parentAlias, long parentTableId, String parentTable,
                                  List<String> parentColumns, long tableId, String table, List<String> columns,
                                  Cardinality cardinality, Relationship relationship, Long relationshipId,
-                                 String relationshipState) {
+                                 String relationshipState, JoinKind kind, List<String> conditions) {
+        public UnverifiedJoin {
+            kind = kind == null ? JoinKind.EQUALITY : kind;
+            conditions = conditions == null ? List.of() : List.copyOf(conditions);
+        }
+
+        public UnverifiedJoin(String alias, String parentAlias, long parentTableId, String parentTable,
+                              List<String> parentColumns, long tableId, String table, List<String> columns,
+                              Cardinality cardinality, Relationship relationship, Long relationshipId,
+                              String relationshipState) {
+            this(alias, parentAlias, parentTableId, parentTable, parentColumns, tableId, table, columns, cardinality,
+                    relationship, relationshipId, relationshipState, JoinKind.EQUALITY, List.of());
+        }
     }
+
+    /** What an unverified join compares: key columns, range conditions, or nothing (CROSS). */
+    public enum JoinKind { EQUALITY, RANGE, CROSS }
 
     /** Publishing a dataset with unverified joins needs {@code acknowledgeUnverifiedJoins: true}. */
     public record PublishRequest(Boolean acknowledgeUnverifiedJoins) {
