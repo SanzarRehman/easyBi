@@ -1,0 +1,201 @@
+@use '../../data-sources/ds';
+
+:host {
+  display: block;
+  max-width: 1180px;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-2) var(--eb-space-5);
+  margin: 0 0 var(--eb-space-4);
+  padding: 0;
+  list-style: none;
+  font-size: var(--eb-fs-sm);
+  color: var(--eb-text-3);
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+  }
+
+  .current {
+    color: var(--eb-text);
+    font-weight: var(--eb-fw-semibold);
+  }
+
+  .done {
+    color: var(--eb-text-2);
+  }
+}
+
+.dot,
+.num {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--eb-surface-3);
+  font-size: var(--eb-fs-xs);
+}
+
+.current .dot,
+.done .dot,
+.num {
+  background: var(--eb-accent-subtle-2);
+  color: var(--eb-accent-text);
+}
+
+.panel {
+  @include ds.panel;
+  margin-bottom: var(--eb-space-4);
+}
+
+.title {
+  @include ds.section-title;
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.artifacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--eb-space-3);
+}
+
+.artifact {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-3);
+  padding: var(--eb-space-3);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius);
+  background: var(--eb-surface);
+  cursor: pointer;
+
+  eb-icon {
+    color: var(--eb-accent-text);
+  }
+
+  &:hover {
+    border-color: var(--eb-border-strong);
+  }
+
+  &.is-selected {
+    border-color: var(--eb-accent);
+    background: var(--eb-accent-subtle);
+  }
+
+  &:focus-within {
+    box-shadow: var(--eb-focus-ring);
+  }
+}
+
+.artifact-text {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--eb-fs-sm);
+}
+
+.desc {
+  margin: var(--eb-space-3) 0 0;
+}
+
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--eb-space-2);
+  padding: var(--eb-space-8) var(--eb-space-4);
+  border: 2px dashed var(--eb-border-strong);
+  border-radius: var(--eb-radius-lg);
+  background: var(--eb-surface-2);
+  text-align: center;
+  cursor: pointer;
+
+  &:hover,
+  &.over {
+    border-color: var(--eb-accent);
+    background: var(--eb-accent-subtle);
+  }
+
+  &:focus-within {
+    box-shadow: var(--eb-focus-ring);
+  }
+}
+
+.drop-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--eb-accent-subtle-2);
+  color: var(--eb-accent-text);
+}
+
+.drop-title {
+  font-weight: var(--eb-fw-semibold);
+}
+
+.link {
+  color: var(--eb-accent-text);
+  text-decoration: underline;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-3);
+  padding: var(--eb-space-3);
+  border: 1px solid var(--eb-border-subtle);
+  border-radius: var(--eb-radius);
+}
+
+.file-name {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-3);
+  margin-top: var(--eb-space-4);
+}
+
+.progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-1);
+  margin-bottom: var(--eb-space-4);
+  font-size: var(--eb-fs-sm);
+}
+
+.progress {
+  @include ds.progress;
+}
+
+.eb-banner {
+  margin: var(--eb-space-3) 0;
+}
+
+.summary {
+  margin: 0 0 var(--eb-space-3);
+  font-weight: var(--eb-fw-medium);
+}

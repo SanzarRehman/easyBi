@@ -1,6 +1,7 @@
 <div class="eb-page glossary">
   <eb-page-header title="Business glossary" subtitle="Agreed business terms, what they mean and where they live in the data.">
     <ng-container actions>
+      <eb-metadata-io-menu artifact="GLOSSARY" />
       @if (canManage()) {
         <button type="button" class="eb-btn eb-btn--primary" (click)="newTerm()" data-test="new-term"><eb-icon name="plus" [size]="14" /> New term</button>
       }

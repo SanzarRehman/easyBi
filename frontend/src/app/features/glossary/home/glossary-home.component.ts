@@ -14,6 +14,7 @@ import { EmptyStateComponent } from '@shared/components/states/empty-state.compo
 import { ErrorStateComponent } from '@shared/components/states/error-state.component';
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { AgoPipe, DateTimePipe } from '@shared/pipes/format.pipes';
+import { MetadataIoMenuComponent } from '@features/metadata-io/shortcut/metadata-io-menu.component';
 import { Subject, debounceTime } from 'rxjs';
 import { DomainDialogComponent, DomainDialogData, DomainDialogMode } from '../domains/domain-dialog.component';
 import { DomainTreeComponent } from '../domains/domain-tree.component';
@@ -57,6 +58,7 @@ function termStatus(value: unknown): TermStatus | null {
     TermStatusComponent,
     AgoPipe,
     DateTimePipe,
+    MetadataIoMenuComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './glossary-home.component.html',

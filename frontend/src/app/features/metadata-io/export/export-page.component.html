@@ -1,0 +1,112 @@
+<p class="intro eb-muted">
+  Files hold only what you can already see. Every export is recorded in the audit log.
+  @if (canImport()) {
+    Changed a file? <a routerLink="../import">Import it</a> with a dry run first.
+  }
+</p>
+
+<div class="cards">
+  <!-- Glossary -->
+  <section class="eb-card card" id="export-GLOSSARY" tabindex="-1" [class.is-target]="artifact() === 'GLOSSARY'" aria-labelledby="export-glossary-title" data-test="export-card-GLOSSARY">
+    <header class="eb-card__header">
+      <eb-icon [name]="meta.GLOSSARY.icon" />
+      <h2 id="export-glossary-title">{{ meta.GLOSSARY.label }}</h2>
+    </header>
+    <div class="eb-card__body body">
+      <p class="eb-muted">{{ meta.GLOSSARY.description }}</p>
+      <fieldset class="formats">
+        <legend class="eb-visually-hidden">Glossary file format</legend>
+        <label class="eb-check"><input type="radio" name="glossary-format" value="xlsx" [checked]="glossaryFormat() === 'xlsx'" (change)="glossaryFormat.set('xlsx')" data-test="glossary-xlsx" /> Excel (.xlsx), one sheet each for domains, terms and mappings</label>
+        <label class="eb-check"><input type="radio" name="glossary-format" value="csv" [checked]="glossaryFormat() === 'csv'" (change)="glossaryFormat.set('csv')" data-test="glossary-csv" /> CSV, one file with a <code class="eb-mono">record</code> column</label>
+      </fieldset>
+      @if (errors().GLOSSARY; as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="export-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
+      }
+    </div>
+    <footer class="eb-card__footer foot">
+      <button type="button" class="eb-btn eb-btn--primary" [disabled]="!!busy()" (click)="exportGlossary()" data-test="export-glossary">
+        @if (busy() === 'GLOSSARY') { <eb-spinner [size]="14" /> } @else { <eb-icon name="download" [size]="14" /> }
+        Download glossary
+      </button>
+    </footer>
+  </section>
+
+  <!-- Catalog annotations -->
+  <section class="eb-card card" id="export-CATALOG" tabindex="-1" [class.is-target]="artifact() === 'CATALOG'" aria-labelledby="export-catalog-title" data-test="export-card-CATALOG">
+    <header class="eb-card__header">
+      <eb-icon [name]="meta.CATALOG.icon" />
+      <h2 id="export-catalog-title">{{ meta.CATALOG.label }}</h2>
+    </header>
+    <div class="eb-card__body body">
+      <p class="eb-muted">{{ meta.CATALOG.description }} One connection at a time, as an Excel workbook.</p>
+      @if (schemas.error()) {
+        <eb-error-state [error]="schemas.error()" title="Could not load the connections" (retry)="schemas.reload()" />
+      } @else {
+        <eb-connection-scope [connections]="connections()" [(scope)]="catalogScope" [required]="true" idPrefix="catalog" />
+      }
+      @if (errors().CATALOG; as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="export-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
+      }
+    </div>
+    <footer class="eb-card__footer foot">
+      <button type="button" class="eb-btn eb-btn--primary" [disabled]="!!busy() || catalogScope().connectionId === null" (click)="exportCatalog()" data-test="export-catalog">
+        @if (busy() === 'CATALOG') { <eb-spinner [size]="14" /> } @else { <eb-icon name="download" [size]="14" /> }
+        Download annotations (.xlsx)
+      </button>
+    </footer>
+  </section>
+
+  <!-- Relationships -->
+  <section class="eb-card card" id="export-RELATIONSHIPS" tabindex="-1" [class.is-target]="artifact() === 'RELATIONSHIPS'" aria-labelledby="export-rel-title" data-test="export-card-RELATIONSHIPS">
+    <header class="eb-card__header">
+      <eb-icon [name]="meta.RELATIONSHIPS.icon" />
+      <h2 id="export-rel-title">{{ meta.RELATIONSHIPS.label }}</h2>
+    </header>
+    <div class="eb-card__body body">
+      <p class="eb-muted">How tables join, as CSV: source and target columns, cardinality, state and method.</p>
+      @if (!schemas.error()) {
+        <eb-connection-scope [connections]="connections()" [(scope)]="relScope" idPrefix="rel" />
+      }
+      <div class="eb-field state">
+        <label for="rel-state">State</label>
+        <select id="rel-state" class="eb-select" (change)="setRelState($any($event.target).value)">
+          @for (s of states; track s.value) {
+            <option [value]="s.value" [selected]="s.value === relState()">{{ s.label }}</option>
+          }
+        </select>
+      </div>
+      @if (errors().RELATIONSHIPS; as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="export-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
+      }
+    </div>
+    <footer class="eb-card__footer foot">
+      <button type="button" class="eb-btn eb-btn--primary" [disabled]="!!busy()" (click)="exportRelationships()" data-test="export-relationships">
+        @if (busy() === 'RELATIONSHIPS') { <eb-spinner [size]="14" /> } @else { <eb-icon name="download" [size]="14" /> }
+        Download relationships (.csv)
+      </button>
+    </footer>
+  </section>
+
+  <!-- Environment bundle -->
+  <section class="eb-card card wide" id="export-BUNDLE" tabindex="-1" [class.is-target]="artifact() === 'BUNDLE'" aria-labelledby="export-bundle-title" data-test="export-card-BUNDLE">
+    <header class="eb-card__header">
+      <eb-icon [name]="meta.BUNDLE.icon" />
+      <h2 id="export-bundle-title">{{ meta.BUNDLE.label }}</h2>
+    </header>
+    <div class="eb-card__body body">
+      <p class="eb-muted">
+        {{ meta.BUNDLE.description }} Everything is referenced by key, never by id; connection settings and secrets are never included.
+        @if (!canBundleImport()) {
+          Only platform administrators can import a bundle.
+        }
+      </p>
+      @if (workspaces.error()) {
+        <eb-error-state [error]="workspaces.error()" title="Could not load your spaces" (retry)="workspaces.reload()" />
+      }
+      <eb-bundle-export [workspaces]="workspaces.value() ?? []" [canExportAccess]="canExportAccess()" [busy]="busy() === 'BUNDLE'" (export)="exportBundle($event)" />
+      @if (errors().BUNDLE; as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="export-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
+      }
+    </div>
+  </section>
+</div>

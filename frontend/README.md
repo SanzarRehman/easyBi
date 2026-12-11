@@ -57,7 +57,7 @@ src/app/
                global search, user menu, Create menu, help (What's new, shortcuts)
   shared/      components (eb-*), catalog pickers, pipes, chart theme
   features/    auth, home, library, workspaces (Spaces), feed, routines, datasets,
-               reports, dashboards, catalog, scans, glossary, admin/users, admin/access,
+               reports, dashboards, catalog, scans, glossary, metadata-io, admin/users, admin/access,
                system, ai (ask + conversations, explain, descriptions)
 src/styles/    _tokens.scss, _base.scss, _components.scss (global eb-* classes)
 e2e/           Playwright specs
@@ -334,6 +334,29 @@ through `DatasetPublisher`: a 409 with `unverifiedJoins` opens a confirm dialog 
 `acknowledgeUnverifiedJoins`; a rejected join cannot be acknowledged. The scans page lists failed objects
 (`eb-failed-objects`) with Retry selected / Retry all for scan operators.
 
+## Metadata import and export
+
+Business metadata as files (`features/metadata-io`; API `MetadataIoApi` in `core/api/metadata-io-api.service.ts`,
+types in `metadata-io-models.ts`, roles in `core/metadata/metadata-roles.ts`). Data panel → **Import & export**
+(`/metadata`, guarded for catalog readers). Export is for every catalog reader; Import and History for
+`METADATA_IMPORTERS` (`PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`); bundle imports for `PLATFORM_ADMIN` only.
+
+| Screen | Route | Notes |
+|---|---|---|
+| Export | `/metadata/export[?artifact=]` | Cards: Glossary (XLSX or CSV), Catalog annotations (a connection and optional schema → XLSX), Relationships (connection, schema, state → CSV), Environment bundle (sections, every space or chosen ones, members; Access rules only for `PLATFORM_ADMIN` / `DATA_ADMIN`). `?artifact=` marks and focuses a card. Files are saved with the server's name (`Content-Disposition`) through `SAVE_FILE` (`save-file.ts`). Exports refer to connections by key: the page lists the connections behind the catalog schemas and reads the key from the latest scan (`GET /api/catalog/scans?limit=1&connectionId=`); no scan yet reads as "not scanned yet" |
+| Import wizard | `/metadata/import[?artifact=]` | What → file (drag-drop, extension checked before upload, hint "up to 20 MB and 10,000 rows": the server defaults, the API does not expose the configured limits) → options (approve on import for glossary and bundle, members for bundle, skip rows with errors) → **Dry run** → plan (counts per action as filter chips, text filter, errors and conflicts first, 50 rows a page) → **Apply** → result. Apply is disabled while rows conflict or fail (unless skipped) and when every row is unchanged ("Nothing to change"). State machine in `import/import-wizard-state.ts`. 400 / 413 show the server's detail, 403 a role message |
+| History | `/metadata/history?artifact=&page=` | Newest first (platform admins see everyone's), 20 a page |
+| Import | `/metadata/history/:id` | File, format, size, options, user, timing, SHA-256, error, stored plan; 404 reads "Import not found" |
+
+**Shortcuts:** `eb-metadata-io-menu` ("Import / Export") on the Glossary home and the Relationships page opens the
+export card, the wizard with the artifact chosen, or its history (import entries for importers only).
+
+**Downloads with errors:** `apiErrorInterceptor` reads a Blob error body as text, so a failed download keeps its
+ProblemDetail (`The export would have … rows`).
+
+**Known gap:** workspace views carry no `key`, so the bundle's space picker derives keys from names
+(`derivedKey`, like the server's slug) and accepts typed keys; a renamed or clashing space needs its key typed.
+
 ## Design tokens
 
 All colours, sizes and spacing come from CSS custom properties in
@@ -394,7 +417,8 @@ Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
 `features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
 often: it turns off the persistent build cache, which otherwise grows by gigabytes
 under `.angular/cache`.
-Coverage target: 85% lines or more (currently about 96.5% lines, 1005 specs). Glossary fixtures are in
+Coverage target: 85% lines or more (currently about 96.7% lines, 1062 specs). Metadata import/export fixtures are in
+`features/metadata-io/testing/metadata-fixtures.ts`. Glossary fixtures are in
 `features/glossary/testing/glossary-fixtures.ts`; graph fixtures (with a synchronous echarts provider, `ECHARTS`)
 are in `features/graph/testing/graph-fixtures.ts`.
 
@@ -462,3 +486,10 @@ page, the "Business terms" suggestion in catalog search and the history; a viewe
 item and `/glossary` sends them to `/denied`. `afterAll` deletes drafts; an approved term cannot be
 deleted, so it is moved out of its domain (revision, submit, approve), its mappings removed and it is
 deprecated, then the domain is deleted.
+
+`metadata-io.spec.ts` (serial, real backend): the admin downloads the glossary as XLSX (a download event with a
+`.xlsx` name), opens the wizard from the Glossary home's Import / Export menu, imports a generated CSV with an
+`e2e_io_domain_…` domain and an `e2e_io_term_…` term (dry run shows 2 creates → apply), imports the same file again
+("Nothing to change", Apply disabled) and finds it in the history. `afterAll` finds both by key and deletes the
+draft term and the domain (`cleanUpGlossary`). north.analyst sees only the Export tab (`/metadata/import` →
+`/denied`, no Import entry in the menu); south.viewer gets `/denied` for `/metadata`.
