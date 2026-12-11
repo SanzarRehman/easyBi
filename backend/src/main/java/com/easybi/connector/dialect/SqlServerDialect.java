@@ -115,4 +115,78 @@ public final class SqlServerDialect implements SqlDialect {
     public Object bindDate(LocalDate date) {
         return date;
     }
+
+    @Override
+    public String divide(String dividend, String divisor) {
+        return "(cast(" + dividend + " as float) / nullif(" + divisor + ", 0))";
+    }
+
+    @Override
+    public String addPeriods(TimeGrain grain, String date, int n) {
+        return "dateadd(" + grain.name().toLowerCase(java.util.Locale.ROOT) + ", " + n + ", " + date + ")";
+    }
+
+    @Override
+    public String booleanValue(String condition) {
+        return "case when " + condition + " then cast(1 as bit) when not (" + condition
+                + ") then cast(0 as bit) end";
+    }
+
+    @Override
+    public String booleanCondition(String value) {
+        return "(" + value + " = 1)";
+    }
+
+    @Override
+    public String booleanLiteral(boolean value) {
+        return value ? "cast(1 as bit)" : "cast(0 as bit)";
+    }
+
+    @Override
+    public String timestampParameter(String parameter) {
+        return "cast(" + parameter + " as datetime2)";
+    }
+
+    @Override
+    public String castToInteger(String expression) {
+        return "cast(" + expression + " as int)";
+    }
+
+    @Override
+    public String length(String text) {
+        return "len(" + text + ")";
+    }
+
+    @Override
+    public String trim(String text) {
+        return "ltrim(rtrim(" + text + "))";
+    }
+
+    @Override
+    public String ceil(String number) {
+        return "ceiling(" + number + ")";
+    }
+
+    @Override
+    public String datePart(DatePart part, String date) {
+        return switch (part) {
+            case YEAR -> "year(" + date + ")";
+            case QUARTER -> "datepart(quarter, " + date + ")";
+            case MONTH -> "month(" + date + ")";
+            case DAY -> "day(" + date + ")";
+        };
+    }
+
+    @Override
+    public String dateDiff(TimeGrain unit, String start, String end) {
+        return switch (unit) {
+            case WEEK -> "(datediff(day, " + start + ", " + end + ") / 7)";
+            default -> "datediff(" + unit.name().toLowerCase(java.util.Locale.ROOT) + ", " + start + ", " + end + ")";
+        };
+    }
+
+    @Override
+    public String crossApply(String expression, String alias) {
+        return " cross apply (select " + expression + " as " + quote("v") + ") as " + quote(alias);
+    }
 }

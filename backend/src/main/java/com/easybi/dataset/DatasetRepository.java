@@ -2,6 +2,7 @@ package com.easybi.dataset;
 
 import com.easybi.dataset.DatasetApi.DatasetSummary;
 import com.easybi.dataset.DatasetModel.Aggregation;
+import com.easybi.dataset.DatasetModel.CalculatedField;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.Dataset;
 import com.easybi.dataset.DatasetModel.DatasetField;
@@ -51,6 +52,7 @@ public class DatasetRepository {
                                updated_at = now(), revision = revision + 1
                         where id = ?""")
                 .params(name, description, resolved.tables().getFirst().tableId(), userId, id).update();
+        jdbc.sql("delete from bi_dataset_calculated_field where dataset_id = ?").param(id).update();
         jdbc.sql("delete from bi_dataset_field where dataset_id = ?").param(id).update();
         jdbc.sql("delete from bi_dataset_table where dataset_id = ?").param(id).update();
         writeParts(id, resolved);
@@ -82,6 +84,28 @@ public class DatasetRepository {
                             f.role().name(), f.aggregation().name(), f.format().name())
                     .update();
         }
+        ordinal = 0;
+        for (CalculatedField f : resolved.calculatedFields()) {
+            jdbc.sql("""
+                            insert into bi_dataset_calculated_field (dataset_id, name, ordinal, label, description,
+                                                                     expression, role, aggregation, format)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    .params(id, f.name(), ordinal++, f.label(), f.description(), f.expression(), f.role().name(),
+                            f.aggregation().name(), f.format().name())
+                    .update();
+        }
+    }
+
+    private List<CalculatedField> calculatedFields(long id) {
+        return jdbc.sql("""
+                        select name, label, description, expression, role, aggregation, format
+                        from bi_dataset_calculated_field where dataset_id = ? order by ordinal""")
+                .param(id)
+                .query((rs, i) -> new CalculatedField(rs.getString("name"), rs.getString("label"),
+                        rs.getString("description"), rs.getString("expression"),
+                        FieldRole.valueOf(rs.getString("role")), Aggregation.valueOf(rs.getString("aggregation")),
+                        FieldFormat.valueOf(rs.getString("format"))))
+                .list();
     }
 
     public Optional<Dataset> load(long id) {
@@ -103,7 +127,7 @@ public class DatasetRepository {
                 .optional();
         return header.map(h -> new Dataset(h.id(), h.workspaceId(), h.name(), h.description(), h.status(),
                 h.revision(), tables(id), fields(id), h.createdBy(), h.createdAt(), h.updatedBy(), h.updatedAt(),
-                h.publishedBy(), h.publishedAt()));
+                h.publishedBy(), h.publishedAt(), calculatedFields(id)));
     }
 
     private List<DatasetTable> tables(long id) {

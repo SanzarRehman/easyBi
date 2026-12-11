@@ -145,6 +145,251 @@ reserved first, so a generated name never takes one.
 If two fields are given the same name explicitly, the request fails with 400. The message names both fields, for
 example `Two fields are named 'name': p.name (wf.procdef) and t.name (wf.task); give them different names`.
 
+### Calculated fields on a dataset
+
+The same three endpoints take an optional `calculatedFields` list (at most 200). Each one is written in the
+[formula language](#formula-language) and is stored with the dataset (table `bi_dataset_calculated_field`).
+
+```json
+"calculatedFields": [
+  {"name": "margin", "label": "Margin", "expression": "SUM([revenue]) - SUM([cost])", "format": "CURRENCY"},
+  {"name": "size_band", "expression": "IF([units] >= 30, 'big', 'small')"}
+]
+```
+
+- `name` follows the field-name rule (`[a-z][a-z0-9_]{0,62}`) and must not clash with a field or another
+  calculated field. `label` (at most 200 characters) and `description` (at most 2,000) are optional.
+- `role`, `aggregation` and `format` are optional and filled in:
+  - An **aggregate** formula (one that uses SUM, AVG, MIN, MAX, COUNT or COUNT_DISTINCT) is a MEASURE with
+    aggregation NONE. It cannot be a DIMENSION and cannot be given an aggregation.
+  - A **row** formula that gives a number is a MEASURE with SUM. Any other row formula is a DIMENSION; when it is
+    used as a measure, it is counted.
+- On `PUT`, leaving `calculatedFields` out (null) keeps the current ones, and `[]` removes them all.
+- Every formula is checked on save. An error comes back as a 400 at `calculatedFields[i].expression` (see
+  [Errors](#errors-for-clients-and-the-ai-repair-loop)). This includes a formula that refers to a field the request
+  removes.
+- `GET /api/datasets/{id}` and `POST /api/datasets/validate` return each calculated field with its `dataType`,
+  `kind` (`ROW` or `AGGREGATE`), `references` (the fields it names directly) and `access`. `access` is `HIDDEN`
+  when the caller can't use a field the formula needs.
+  - If the source has changed and a formula no longer works, the field comes back with an `error` (same shape as
+    below) and the dataset's warnings say so.
+
+## Queries
+
+`POST /api/query` runs a query definition. Report queries, dashboard tiles and the Ask agent all use the same
+format. Every part added after the first version is optional, so older definitions still run unchanged.
+
+```json
+{
+  "datasetId": 12,
+  "dimensions": [{"field": "segment"}, {"field": "order_date", "timeGrain": "MONTH"}],
+  "measures": [
+    {"field": "revenue"},
+    {"field": "revenue", "aggregation": "SUM", "modifier": {"type": "RUNNING_TOTAL", "along": "order_date"}}
+  ],
+  "filters": [{"field": "order_date", "operator": "BETWEEN", "values": ["2024-01-01", "2024-12-31"]}],
+  "having": [{"field": "revenue__sum", "operator": "GT", "values": [1000]}],
+  "topN": {"field": "revenue", "n": 5, "direction": "TOP", "partitionBy": [], "others": false},
+  "calculatedFields": [{"name": "big", "expression": "[revenue] > 100", "label": "Big order"}],
+  "sort": [{"field": "revenue__sum", "direction": "DESC"}],
+  "limit": 500
+}
+```
+
+**Building blocks**
+
+- `dimensions[].timeGrain` is one of `DAY`, `WEEK` (weeks start on Monday), `MONTH`, `QUARTER` or `YEAR`.
+- `measures[].aggregation` is one of `SUM`, `AVG`, `MIN`, `MAX`, `COUNT` or `COUNT_DISTINCT`.
+  - It defaults to the field's own aggregation.
+  - A measure without a field counts rows.
+- `filters[].operator` is one of `EQ`, `NEQ`, `IN`, `NOT_IN`, `GT`, `GTE`, `LT`, `LTE`, `BETWEEN`, `CONTAINS`,
+  `STARTS_WITH`, `IS_NULL`, `IS_NOT_NULL` or `RELATIVE_DATE`. Values are always bound as parameters.
+
+**Result columns**
+
+- Each result column has `name`, `label`, `role`, `dataType`, `format`, `masked`, `field`, `aggregation`,
+  `timeGrain` and `modifier`.
+- Column names:
+  - A field is named by its name, with `__month` and so on added for a time grain.
+  - A measure is `<field>__<aggregation>`, or `row_count` when it counts rows.
+  - A measure that uses a calculated aggregate formula takes the formula's name.
+  - A modified measure is `<measure column>__<modifier type in lower case>`, for example
+    `revenue__sum__running_total`.
+- `sort`, `having` and `topN` name result columns, or plain fields.
+
+**Limits:** at most 50 dimensions and measures, 100 filters, 10 sort keys, 50 ad hoc calculated fields, 20 HAVING
+conditions, top N of at most 1,000, and a row limit from 1 to 10,000 (500 by default).
+
+### Measure modifiers
+
+A modifier computes a value from the aggregated rows (a "table calculation"). It is compiled into a window
+function over the grouped result, so row security has already been applied to every row it sees.
+
+| `type` | Value | Options |
+|---|---|---|
+| `PERCENT_OF_TOTAL` | measure / total of the measure | `partitionBy`: totals per group |
+| `RUNNING_TOTAL` | cumulative sum | `along` |
+| `RANK`, `DENSE_RANK` | rank (1 = highest) | `partitionBy`, `direction` (`DESC` default, `ASC`) |
+| `MOVING_AVERAGE` | average of this row and the previous ones | `along`, `periods` (required, 2–366) |
+| `PREVIOUS_PERIOD_VALUE` / `_DIFFERENCE` / `_PERCENT_CHANGE` | value of the previous period, change, % change | `along` |
+| `LAST_YEAR_VALUE` / `_DIFFERENCE` / `_PERCENT_CHANGE` | same period last year, change, % change | `along` |
+
+- `along` names the dimension the calculation runs along.
+  - It defaults to the query's single date dimension, or to its single dimension if there is only one.
+  - If there are several candidates, it is required.
+  - The other dimensions form separate groups, for example a running total per segment.
+- `partitionBy` lists dimensions of the query.
+- Period comparisons need a date dimension, with or without a time grain (without one, each day is a period).
+  - They look up the period by date, so a missing month gives NULL rather than the wrong row.
+  - "Last year" means 12 months back, or 52 weeks for `WEEK`, so weekdays line up.
+- Modifiers need a numeric measure, except the ranks.
+- Percentages come back as fractions (0.25) with format `PERCENT`. Division by zero gives NULL.
+- Labels describe the modifier, for example `Revenue (running total)` or `Revenue (% change vs last year)`.
+
+### HAVING
+
+`having` filters the aggregated rows. Allowed operators are `EQ`, `NEQ`, `GT`, `GTE`, `LT`, `LTE`, `BETWEEN`,
+`IN`, `NOT_IN`, `IS_NULL` and `IS_NOT_NULL`.
+
+- `field` is either a measure column of the query (`revenue__sum`, or `revenue` for its default aggregation) or
+  a field with an `aggregation`. The second form can filter on a measure the query doesn't show, for example
+  `{"field": "order_id", "aggregation": "COUNT_DISTINCT", "operator": "GTE", "values": [3]}`. Without a field,
+  it counts rows.
+- A condition on a plain measure becomes SQL `HAVING`, so it runs **before** modifiers. A percent of total is
+  then a share of the rows that remain.
+- A condition on a modified measure (for example `revenue__sum__percent_of_total`) runs **after** the modifiers,
+  on the final rows. It also runs before top N, so a filtered-out row never takes a top N place.
+
+### Top N and Others
+
+`topN` keeps the first `n` rows by a measure: `field` and `aggregation` work as in `having`.
+
+- `direction`: `TOP` (default, largest first) or `BOTTOM`.
+- `partitionBy`: top N within each group, for example the best month per segment. At least one dimension must be
+  left out of it.
+- Ties are broken by the dimension values, so results are stable. Without `sort`, rows come in rank order.
+- `others: true` adds one more row, labelled `Others`, that folds the remaining rows together. This needs exactly
+  one dimension and no `partitionBy`.
+  - The dimension column becomes text.
+  - Sums and counts add up, MIN and MAX keep their meaning, and other measures are NULL (with a warning).
+  - Others always sorts last.
+
+### Calculated fields in a query
+
+`calculatedFields` defines formulas for this query only, as `{name, expression, label, format}`.
+
+- They are used like fields: as a dimension (row formulas only, and a time grain works on date formulas), as a
+  measure, in a filter (row formulas only), and in `having`, `topN` and `sort`.
+- Names must not clash with dataset fields or dataset calculated fields.
+- A field name is looked up in this order: dataset field, dataset calculated field, query calculated field.
+- A calculated field the query defines but doesn't use is checked, but it adds no join or parameter.
+
+### Formula language
+
+Fields are written in square brackets: `[order date]` finds a field by name, or else by its label (ignoring case,
+if only one field matches). Text uses single quotes (`'it''s'`). Keywords and function names are not
+case-sensitive.
+
+```
+formula    = or
+or         = and { OR and }
+and        = not { AND not }
+not        = NOT not | comparison
+comparison = additive [ (= | <> | != | < | <= | > | >=) additive | IS [NOT] NULL | [NOT] IN ( formula, ... ) ]
+additive   = term { (+ | -) term }
+term       = unary { (* | /) unary }
+unary      = - unary | primary
+primary    = number | 'text' | TRUE | FALSE | NULL | [field] | FUNCTION( args ) | ( formula )
+           | CASE [formula] WHEN formula THEN formula ... [ELSE formula] END
+```
+
+| Function | Example | Notes |
+|---|---|---|
+| `+ - * /` | `[price] * [qty]` | `/` always gives a decimal; dividing by 0 gives NULL |
+| `= <> < <= > >=`, `AND OR NOT`, `IS [NOT] NULL`, `[NOT] IN` | `[region] IN ('N', 'S') AND [qty] > 0` | Comparisons cannot be chained |
+| `IF(cond, then[, else])` | `IF([qty] > 10, 'bulk', 'single')` | |
+| `CASE WHEN … THEN … [ELSE …] END` | `CASE [tier] WHEN 'A' THEN 1 ELSE 2 END` | Searched or simple form |
+| `COALESCE(a, b, …)`, `NULLIF(a, b)` | `COALESCE([note], 'none')` | |
+| `CONCAT(a, b, …)` | `CONCAT([first], ' ', [last])` | Accepts numbers and dates too |
+| `UPPER`, `LOWER`, `TRIM`, `LENGTH` | `LENGTH(TRIM([code]))` | `LENGTH` counts characters |
+| `LEFT(text, n)`, `RIGHT(text, n)` | `LEFT([sku], 3)` | |
+| `YEAR`, `QUARTER`, `MONTH`, `DAY` | `YEAR([order date])` | Return numbers |
+| `DATE_TRUNC(unit, date)` | `DATE_TRUNC('quarter', [day])` | Unit: `'day'`, `'week'`, `'month'`, `'quarter'`, `'year'` |
+| `DATEDIFF(unit, start, end)` | `DATEDIFF('day', [ordered], [shipped])` | Boundaries crossed (`'week'` = whole days / 7) |
+| `TODAY()` | `DATEDIFF('day', [due], TODAY())` | The server's date, bound as a parameter |
+| `ROUND(x[, digits])`, `ABS`, `FLOOR`, `CEIL` | `ROUND([price] * 1.2, 2)` | `digits`: a whole number from 0 to 10 |
+| `SUM`, `AVG`, `MIN`, `MAX`, `COUNT([x])`, `COUNT()`, `COUNT_DISTINCT` | `SUM([revenue]) / COUNT()` | `COUNT()` counts rows |
+
+**Rules**
+
+- A formula is either row-level or aggregate: every field must be inside an aggregate, or none of them.
+  - `SUM([a]) + [b]` fails with `MIXED_AGGREGATION`.
+  - Aggregates cannot be nested.
+- Text that compares with a date is read as a date: `[day] >= '2024-01-01'`. Write timestamps as
+  `'2024-01-01 10:30:00'`.
+- Use `IS NULL`, not `= NULL`.
+- Calculated fields can use other calculated fields, at most 10 levels deep. Cycles are rejected.
+- Size limits: 4,000 characters, 40 levels of nesting, 500 parts, and 1,000 values in `IN`.
+- **Security:** a hidden column can't be used at all (403 `FIELD_HIDDEN`). A masked column can only be the direct
+  argument of `COUNT` or `COUNT_DISTINCT` (403 `FIELD_MASKED`), so no formula, filter, modifier, HAVING or top N
+  can reveal its values.
+- **Safety:** formulas never become SQL text. The parser builds a syntax tree, field names resolve only to the
+  dataset's columns, and every literal is a bound parameter.
+
+**Engines**
+
+Every function works on PostgreSQL, MySQL/MariaDB and SQL Server.
+
+- **PostgreSQL:** division is `numeric`.
+- **MySQL:** division has 4 decimal places beyond the inputs' scale (`div_precision_increment`).
+- **SQL Server:**
+  - Division is `float`.
+  - A condition used as a value becomes `bit` (1/0).
+  - Calculated dimensions are grouped through `CROSS APPLY`, because SQL Server can't group by position.
+- `DATEDIFF('week', …)` is whole days / 7 on every engine.
+
+### Errors for clients and the AI repair loop
+
+Every query, formula and dataset-formula error is a problem response with a machine-readable `errors` array:
+
+```json
+{
+  "status": 400, "title": "Bad Request", "detail": "There is no field 'nope'",
+  "errors": [{"code": "UNKNOWN_FIELD", "message": "There is no field 'nope'",
+              "path": "calculatedFields[0].expression", "field": "bad", "position": 15, "length": 6}]
+}
+```
+
+- `path` is where the problem is in the request, for example `measures[1].modifier`, `having[0]`, `topN` or
+  `calculatedFields[2].expression`.
+- `field` is the calculated field whose formula contains the problem. This can be a field that the one in `path`
+  refers to.
+- `position` and `length` are 0-based character offsets in that formula. They are null outside formulas.
+
+| Code | Status | Meaning |
+|---|---|---|
+| `SYNTAX_ERROR`, `EMPTY_FORMULA`, `FORMULA_TOO_LONG`, `FORMULA_TOO_COMPLEX` | 400 | The formula's text |
+| `UNKNOWN_FIELD`, `UNKNOWN_FUNCTION`, `WRONG_ARGUMENT_COUNT`, `INVALID_ARGUMENT` | 400 | Names and arguments |
+| `TYPE_MISMATCH`, `USE_IS_NULL`, `MIXED_AGGREGATION`, `NESTED_AGGREGATE`, `CONSTANT_FORMULA`, `CIRCULAR_REFERENCE` | 400 | Formula meaning |
+| `INVALID_NAME`, `NAME_CONFLICT`, `AGGREGATE_AS_DIMENSION`, `AGGREGATE_IN_FILTER`, `INVALID_AGGREGATION`, `INVALID_TIME_GRAIN` | 400 | Using a calculated field |
+| `INVALID_MODIFIER`, `MODIFIER_NEEDS_ALONG`, `MODIFIER_NEEDS_TIME_GRAIN`, `NOT_A_DIMENSION`, `NOT_A_MEASURE` | 400 | Modifiers, HAVING, top N |
+| `INVALID_TOP_N`, `OPERATOR_NOT_ALLOWED`, `INVALID_FILTER`, `INVALID_FILTER_VALUE`, `INVALID_SORT` | 400 | HAVING, top N, filters, sort |
+| `EMPTY_QUERY`, `EMPTY_ITEM`, `MISSING_FIELD`, `DUPLICATE_COLUMN`, `TOO_MANY_ITEMS`, `INVALID_LIMIT` | 400 | Query shape |
+| `FIELD_HIDDEN`, `FIELD_MASKED`, `JOIN_KEY_RESTRICTED` | 403 | Column security |
+| `SOURCE_CHANGED` | 409 | The source no longer matches the dataset |
+
+### Validate and explain
+
+- `POST /api/query/validate` takes the same body as `/api/query`. It checks the query for the caller and returns
+  `{datasetId, columns, warnings, appliedSecurity}` without running anything. Any reader of the dataset can call
+  it, and errors are the same as for `/api/query`.
+- `POST /api/query/explain` returns
+  `{datasetId, dialect, sql, params, columns, warnings, appliedSecurity}`: the exact SQL and the bound
+  parameters that `/api/query` would send, with the caller's row security applied.
+  - It is only for `PLATFORM_ADMIN`, `DATA_ADMIN` and `BI_DEVELOPER` (403 for anyone else).
+  - Each call is audited as `QUERY_EXPLAINED`.
+  - It runs nothing.
+
 ## Business glossary
 
 Added by migration `V12__glossary.sql` (package `com.easybi.glossary`). It holds business domains, terms with

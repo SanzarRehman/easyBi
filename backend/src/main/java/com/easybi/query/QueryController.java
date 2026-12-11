@@ -33,6 +33,23 @@ public class QueryController {
         return queries.run(user, definition);
     }
 
+    /**
+     * Checks a definition for the caller without running it: the result columns, or a 400/403 problem whose
+     * {@code errors} give a code, path and (in formulas) position for every problem.
+     */
+    @PostMapping("/api/query/validate")
+    public QueryService.QueryCheck validate(@AuthenticationPrincipal AppUser user,
+                                            @RequestBody QueryDefinition definition) {
+        return queries.check(user, definition);
+    }
+
+    /** The SQL and parameters a definition compiles to for the caller. Developers and administrators only. */
+    @PostMapping("/api/query/explain")
+    public QueryService.Explanation explain(@AuthenticationPrincipal AppUser user,
+                                            @RequestBody QueryDefinition definition) {
+        return queries.explain(user, definition);
+    }
+
     /** The caller's own recent queries. */
     @GetMapping("/api/query/history")
     public List<Entry> history(@AuthenticationPrincipal AppUser user, @RequestParam(required = false) Long datasetId,

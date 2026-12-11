@@ -131,3 +131,19 @@ create table marketing.lead (
     created_on  date
 );
 insert into marketing.campaign values (1, 'Spring', 1000.00, '2024-03-01'), (2, 'Autumn', 2500.00, '2024-09-01');
+
+-- Analytic query tests (measure modifiers, HAVING, top N, calculated fields): units per segment and day over two
+-- years, with a missing month (A has no 2024-02) and a row without a segment. Totals: A 130, B 45, C 100, none 7.
+create schema analytics;
+create table analytics.kpi_fact (
+    id      integer primary key,
+    segment text,
+    day     date not null,
+    units   numeric(10, 2) not null
+);
+comment on table analytics.kpi_fact is 'Units per segment and day';
+insert into analytics.kpi_fact values
+    (1, 'A', '2023-01-10', 10), (2, 'A', '2023-02-10', 20), (3, 'B', '2023-01-15', 5),
+    (4, 'A', '2024-01-05', 30), (5, 'A', '2024-01-20', 10), (6, 'A', '2024-03-01', 60),
+    (7, 'B', '2024-01-25', 15), (8, 'B', '2024-02-25', 25), (9, 'C', '2024-02-01', 100),
+    (10, null, '2024-03-15', 7);

@@ -22,10 +22,38 @@ public final class DatasetApi {
     /**
      * Create or replace a dataset. {@code tables} are listed parents first; the first one is the base table and has
      * no parent. {@code fields} may be omitted (null) to expose every column with suggested names, roles and
-     * aggregations. {@code workspaceId} is only read on create.
+     * aggregations. {@code workspaceId} is only read on create. {@code calculatedFields} are formulas over the
+     * fields; on update, null keeps the dataset's current ones and an empty list removes them.
      */
     public record DatasetRequest(Long workspaceId, String name, String description, List<TableRequest> tables,
-                                 List<FieldRequest> fields) {
+                                 List<FieldRequest> fields, List<CalculatedFieldRequest> calculatedFields) {
+        public DatasetRequest(Long workspaceId, String name, String description, List<TableRequest> tables,
+                              List<FieldRequest> fields) {
+            this(workspaceId, name, description, tables, fields, null);
+        }
+    }
+
+    /**
+     * A calculated field: {@code expression} in the formula language (fields as {@code [name]}). {@code role},
+     * {@code aggregation} and {@code format} default from the formula: aggregate formulas are measures; row-level
+     * numbers are SUM measures, other row-level values dimensions.
+     */
+    public record CalculatedFieldRequest(String name, String label, String description, String expression,
+                                         FieldRole role, Aggregation aggregation, FieldFormat format) {
+    }
+
+    /** ROW: computed per row (a dimension, or aggregated as a measure); AGGREGATE: computed over groups. */
+    public enum CalculationKind { ROW, AGGREGATE }
+
+    /**
+     * A calculated field as the caller sees it. {@code dataType} and {@code kind} are null and {@code error} is set
+     * when the formula no longer checks (for example a field it uses was removed); {@code access} is HIDDEN when it
+     * uses a field the caller may not use.
+     */
+    public record CalculatedFieldView(String name, String label, String description, String expression,
+                                      FieldRole role, Aggregation aggregation, FieldFormat format, DataKind dataType,
+                                      CalculationKind kind, List<String> references, FieldAccess access,
+                                      com.easybi.common.ApiError error) {
     }
 
     /**
@@ -66,12 +94,12 @@ public final class DatasetApi {
                                 int revision, String myRole, List<TableView> tables, List<FieldView> fields,
                                 List<String> warnings, String createdBy, OffsetDateTime createdAt, String updatedBy,
                                 OffsetDateTime updatedAt, String publishedBy, OffsetDateTime publishedAt,
-                                List<UnverifiedJoin> unverifiedJoins) {
+                                List<UnverifiedJoin> unverifiedJoins, List<CalculatedFieldView> calculatedFields) {
     }
 
     /** Result of validating a request without saving it. */
     public record Validation(List<TableView> tables, List<FieldView> fields, List<String> warnings,
-                             List<UnverifiedJoin> unverifiedJoins) {
+                             List<UnverifiedJoin> unverifiedJoins, List<CalculatedFieldView> calculatedFields) {
     }
 
     /**

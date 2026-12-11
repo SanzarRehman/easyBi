@@ -87,6 +87,105 @@ public interface SqlDialect {
     /** A date bound as a parameter (relative date ranges). */
     Object bindDate(LocalDate date);
 
+    // ---- formulas and analytic measures ---------------------------------------------------------------------------
+
+    /** Parts of a date a formula can extract. */
+    enum DatePart { YEAR, QUARTER, MONTH, DAY }
+
+    /** Equality where two NULLs count as equal (joins of aggregated rows on their dimensions). */
+    default String nullSafeEquals(String a, String b) {
+        return "(" + a + " = " + b + " or (" + a + " is null and " + b + " is null))";
+    }
+
+    /** Decimal division (never integer division); NULL when the divisor is zero. */
+    default String divide(String dividend, String divisor) {
+        return "(" + dividend + " / nullif(" + divisor + ", 0))";
+    }
+
+    /** The date {@code n} periods of {@code grain} after the date expression ({@code n} may be negative). */
+    String addPeriods(TimeGrain grain, String date, int n);
+
+    /** A condition used as a value (a select column, a function argument). */
+    default String booleanValue(String condition) {
+        return "(" + condition + ")";
+    }
+
+    /** A boolean value used as a condition. */
+    default String booleanCondition(String value) {
+        return "(" + value + ")";
+    }
+
+    /** TRUE or FALSE as a value. */
+    default String booleanLiteral(boolean value) {
+        return value ? "true" : "false";
+    }
+
+    /** A bound text parameter, typed where the engine cannot infer it. */
+    default String textParameter(String parameter) {
+        return parameter;
+    }
+
+    /** A bound parameter read as a date (the value comes from {@link #bindDate}). */
+    default String dateParameter(String parameter) {
+        return "cast(" + parameter + " as date)";
+    }
+
+    /** A bound parameter read as a timestamp (the value comes from {@link #bindTimestamp}). */
+    default String timestampParameter(String parameter) {
+        return "cast(" + parameter + " as timestamp)";
+    }
+
+    /** A timestamp bound as a parameter (formula literals compared with timestamp fields). */
+    default Object bindTimestamp(java.time.LocalDateTime timestamp) {
+        return timestamp;
+    }
+
+    default String castToInteger(String expression) {
+        return "cast(" + expression + " as integer)";
+    }
+
+    /** Concatenation of two or more values as text; NULL parts count as empty text. */
+    default String concat(java.util.List<String> parts) {
+        return "concat(" + String.join(", ", parts) + ")";
+    }
+
+    /** Number of characters. */
+    default String length(String text) {
+        return "length(" + text + ")";
+    }
+
+    /** Text without leading and trailing spaces. */
+    default String trim(String text) {
+        return "trim(" + text + ")";
+    }
+
+    default String ceil(String number) {
+        return "ceil(" + number + ")";
+    }
+
+    /** Rounded to {@code digits} decimal places (a constant the compiler checked). */
+    default String round(String number, int digits) {
+        return "round(" + number + ", " + digits + ")";
+    }
+
+    /** The year, quarter, month or day of month of a date or timestamp, as an integer. */
+    String datePart(DatePart part, String date);
+
+    /**
+     * Whole {@code unit}s from {@code start} to {@code end} (negative when end is earlier): days between the dates,
+     * whole weeks (days / 7, truncated), or the number of month, quarter or year boundaries crossed.
+     */
+    String dateDiff(TimeGrain unit, String start, String end);
+
+    /**
+     * For engines without positional GROUP BY ({@link #supportsPositionalGroupBy()} false): a FROM-clause item
+     * that computes {@code expression} once per row as column {@code v} of {@code alias}, so GROUP BY can name it
+     * instead of repeating an expression with parameters.
+     */
+    default String crossApply(String expression, String alias) {
+        throw new UnsupportedOperationException(name() + " groups by position");
+    }
+
     /** Rejects identifiers that can never be valid (empty, or containing NUL). */
     static void checkIdentifier(String identifier) {
         if (identifier == null || identifier.isEmpty() || identifier.indexOf('\0') >= 0) {
