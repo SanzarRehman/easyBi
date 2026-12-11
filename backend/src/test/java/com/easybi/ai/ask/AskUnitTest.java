@@ -96,7 +96,7 @@ class AskUnitTest {
     void queryAnswersAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null);
+                json, null, null, null);
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"datasetId": 99, "dimensions": [{"field": "d", "timeGrain": ""}, {"field": "e", "timeGrain": "NONE"}],
                  "measures": [{"field": "", "aggregation": "COUNT"}], "filters": [], "limit": 0}"""));

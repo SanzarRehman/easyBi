@@ -1,0 +1,171 @@
+package com.easybi.ai.ask;
+
+import com.easybi.ai.RepairLoop.Invalid;
+import com.easybi.ai.ask.AskApi.Clarification;
+import com.easybi.dataset.DatasetApi.TableRequest;
+import com.easybi.dataset.DatasetModel.Cardinality;
+import com.easybi.dataset.DatasetModel.JoinColumn;
+import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.graph.query.GraphApi.Hop;
+import com.easybi.graph.query.GraphApi.JoinPath;
+import com.easybi.graph.query.GraphApi.JoinPathResult;
+import com.easybi.graph.query.JoinPathService;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.LongFunction;
+import org.springframework.stereotype.Component;
+
+/**
+ * Builds the join tree of a proposed dataset from the tables the model named, along verified relationships only
+ * (the join-path service: Neo4j when available, else the platform database). The model never gives join columns:
+ * every join, including bridge tables the model did not name, comes from the relationship registry.
+ */
+@Component
+class JoinPlanner {
+
+    /** A table the model named: its alias (the fields refer to it) and catalog id. */
+    record Requested(String alias, long tableId) {
+    }
+
+    /**
+     * The dataset's tables (base first, then joins in an order where every parent comes before its children), or a
+     * question for the user when the tables can be joined in more than one equally short way.
+     */
+    record Plan(List<TableRequest> tables, List<String> warnings, Clarification clarification) {
+    }
+
+    private final JoinPathService paths;
+
+    JoinPlanner(JoinPathService paths) {
+        this.paths = paths;
+    }
+
+    /**
+     * @param requested the model's tables, base first
+     * @param used      aliases the model's fields use: a table that cannot be joined is an error when used, else
+     *                  it is left out with a warning
+     * @param names     a table's display name (schema.table) by id
+     */
+    Plan plan(List<Requested> requested, Set<String> used, LongFunction<String> names) {
+        Requested base = requested.getFirst();
+        Map<Long, String> tree = new LinkedHashMap<>();
+        Map<Long, String> wanted = new LinkedHashMap<>();
+        requested.forEach(r -> wanted.putIfAbsent(r.tableId(), r.alias()));
+        if (wanted.size() != requested.size()) {
+            throw new Invalid("Name each table once; EasyBi does not join a table to itself in a proposal");
+        }
+        List<TableRequest> tables = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        Set<String> aliases = new HashSet<>();
+        tree.put(base.tableId(), base.alias());
+        aliases.add(base.alias());
+        tables.add(new TableRequest(base.alias(), base.tableId(), null, null, null, null));
+        for (Requested r : requested.subList(1, requested.size())) {
+            if (tree.containsKey(r.tableId())) {
+                continue; // already added as a bridge on the way to an earlier table
+            }
+            JoinPathResult result = paths.find(base.tableId(), r.tableId(), false, true);
+            if (!result.found()) {
+                if (used.contains(r.alias())) {
+                    throw new Invalid("No verified relationship links " + names.apply(r.tableId()) + " to "
+                            + names.apply(base.tableId()) + ", so EasyBi cannot join them. Use tables that are "
+                            + "related, or start from another base table.");
+                }
+                warnings.add(names.apply(r.tableId()) + " was left out: no verified relationship links it to "
+                        + names.apply(base.tableId()));
+                continue;
+            }
+            JoinPath path = choose(result, wanted.keySet(), tree.keySet());
+            if (path == null) {
+                List<JoinPath> all = new ArrayList<>();
+                all.add(result.path());
+                all.addAll(result.alternatives());
+                return new Plan(List.of(), warnings, new Clarification("There is more than one way to join "
+                        + names.apply(base.tableId()) + " to " + names.apply(r.tableId()) + ". Which one do you "
+                        + "mean? Ask again naming it (for example with the column).",
+                        all.stream().map(JoinPlanner::describe).toList()));
+            }
+            for (Hop hop : path.hops()) {
+                if (tree.containsKey(hop.toTableId())) {
+                    continue;
+                }
+                String alias = wanted.containsKey(hop.toTableId()) ? wanted.get(hop.toTableId())
+                        : bridgeAlias(hop.toTable(), aliases, wanted.values());
+                if (!wanted.containsKey(hop.toTableId())) {
+                    warnings.add("Joined " + names.apply(hop.toTableId()) + " to link "
+                            + names.apply(r.tableId()) + " (a verified relationship path)");
+                }
+                aliases.add(alias);
+                tables.add(new TableRequest(alias, hop.toTableId(), tree.get(hop.fromTableId()), JoinType.LEFT,
+                        cardinality(hop), joinColumns(hop)));
+                tree.put(hop.toTableId(), alias);
+            }
+        }
+        return new Plan(tables, warnings, null);
+    }
+
+    /**
+     * The path to use: the only one, or among equally short ones the single one whose tables are all wanted or
+     * already joined. Null when that leaves more than one (the user has to choose).
+     */
+    static JoinPath choose(JoinPathResult result, Set<Long> wanted, Set<Long> joined) {
+        if (!result.ambiguous()) {
+            return result.path();
+        }
+        List<JoinPath> all = new ArrayList<>();
+        all.add(result.path());
+        all.addAll(result.alternatives());
+        List<JoinPath> known = all.stream().filter(p -> p.hops().stream()
+                .allMatch(h -> wanted.contains(h.toTableId()) || joined.contains(h.toTableId()))).toList();
+        return known.size() == 1 ? known.getFirst() : null;
+    }
+
+    /** The dataset cardinality of a hop seen from its parent; many-to-many joins are not supported. */
+    static Cardinality cardinality(Hop hop) {
+        return switch (hop.cardinality()) {
+            case MANY_TO_ONE -> Cardinality.MANY_TO_ONE;
+            case ONE_TO_MANY -> Cardinality.ONE_TO_MANY;
+            case ONE_TO_ONE -> Cardinality.ONE_TO_ONE;
+            case MANY_TO_MANY -> throw new Invalid("The only verified path to " + hop.toTable() + " is a "
+                    + "many-to-many relationship, which a dataset cannot join directly; use the table between them");
+        };
+    }
+
+    static List<JoinColumn> joinColumns(Hop hop) {
+        List<JoinColumn> columns = new ArrayList<>();
+        for (int i = 0; i < hop.fromColumns().size(); i++) {
+            columns.add(new JoinColumn(hop.fromColumns().get(i), hop.toColumns().get(i)));
+        }
+        return columns;
+    }
+
+    /** An alias for a bridge table: its name in snake case, made unique. */
+    static String bridgeAlias(String table, Set<String> taken, java.util.Collection<String> reserved) {
+        String name = table.contains(".") ? table.substring(table.lastIndexOf('.') + 1) : table;
+        String base = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]+", "_").replaceAll("^_+|_+$", "");
+        if (base.isEmpty() || !Character.isLetter(base.charAt(0))) {
+            base = "t_" + base;
+        }
+        base = base.length() > 40 ? base.substring(0, 40) : base;
+        String alias = base;
+        for (int i = 2; taken.contains(alias) || reserved.contains(alias); i++) {
+            alias = base + "_" + i;
+        }
+        return alias;
+    }
+
+    /** A path in words: {@code sales.sales_order.customer_id → sales.customer.id}. */
+    static String describe(JoinPath path) {
+        List<String> steps = new ArrayList<>();
+        for (Hop h : path.hops()) {
+            steps.add(h.fromTable() + "." + String.join("+", h.fromColumns()) + " → " + h.toTable() + "."
+                    + String.join("+", h.toColumns()));
+        }
+        return String.join(", then ", steps);
+    }
+}

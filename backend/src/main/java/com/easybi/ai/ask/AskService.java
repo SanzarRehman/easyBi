@@ -12,8 +12,11 @@ import com.easybi.ai.RepairLoop.Invalid;
 import com.easybi.ai.RepairLoop.Outcome;
 import com.easybi.ai.ask.AskApi.AskRequest;
 import com.easybi.ai.ask.AskApi.AskResponse;
+import com.easybi.ai.ask.AskApi.Clarification;
 import com.easybi.ai.ask.AskApi.PriorTurn;
 import com.easybi.ai.ask.CatalogRetriever.Candidate;
+import com.easybi.ai.ask.JoinPlanner.Plan;
+import com.easybi.ai.ask.JoinPlanner.Requested;
 import com.easybi.common.ApiException;
 import com.easybi.dataset.CatalogLookup;
 import com.easybi.dataset.CatalogLookup.ColumnInfo;
@@ -103,11 +106,14 @@ public class AskService {
     private final QueryService queries;
     private final JsonMapper json;
     private final GlossaryLookup glossary;
+    private final TableSelection selection;
+    private final JoinPlanner joins;
     private final Clock clock = Clock.systemDefaultZone();
 
     public AskService(AiGateway ai, AiProperties properties, DatasetService datasets, DatasetResolver resolver,
                       CatalogLookup catalog, CatalogRetriever retriever, AccessPlanner planner,
-                      WorkspaceAccess access, QueryService queries, JsonMapper json, GlossaryLookup glossary) {
+                      WorkspaceAccess access, QueryService queries, JsonMapper json, GlossaryLookup glossary,
+                      TableSelection selection, JoinPlanner joins) {
         this.ai = ai;
         this.settings = properties.ask();
         this.datasets = datasets;
@@ -119,11 +125,17 @@ public class AskService {
         this.queries = queries;
         this.json = json;
         this.glossary = glossary;
+        this.selection = selection;
+        this.joins = joins;
     }
 
     /** What the model's answer turned into. {@code dataset} is null when it said no dataset fits. */
     record Draft(Dataset dataset, DatasetRequest proposal, QueryDefinition query, VisualSpec visual, String title,
-                 String explanation, List<String> assumptions, List<String> warnings) {
+                 String explanation, List<String> assumptions, List<String> warnings, Clarification clarification) {
+        Draft(Dataset dataset, DatasetRequest proposal, QueryDefinition query, VisualSpec visual, String title,
+              String explanation, List<String> assumptions, List<String> warnings) {
+            this(dataset, proposal, query, visual, title, explanation, assumptions, warnings, null);
+        }
     }
 
     static final int MAX_HISTORY = 5;
@@ -347,13 +359,117 @@ public class AskService {
 
     // ---- proposing a dataset from the catalog ---------------------------------------------------------------
 
+    /**
+     * Proposes a dataset from the catalog. When search finds more tables than can be described in full, the model
+     * first picks from a compact list (step one); the chosen tables are then described in full and the model names
+     * the tables and fields it needs, while the joins come from verified relationships (step two). An unreadable
+     * pick falls back to the best-ranked tables and their foreign keys.
+     */
     private Outcome<Draft> propose(AppUser user, long workspaceId, String question, String context,
                                    List<String> words, AskHints hints, Plans plans) {
-        List<Candidate> shortlist = retriever.shortlist(words, settings.maxCandidateTables(), hints.tableIds());
-        if (shortlist.isEmpty()) {
+        List<Candidate> pool = retriever.shortlist(words,
+                Math.max(settings.selectionTables(), settings.maxCandidateTables()), hints.tableIds());
+        if (pool.isEmpty()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "No dataset or catalog table matches the "
                     + "question; try other words, or build a dataset by hand");
         }
+        List<Candidate> chosen = pool;
+        if (pool.size() > settings.maxCandidateTables()) {
+            chosen = selection.choose(user.username(), context, question, pool, settings.maxChosenTables());
+            if (chosen.isEmpty()) {
+                return proposeWithForeignKeys(user, workspaceId, question, context, words, hints, plans,
+                        pool.subList(0, settings.maxCandidateTables()), "The AI assistant's choice of tables "
+                                + "could not be read, so the best matches by search were used");
+            }
+        }
+        return proposeWithPaths(user, workspaceId, question, context, words, hints, plans, chosen);
+    }
+
+    /** Step two: the model names tables and fields; the join tree follows verified relationships. */
+    private Outcome<Draft> proposeWithPaths(AppUser user, long workspaceId, String question, String context,
+                                            List<String> words, AskHints hints, Plans plans,
+                                            List<Candidate> chosen) {
+        Map<Long, TableInfo> infos = new LinkedHashMap<>();
+        List<Map<String, Object>> data = new ArrayList<>();
+        for (Candidate c : chosen) {
+            infos.put(c.id(), catalog.table(c.id()).orElseThrow());
+        }
+        for (Candidate c : chosen) {
+            data.add(tableData(c, infos.get(c.id()), plans.table(c.id()), Set.of(), words, hints.columnsOf(c.id())));
+        }
+        String message = context + "Question: " + question + "\n\n"
+                + PromptData.block("candidate_tables", data, json);
+        LocalDate today = LocalDate.now(clock);
+        RepairLoop.Request request = new RepairLoop.Request(user.username(), Feature.ASK,
+                AskPrompts.pathProposalSystem(today), message, "report_draft_with_tables",
+                AskPrompts.PATH_PROPOSAL_SCHEMA, Map.of("candidateTables", infos.keySet().stream().toList(),
+                "joins", "verifiedPaths"), settings.repairRounds(),
+                "The AI assistant could not propose a valid dataset and query");
+        return RepairLoop.run(ai, request, answer -> {
+            JsonNode node = answer.path("dataset");
+            if (!node.isObject()) {
+                throw new Invalid("\"dataset\" must be an object with name, tables and fields");
+            }
+            List<Requested> requested = new ArrayList<>();
+            Set<String> aliases = new HashSet<>();
+            for (JsonNode t : node.path("tables")) {
+                long tableId = t.path("tableId").asLong(0);
+                if (!infos.containsKey(tableId)) {
+                    throw new Invalid("tableId " + tableId + " is not one of the candidate tables " + infos.keySet());
+                }
+                String alias = blankToNull(t.path("alias").asString(null));
+                alias = alias == null ? JoinPlanner.bridgeAlias(infos.get(tableId).name(), aliases, List.of())
+                        : alias;
+                if (!aliases.add(alias)) {
+                    throw new Invalid("Each table needs its own alias; '" + alias + "' is used twice");
+                }
+                requested.add(new Requested(alias, tableId));
+            }
+            if (requested.isEmpty()) {
+                throw new Invalid("The dataset needs at least one table");
+            }
+            Set<String> used = new HashSet<>();
+            node.path("fields").forEach(f -> used.add(f.path("tableAlias").asString("")));
+            Plan plan = joins.plan(requested, used, id -> tableName(infos, id));
+            if (plan.clarification() != null) {
+                return new Draft(null, null, null, null, null, plan.clarification().question(), List.of(),
+                        plan.warnings(), plan.clarification());
+            }
+            Map<String, Long> byAlias = new HashMap<>();
+            plan.tables().forEach(t -> byAlias.put(t.alias(), t.tableId()));
+            DatasetRequest requestedDataset = withFields(node, workspaceId, plan.tables(), byAlias, plans, answer);
+            Resolved resolved = resolver.resolve(requestedDataset);
+            return proposed(user, workspaceId, answer, requestedDataset, resolved, plans, today, plan.warnings());
+        });
+    }
+
+    private String tableName(Map<Long, TableInfo> infos, long id) {
+        TableInfo info = infos.containsKey(id) ? infos.get(id) : catalog.table(id).orElse(null);
+        return info == null ? "table " + id : info.schema() + "." + info.name();
+    }
+
+    /** The draft of a proposed dataset once the resolver accepted it: the query compiled against it. */
+    private Draft proposed(AppUser user, long workspaceId, JsonNode answer, DatasetRequest requested,
+                           Resolved resolved, Plans plans, LocalDate today, List<String> notes) {
+        DatasetRequest proposal = withResolvedNames(requested, resolved);
+        Dataset dataset = new Dataset(0, workspaceId, proposal.name(), proposal.description(), Status.DRAFT, 0,
+                resolved.tables(), resolved.fields(), user.username(), OffsetDateTime.now(clock),
+                user.username(), OffsetDateTime.now(clock), null, null);
+        QueryDefinition query = parseQuery(answer.path("query"));
+        Compiled compiled = QueryCompiler.compile(dataset, plans.of(dataset), query, today);
+        List<String> warnings = new ArrayList<>(notes);
+        warnings.addAll(resolved.warnings());
+        warnings.add("This draft uses a proposed dataset; save the dataset to run and save the report");
+        Draft draft = draft(answer, null, proposal, query, compiled);
+        warnings.addAll(draft.warnings());
+        return new Draft(null, proposal, query, draft.visual(), draft.title(), draft.explanation(),
+                draft.assumptions(), warnings);
+    }
+
+    /** The single-step proposal over the best-ranked tables, joined along their foreign keys. */
+    private Outcome<Draft> proposeWithForeignKeys(AppUser user, long workspaceId, String question, String context,
+                                                  List<String> words, AskHints hints, Plans plans,
+                                                  List<Candidate> shortlist, String note) {
         Map<Long, TableInfo> infos = new LinkedHashMap<>();
         List<Map<String, Object>> data = new ArrayList<>();
         for (Candidate c : shortlist) {
@@ -375,18 +491,7 @@ public class AskService {
             DatasetRequest requested = proposal(answer.path("dataset"), workspaceId, infos, plans, answer);
             Resolved resolved = resolver.resolve(requested);
             checkJoins(resolved);
-            DatasetRequest proposal = withResolvedNames(requested, resolved);
-            Dataset dataset = new Dataset(0, workspaceId, proposal.name(), proposal.description(), Status.DRAFT, 0,
-                    resolved.tables(), resolved.fields(), user.username(), OffsetDateTime.now(clock),
-                    user.username(), OffsetDateTime.now(clock), null, null);
-            QueryDefinition query = parseQuery(answer.path("query"));
-            Compiled compiled = QueryCompiler.compile(dataset, plans.of(dataset), query, today);
-            List<String> warnings = new ArrayList<>(resolved.warnings());
-            warnings.add("This draft uses a proposed dataset; save the dataset to run and save the report");
-            Draft draft = draft(answer, null, proposal, query, compiled);
-            warnings.addAll(draft.warnings());
-            return new Draft(null, proposal, query, draft.visual(), draft.title(), draft.explanation(),
-                    draft.assumptions(), warnings);
+            return proposed(user, workspaceId, answer, requested, resolved, plans, today, List.of(note));
         });
     }
 
@@ -495,6 +600,12 @@ public class AskService {
         if (tables.isEmpty()) {
             throw new Invalid("The dataset needs at least one table");
         }
+        return withFields(node, workspaceId, tables, aliases, plans, answer);
+    }
+
+    /** The dataset request with the given tables and the answer's fields, name and description. */
+    private DatasetRequest withFields(JsonNode node, long workspaceId, List<TableRequest> tables,
+                                      Map<String, Long> aliases, Plans plans, JsonNode answer) {
         List<FieldRequest> fields = new ArrayList<>();
         for (JsonNode f : node.path("fields")) {
             String alias = f.path("tableAlias").asString(null);
@@ -665,12 +776,13 @@ public class AskService {
         QueryResult result = null;
         if (run && d.dataset() != null) {
             result = queries.execute(user, d.dataset(), d.query(), Origin.AD_HOC, new PlanCache(user));
-        } else if (run) {
+        } else if (run && d.clarification() == null) {
             warnings.add("The query was not run because its dataset is only proposed");
         }
         return new AskResponse(d.dataset() == null ? null : d.dataset().id(),
                 d.dataset() == null ? null : d.dataset().name(), d.proposal(), d.query(), d.visual(), d.title(),
-                d.explanation(), d.assumptions(), List.copyOf(warnings), result, outcome.repairs());
+                d.explanation(), d.assumptions(), List.copyOf(warnings), result, outcome.repairs(),
+                d.clarification());
     }
 
     private static String text(JsonNode answer, String field, int max) {
