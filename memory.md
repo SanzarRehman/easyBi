@@ -68,9 +68,14 @@ over the BRD.
   - The old `deploy/stable-ui` branch was a temporary workaround and is no longer used.
 
 ## Git workflow
-- **GitHub (`origin`):** https://github.com/SanzarRehman/easyBi. **This repository is public**, so never commit
-  secrets, customer data or server passwords. The server clone tracks `origin/main` and can fetch from it, but it
-  has no GitHub push credentials.
+- **GitHub (`origin`):** https://github.com/SanzarRehman/easyBi is the source of truth. **The repository is
+  public**: never commit secrets, customer data or server passwords.
+- **The server folder is a plain `git clone` of GitHub.**
+  - Update and redeploy with `./deploy.sh deploy --pull`.
+  - The server has no GitHub push credentials. To push a server branch, set up a deploy key or token first;
+    otherwise the owner fetches the branch from the server over SSH.
+- `deploy/.env` (the secrets) and `deploy/.deployed-commit` exist only on the server, are untracked, and must be
+  kept if the folder is ever re-cloned.
 - `main` is the integration branch.
 - **Changes made on the server go on a new branch** (for example `server/<topic>`). Tell the owner the branch
   name so it can be reviewed and merged from the laptop.
