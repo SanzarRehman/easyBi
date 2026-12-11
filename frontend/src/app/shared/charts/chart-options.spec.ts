@@ -2,6 +2,7 @@ import { QueryResult, ResultColumn } from '@core/api/models';
 import {
   MAX_SERIES,
   OTHER,
+  axisTooltip,
   buildChartOption,
   cartesianOption,
   categoryLabel,
@@ -54,6 +55,25 @@ describe('chart option builders', () => {
     expect(categoryLabel(null, region)).toBe('(Blank)');
     expect(categoryLabel(true, col('b', { dataType: 'BOOLEAN' }))).toBe('Yes');
     expect(categoryLabel('x', null)).toBe('x');
+    // A top N "Others" row turns the date column into text; its dates still read as dates.
+    const others = col('created__month', { dataType: 'TEXT', timeGrain: 'MONTH' });
+    expect(categoryLabel('2026-01-01', others)).toBe('Jan 2026');
+    expect(categoryLabel('Others', others)).toBe('Others');
+  });
+
+  it('formats each tooltip line by its own column (percent of total as %)', () => {
+    const share = col('amount__sum__percent_of_total', { role: 'MEASURE', field: 'amount', aggregation: 'SUM', dataType: 'NUMBER', format: 'PERCENT', label: 'Sum of Amount (% of total)' });
+    const r = result([region, amount, share], [
+      ['N', 2500, 0.25],
+      ['S', 7500, 0.75],
+    ]);
+    const o = cartesianOption({ type: 'COLUMN', options: opts(), result: r, palette: PALETTE }, { category: [0], series: [], values: [1, 2], lineValues: [] }) as AnyOption;
+    const tip: string = o['tooltip'].formatter([
+      { seriesIndex: 0, seriesName: 'Sum of Amount', value: 2500, axisValueLabel: 'N' },
+      { seriesIndex: 1, seriesName: 'Share', value: 0.25, axisValueLabel: 'N' },
+    ]);
+    expect(tip).toBe('<strong>N</strong><br>Sum of Amount: <strong>2,500</strong><br>Share: <strong>25%</strong>');
+    expect(axisTooltip({ seriesName: 'One', value: 1 }, () => (v) => `#${v}`)).toBe('<strong></strong><br>One: <strong>#1</strong>');
   });
 
   describe('pivot', () => {
@@ -165,7 +185,9 @@ describe('chart option builders', () => {
       expect(o['yAxis'].splitLine.show).toBeFalse();
       expect(o['legend'].orient).toBe('vertical');
       expect(o['grid'].right).toBe(120);
-      expect(o['tooltip'].valueFormatter(2500.5)).toBe('2,500.5');
+      expect(o['tooltip'].formatter([{ seriesIndex: 0, seriesName: 'N<1>', marker: '●', value: 2500.5, axisValueLabel: 'Jan' }])).toBe(
+        '<strong>Jan</strong><br>●N&lt;1&gt;: <strong>2,500.5</strong>',
+      );
       expect(o['yAxis'].axisLabel.formatter(30000)).toBe('30K');
     });
 

@@ -55,7 +55,8 @@ src/app/
                nav items, toasts, theme
   layout/      shell, rail, section panel, mobile tab bar + More sheet, topbar,
                global search, user menu, Create menu, help (What's new, shortcuts)
-  shared/      components (eb-*), catalog pickers, pipes, chart theme
+  shared/      components (eb-*), catalog pickers, pipes, chart theme, query builder and
+               modifiers, formula editor and dialog (shared/formula)
   features/    auth, home, library, workspaces (Spaces), feed, routines, datasets,
                reports, dashboards, catalog, scans, glossary, metadata-io, admin/users, admin/access,
                system, ai (ask + conversations, explain, descriptions)
@@ -100,6 +101,47 @@ built from the wells (`shared/query/query-builder.ts`) and run 350 ms after the 
 change; `eb-result-notes` shows row filters, masked fields, warnings, truncation and the
 generated SQL. Save writes a new version (optional note), "Save and publish" publishes it.
 
+**Formulas, "Show value as", totals and top N** (the wave-7 query features; contract in `backend/README.md`):
+
+- *Calculated fields in the dataset builder*: the "Calculated fields" card lists each formula with its kind (row or
+  aggregate), type, role, aggregation, format and the error the server stored. Add / Edit open `eb-formula-dialog`;
+  the list is saved with the dataset PUT (`calculatedFields` is always sent in full). Only users who can edit the
+  dataset see the buttons. Live validation errors whose path is `calculatedFields[i]…` show under that formula.
+- *Formula editor* (`shared/formula/`): `eb-formula-editor` is a monospace textarea (no editor library) with field
+  autocomplete after `[`, function autocomplete with signature and short help while typing a word, Ctrl/Cmd + Space
+  for all functions, signature help inside a call, and the server's error span underlined (a backdrop renders the
+  same text with a `<mark>` at `position`/`length`; messages list below with the character or line and column).
+  `formula-language.ts` has the function catalogue and the pure completion and span logic. `eb-formula-dialog`
+  (label, name derived from the label, formula, preview of the inferred type and kind; dataset mode adds
+  description, role, aggregation; both have format) checks 400 ms after the last change through a
+  `FormulaChecker` (`formula-checks.ts`): `/api/datasets/validate` for dataset formulas, `/api/query/validate`
+  for report formulas (probed as a dimension first; `AGGREGATE_AS_DIMENSION` means an aggregate, then probed as
+  a value).
+- *Report formulas*: formulas show first in the field list (fx; "report" for the report's own). "New formula"
+  adds one to `query.calculatedFields`; the report's own can be edited or removed (removal also drops its uses).
+  Aggregate formulas only go to value wells. Their type and kind are probed on load; they are not offered as
+  filters.
+- *Show value as*: the sliders button on a measure chip opens a menu (no calculation, percent of total, running
+  total, rank, dense rank, moving average, previous period / last year value, difference, % change); options the
+  query cannot do are disabled with the reason. "More options…" or the badge on the chip open
+  `eb-modifier-dialog` (within, along — automatic by default, rank direction, moving-average periods). The
+  modifier is stored on the well item and becomes `measures[i].modifier`; result columns are
+  `<measure>__<type>`. Labels, legend and tooltips use the result column's label and format (percent as %);
+  tooltips format each series by its own column.
+- *Totals and Top N* (`eb-totals-panel`, Build tab under the filters): Totals add HAVING conditions (a value of the
+  visual, an operator, one or two numbers); Top N picks top / bottom, N, the value to rank by, an optional "for
+  each" dimension and "Group the rest as Others" (disabled with the reason unless there is exactly one dimension and
+  no "for each"). Row count is always `field: null` + COUNT. Incomplete settings stay in the draft but are left
+  out of the query (`completeHaving`, `activeTopN` in `report-analytics.ts`).
+- *Errors in place*: query errors with a `path` (`measures[0].modifier`, `having[0]`, `topN…`,
+  `calculatedFields[i].expression`, filters, sort) show under the chip, condition, top N or formula they are about
+  (`placeErrors`); the canvas then only lists them. Errors without a place show as before.
+- *View SQL* (PLATFORM_ADMIN, DATA_ADMIN, BI_DEVELOPER; `QUERY_EXPLAINERS` in `core/auth/roles.ts`; hidden for
+  everyone else): `/api/query/explain` for the current query in a read-only panel with the dialect, the parameters
+  and Copy (SQL plus the parameters as comments).
+- Saved reports keep `calculatedFields`, `having`, `topN` and the modifiers when they load and save again; reports
+  without them produce exactly the query they did before (no new keys).
+
 **`visual.options` v1** (`shared/charts/visual-options.ts`; the backend stores it as is
 and only checks `visual.type`):
 
@@ -115,8 +157,8 @@ and only checks `visual.type`):
   axis: { xTitle: string | null, yTitle: string | null, gridLines: boolean },
   smooth: boolean,
 }
-WellItem = { field: string | null, aggregation?: QueryAggregation | null, timeGrain?: TimeGrain | null }
-// field null + COUNT = "Row count"
+WellItem = { field: string | null, aggregation?: QueryAggregation | null, timeGrain?: TimeGrain | null, modifier?: MeasureModifier }
+// field null + COUNT = "Row count"; modifier ("Show value as") only on value wells, only when set
 ```
 
 Wells per type are in `WELL_SPECS` (e.g. COMBO: Axis, Column values, Line values on the
@@ -417,7 +459,9 @@ Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
 `features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
 often: it turns off the persistent build cache, which otherwise grows by gigabytes
 under `.angular/cache`.
-Coverage target: 85% lines or more (currently about 96.7% lines, 1062 specs). Metadata import/export fixtures are in
+Coverage target: 85% lines or more (about 96.7% lines at the last count). Report fixtures
+(`features/reports/testing/report-fixtures.ts`) include `analyticReport()`, a saved report with a report formula,
+"Show value as", Totals and Top N with Others. Metadata import/export fixtures are in
 `features/metadata-io/testing/metadata-fixtures.ts`. Glossary fixtures are in
 `features/glossary/testing/glossary-fixtures.ts`; graph fixtures (with a synchronous echarts provider, `ECHARTS`)
 are in `features/graph/testing/graph-fixtures.ts`.
@@ -451,6 +495,12 @@ dashboard and report (only the contributor gets "Edit"). `afterAll` deletes the
 dashboard, reports and dataset and archives the workspace through the API, also after a
 failure. The viewer signs in once first, because users appear in the directory after
 their first sign-in.
+
+`analytics-advanced.spec.ts` (serial, admin): an `e2e-advanced-…` workspace and a dataset on
+`bpa_final_1.act_ru_task`; a calculated field typed with a misspelt field (the span is underlined, Save stays
+disabled), fixed with autocomplete; a column report by month with the formula (running total) and row count
+(percent of total); Top 3 by row count with Others; save, reload (everything comes back); View SQL. `afterAll`
+deletes the report and dataset and archives the workspace.
 
 `signIn()` in `e2e/support.ts` marks the What's new dialog as seen (pass
 `{ whatsNew: true }` to see it). `shell.spec.ts`: sign-in page, rail and section panel,

@@ -454,6 +454,22 @@ export interface ProblemDetail {
   status?: number;
   detail?: string;
   instance?: string;
+  /** Machine-readable problems (queries, formulas, dataset formulas). */
+  errors?: ApiFieldError[];
+}
+
+/**
+ * One problem of a query or formula request. `path` points into the request (`measures[0].modifier`, `having[1]`,
+ * `topN`, `calculatedFields[2].expression`); `field` is the calculated field whose formula holds it; `position` and
+ * `length` are 0-based offsets in that formula (null outside formulas).
+ */
+export interface ApiFieldError {
+  code: string;
+  message: string;
+  path: string | null;
+  field: string | null;
+  position: number | null;
+  length: number | null;
 }
 
 // ---- Semantic layer: datasets (/api/datasets) --------------------------------------------------------------------
@@ -527,6 +543,38 @@ export interface DatasetField {
   access: FieldAccess;
 }
 
+/** ROW: computed per row (a dimension, or aggregated as a measure); AGGREGATE: computed over groups. */
+export type CalculationKind = 'ROW' | 'AGGREGATE';
+
+/** A calculated field of a dataset as the caller sees it (GET /api/datasets/{id}, POST /validate). */
+export interface CalculatedFieldView {
+  name: string;
+  label: string;
+  description: string | null;
+  expression: string;
+  role: FieldRole;
+  aggregation: Aggregation;
+  format: FieldFormat;
+  /** null when the formula no longer checks (`error` is set). */
+  dataType: FieldDataType | null;
+  kind: CalculationKind | null;
+  references: string[];
+  /** HIDDEN when the formula uses a field the caller may not use. */
+  access: FieldAccess;
+  error: ApiFieldError | null;
+}
+
+/** A calculated field in a dataset request; role, aggregation and format default from the formula. */
+export interface CalculatedFieldRequest {
+  name: string;
+  label?: string | null;
+  description?: string | null;
+  expression: string;
+  role?: FieldRole | null;
+  aggregation?: Aggregation | null;
+  format?: FieldFormat | null;
+}
+
 export interface Dataset {
   id: number;
   workspaceId: number;
@@ -544,6 +592,8 @@ export interface Dataset {
   updatedAt: string;
   publishedBy: string | null;
   publishedAt: string | null;
+  /** Formulas stored with the dataset (wave 7; absent from older servers). */
+  calculatedFields?: CalculatedFieldView[];
 }
 
 /** A column of a catalog table as the dataset builder suggests it (GET /api/datasets/suggest). */
@@ -610,6 +660,8 @@ export interface DatasetRequest {
   tables: DatasetTableRequest[];
   /** null = every column with suggested names, roles and aggregations. */
   fields: DatasetFieldRequest[] | null;
+  /** On PUT: null (or absent) keeps the current ones, [] removes them all. At most 200. */
+  calculatedFields?: CalculatedFieldRequest[] | null;
 }
 
 /** POST /api/datasets/validate */
@@ -617,6 +669,7 @@ export interface DatasetValidation {
   tables: DatasetTable[];
   fields: DatasetField[];
   warnings: string[];
+  calculatedFields?: CalculatedFieldView[];
 }
 
 /** GET /api/datasets/{id}/fields/{field}/values */
@@ -676,10 +729,69 @@ export interface QueryDimension {
   timeGrain?: TimeGrain | null;
 }
 
+export const MODIFIER_TYPES = [
+  'PERCENT_OF_TOTAL',
+  'RUNNING_TOTAL',
+  'RANK',
+  'DENSE_RANK',
+  'MOVING_AVERAGE',
+  'PREVIOUS_PERIOD_VALUE',
+  'PREVIOUS_PERIOD_DIFFERENCE',
+  'PREVIOUS_PERIOD_PERCENT_CHANGE',
+  'LAST_YEAR_VALUE',
+  'LAST_YEAR_DIFFERENCE',
+  'LAST_YEAR_PERCENT_CHANGE',
+] as const;
+export type ModifierType = (typeof MODIFIER_TYPES)[number];
+
+/**
+ * "Show value as": a window calculation over the aggregated rows. `along` (running total, moving average, period
+ * comparisons; defaults server-side to the single date dimension, else the single dimension), `partitionBy`
+ * (percent of total and ranks), `periods` (moving average, 2–366), `direction` (ranks; DESC = largest is 1).
+ */
+export interface MeasureModifier {
+  type: ModifierType;
+  along?: string | null;
+  partitionBy?: string[] | null;
+  periods?: number | null;
+  direction?: SortDirection | null;
+}
+
 export interface QueryMeasure {
   /** null + COUNT counts rows. */
   field?: string | null;
   aggregation?: QueryAggregation | null;
+  modifier?: MeasureModifier | null;
+}
+
+/** An ad hoc formula, usable by name in this query only. */
+export interface QueryCalculatedField {
+  name: string;
+  expression: string;
+  label?: string | null;
+  format?: FieldFormat | null;
+}
+
+export type HavingOperator = 'EQ' | 'NEQ' | 'GT' | 'GTE' | 'LT' | 'LTE' | 'BETWEEN' | 'IN' | 'NOT_IN' | 'IS_NULL' | 'IS_NOT_NULL';
+
+/** A condition on an aggregated value: `field` is a measure result column (or a field with `aggregation`). */
+export interface QueryHaving {
+  field: string | null;
+  aggregation?: QueryAggregation | null;
+  operator: HavingOperator;
+  values: FilterValue[];
+}
+
+export type TopDirection = 'TOP' | 'BOTTOM';
+
+/** Keep the first `n` (1–1000) rows by a measure, overall or per `partitionBy` group; `others` folds the rest. */
+export interface QueryTopN {
+  field: string | null;
+  aggregation?: QueryAggregation | null;
+  n: number;
+  direction?: TopDirection | null;
+  partitionBy?: string[] | null;
+  others?: boolean | null;
 }
 
 export interface QueryFilter {
@@ -701,6 +813,11 @@ export interface QueryDefinition {
   filters: QueryFilter[];
   sort: QuerySort[];
   limit?: number | null;
+  /** Ad hoc formulas (at most 50). Optional: older definitions have none. */
+  calculatedFields?: QueryCalculatedField[] | null;
+  /** Conditions on aggregated values (at most 20). */
+  having?: QueryHaving[] | null;
+  topN?: QueryTopN | null;
 }
 
 export interface ResultColumn {
@@ -713,6 +830,8 @@ export interface ResultColumn {
   field: string | null;
   aggregation: QueryAggregation | null;
   timeGrain: TimeGrain | null;
+  /** Set on measure columns that a modifier computes. */
+  modifier?: ModifierType | null;
 }
 
 export interface AppliedRowFilter {
@@ -743,6 +862,21 @@ export interface QueryResult {
   sql: string | null;
   elapsedMillis: number;
   executedAt: string;
+}
+
+/** POST /api/query/validate: the columns the query would return; nothing runs. */
+export interface QueryValidation {
+  datasetId: number;
+  columns: ResultColumn[];
+  warnings: string[];
+  appliedSecurity: AppliedSecurity;
+}
+
+/** POST /api/query/explain (BI developers and admins): the exact SQL and bound parameters. */
+export interface QueryExplain extends QueryValidation {
+  dialect: string;
+  sql: string;
+  params: Record<string, unknown>;
 }
 
 export type QueryRunStatus = 'SUCCESS' | 'NO_ROWS' | 'DENIED' | 'FAILED';

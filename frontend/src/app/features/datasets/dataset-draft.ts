@@ -4,6 +4,9 @@
 
 import {
   Aggregation,
+  ApiFieldError,
+  CalculatedFieldRequest,
+  CalculationKind,
   Cardinality,
   Dataset,
   DatasetField,
@@ -51,12 +54,30 @@ export interface DraftField {
   columnExists: boolean;
 }
 
+/** A calculated field of the draft: what is sent, plus what the server last said about it. */
+export interface DraftFormula {
+  name: string;
+  label: string;
+  description: string | null;
+  expression: string;
+  /** null = automatic (the server decides from the formula). */
+  role: FieldRole | null;
+  aggregation: Aggregation | null;
+  format: FieldFormat | null;
+  dataType: FieldDataType | null;
+  kind: CalculationKind | null;
+  access: FieldAccess | null;
+  error: ApiFieldError | null;
+}
+
 export interface Draft {
   workspaceId: number | null;
   name: string;
   description: string;
   tables: DraftTable[];
   fields: DraftField[];
+  /** Always sent (also when empty): the draft holds the dataset's complete list. */
+  calculatedFields: DraftFormula[];
 }
 
 export interface TreeNode {
@@ -65,7 +86,7 @@ export interface TreeNode {
 }
 
 export function emptyDraft(workspaceId: number | null): Draft {
-  return { workspaceId, name: '', description: '', tables: [], fields: [] };
+  return { workspaceId, name: '', description: '', tables: [], fields: [], calculatedFields: [] };
 }
 
 export function fieldKey(f: Pick<DraftField, 'tableAlias' | 'column'>): string {
@@ -294,7 +315,32 @@ export function buildRequest(draft: Draft): DatasetRequest {
           },
     ),
     fields,
+    calculatedFields: draft.calculatedFields.map(formulaRequest),
   };
+}
+
+export function formulaRequest(c: DraftFormula): CalculatedFieldRequest {
+  return {
+    name: c.name,
+    label: c.label.trim() || c.name,
+    description: c.description?.trim() || null,
+    expression: c.expression,
+    role: c.role,
+    aggregation: c.aggregation,
+    format: c.format,
+  };
+}
+
+/** Adds a formula (`at` null) or replaces the one named `at`; what the server knew about it is reset. */
+export function putFormula(draft: Draft, at: string | null, f: Pick<DraftFormula, 'name' | 'label' | 'description' | 'expression' | 'role' | 'aggregation' | 'format'>): Draft {
+  const formula: DraftFormula = { ...f, dataType: null, kind: null, access: null, error: null };
+  const list = draft.calculatedFields;
+  const index = at === null ? -1 : list.findIndex((c) => c.name === at);
+  return { ...draft, calculatedFields: index < 0 ? [...list, formula] : list.map((c, i) => (i === index ? formula : c)) };
+}
+
+export function removeFormula(draft: Draft, name: string): Draft {
+  return { ...draft, calculatedFields: draft.calculatedFields.filter((c) => c.name !== name) };
 }
 
 export function requestKey(request: DatasetRequest): string {
@@ -337,6 +383,19 @@ export function draftFromDataset(dataset: Dataset): Draft {
       joinColumns: t.joinColumns.map((c) => ({ ...c })),
     })),
     fields: dataset.fields.map(fieldFromDataset),
+    calculatedFields: (dataset.calculatedFields ?? []).map((c) => ({
+      name: c.name,
+      label: c.label,
+      description: c.description,
+      expression: c.expression,
+      role: c.role,
+      aggregation: c.aggregation,
+      format: c.format,
+      dataType: c.dataType,
+      kind: c.kind,
+      access: c.access,
+      error: c.error,
+    })),
   };
 }
 
@@ -357,7 +416,7 @@ export function withAvailableColumns(draft: Draft, tableId: number, columns: rea
 }
 
 /** Copies what the server knows (data type, access, column existence) onto the draft's fields. */
-export function applyValidation(draft: Draft, validation: Pick<DatasetValidation, 'fields'>): Draft {
+export function applyValidation(draft: Draft, validation: Pick<DatasetValidation, 'fields' | 'calculatedFields'>): Draft {
   const byKey = new Map(validation.fields.map((f) => [`${f.tableAlias}.${f.column}`, f]));
   let changed = false;
   const fields = draft.fields.map((f) => {
@@ -366,7 +425,16 @@ export function applyValidation(draft: Draft, validation: Pick<DatasetValidation
     changed = true;
     return { ...f, access: v.access, columnExists: v.columnExists, dataType: v.dataType };
   });
-  return changed ? { ...draft, fields } : draft;
+  const views = new Map((validation.calculatedFields ?? []).map((c) => [c.name, c]));
+  const calculatedFields = draft.calculatedFields.map((c) => {
+    const v = views.get(c.name);
+    if (!v) return c;
+    const same = v.dataType === c.dataType && v.kind === c.kind && v.access === c.access && JSON.stringify(v.error) === JSON.stringify(c.error);
+    if (same) return c;
+    changed = true;
+    return { ...c, dataType: v.dataType, kind: v.kind, access: v.access, error: v.error };
+  });
+  return changed ? { ...draft, fields, calculatedFields } : draft;
 }
 
 const CARDINALITY_LABEL: Record<Cardinality, string> = {

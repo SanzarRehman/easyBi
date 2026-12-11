@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ApiError, errorMessage, toApiError } from './api-error';
+import { ApiError, apiFieldErrors, errorMessage, toApiError } from './api-error';
 
 describe('api-error', () => {
   it('uses the ProblemDetail detail as the message', () => {
@@ -38,5 +38,23 @@ describe('api-error', () => {
     expect(errorMessage(new Error('plain'))).toBe('plain');
     expect(errorMessage('weird')).toBe('Something went wrong.');
     expect(errorMessage(null)).toBe('Something went wrong.');
+  });
+
+  it('lists the problems of a request with their path and span', () => {
+    const http = new HttpErrorResponse({
+      status: 400,
+      error: { detail: 'The query is not valid', errors: [{ code: 'UNKNOWN_FIELD', message: 'Unknown field x', path: 'calculatedFields[0].expression', field: 'x', position: 4, length: 3 }, { code: 'X' }] },
+    });
+    expect(apiFieldErrors(http)).toEqual([
+      { code: 'UNKNOWN_FIELD', message: 'Unknown field x', path: 'calculatedFields[0].expression', field: 'x', position: 4, length: 3 },
+      { code: 'X', message: 'The query is not valid', path: null, field: null, position: null, length: null },
+    ]);
+    expect(apiFieldErrors(toApiError(http)).length).toBe(2);
+  });
+
+  it('turns any other failure into one problem without a place', () => {
+    expect(apiFieldErrors(new ApiError(500, 'Boom'))).toEqual([{ code: '', message: 'Boom', path: null, field: null, position: null, length: null }]);
+    expect(apiFieldErrors(new ApiError(400, 'Empty', { errors: [] }))[0].message).toBe('Empty');
+    expect(apiFieldErrors('weird')[0].message).toBe('Something went wrong.');
   });
 });

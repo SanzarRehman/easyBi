@@ -4,7 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 import { CatalogApi } from '@core/api/catalog-api.service';
 import { DatasetApi } from '@core/api/dataset-api.service';
 import { GlossaryApi } from '@core/api/glossary-api.service';
-import { Dataset, DatasetRequest, DatasetSuggestion, DatasetValidation, Role, WorkspaceView } from '@core/api/models';
+import { CalculatedFieldView, Dataset, DatasetRequest, DatasetSuggestion, DatasetValidation, Role, WorkspaceView } from '@core/api/models';
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { AuthService } from '@core/auth/auth.service';
 import { hasAnyRole } from '@core/auth/roles';
@@ -12,10 +12,29 @@ import { PERSISTENT_STORAGE } from '@core/browser';
 import { ApiError } from '@core/http/api-error';
 import { ToastService } from '@core/notify/toast.service';
 import { DialogService } from '@shared/components/dialog/dialog.service';
+import { FormulaDialogComponent, FormulaDialogData } from '@shared/formula/formula-dialog.component';
 import { Observable, of, throwError } from 'rxjs';
 import { DatasetBuilderComponent } from './dataset-builder.component';
 import { ManualJoin } from './dataset-draft';
 import { PROC_JOIN, TASK, sf } from './dataset-fixtures.spec-helper';
+
+function calc(patch: Partial<CalculatedFieldView> = {}): CalculatedFieldView {
+  return {
+    name: 'big',
+    label: 'Big',
+    description: null,
+    expression: "IF([priority] > 50, 'yes', 'no')",
+    role: 'DIMENSION',
+    aggregation: 'NONE',
+    format: 'TEXT',
+    dataType: 'TEXT',
+    kind: 'ROW',
+    references: ['priority'],
+    access: 'VISIBLE',
+    error: null,
+    ...patch,
+  };
+}
 
 const TASK_WITH_JOINS: DatasetSuggestion = { ...TASK, joins: [PROC_JOIN] };
 const PROC: DatasetSuggestion = { ...TASK, tableId: 78, table: 'procdef', alias: 'procdef', fields: PROC_JOIN.fields, joins: [] };
@@ -335,4 +354,99 @@ describe('DatasetBuilderComponent', () => {
     setup();
     expect(el.textContent).toContain('Dataset not found');
   }));
+  describe('calculated fields', () => {
+    const rows = () => [...el.querySelectorAll('[data-test="calculated-fields"] tbody tr[data-calc]')];
+
+    it('lists formulas with kind, type, role and the error the server stored', fakeAsync(() => {
+      getResponse = () =>
+        of(
+          dataset({
+            calculatedFields: [
+              calc(),
+              calc({ name: 'ratio', label: 'Ratio', expression: 'SUM([priority]) / COUNT()', kind: 'AGGREGATE', dataType: 'NUMBER', role: 'MEASURE', format: 'PERCENT' }),
+              calc({ name: 'gone', label: 'Gone', expression: '[x]', kind: null, dataType: null, error: { code: 'UNKNOWN_FIELD', message: 'Unknown field x', path: null, field: 'x', position: 0, length: 3 } }),
+            ],
+          }),
+        );
+      setup();
+      expect(rows().map((r) => r.getAttribute('data-calc'))).toEqual(['big', 'ratio', 'gone']);
+      expect(rows()[0].textContent).toContain('Row');
+      expect(rows()[0].textContent).toContain('TEXT');
+      expect(rows()[1].textContent).toContain('Aggregate');
+      expect(rows()[1].textContent).toContain('Measure');
+      expect(el.querySelector('[data-test="calc-error"]')!.textContent).toContain('Unknown field x');
+      expect(lastValidated().calculatedFields!.map((c) => c.name)).toEqual(['big', 'ratio', 'gone']);
+    }));
+
+    it('adds a formula through the dialog and saves it with the dataset', fakeAsync(() => {
+      setup();
+      expect(el.querySelector('[data-test="calculated-fields"]')!.textContent).toContain('No calculated fields yet.');
+      dialogs.open.and.returnValue({ closed: of({ name: 'double', label: 'Double', description: null, expression: '[priority] * 2', role: null, aggregation: null, format: null }) } as never);
+      el.querySelector<HTMLButtonElement>('[data-test="add-calculated-field"]')!.click();
+      settle();
+      const [component, data] = dialogs.open.calls.mostRecent().args as [unknown, FormulaDialogData];
+      expect(component).toBe(FormulaDialogComponent);
+      expect(data.mode).toBe('dataset');
+      expect(data.formula).toBeNull();
+      expect(data.takenNames).toEqual(['name', 'priority']);
+      expect(data.fields.map((f) => f.name)).toEqual(['name', 'priority']);
+      expect(lastValidated().calculatedFields).toEqual([{ name: 'double', label: 'Double', description: null, expression: '[priority] * 2', role: null, aggregation: null, format: null }]);
+      button(/Save/).click();
+      settle();
+      expect(api.update).toHaveBeenCalledWith(2, jasmine.objectContaining({ calculatedFields: [jasmine.objectContaining({ name: 'double' })] }));
+    }));
+
+    it('edits and removes a formula, checking it against the others', fakeAsync(() => {
+      getResponse = () => of(dataset({ calculatedFields: [calc(), calc({ name: 'other', label: 'Other', expression: '[big]' })] }));
+      setup();
+      dialogs.open.and.returnValue({ closed: of({ name: 'big', label: 'Big one', description: 'Large', expression: '[priority] > 90', role: 'DIMENSION', aggregation: null, format: null }) } as never);
+      button('Edit Big').click();
+      settle();
+      const data = dialogs.open.calls.mostRecent().args[1] as FormulaDialogData;
+      expect(data.formula).toEqual(jasmine.objectContaining({ name: 'big', expression: "IF([priority] > 50, 'yes', 'no')" }));
+      expect(data.takenNames).toEqual(['name', 'priority', 'other']);
+      expect(data.fields.at(-1)).toEqual({ name: 'other', label: 'Other', dataType: 'TEXT', calculated: true });
+      expect(lastValidated().calculatedFields![0]).toEqual(jasmine.objectContaining({ label: 'Big one', description: 'Large', expression: '[priority] > 90' }));
+      button('Remove Other').click();
+      settle();
+      expect(lastValidated().calculatedFields!.map((c) => c.name)).toEqual(['big']);
+      fixture.componentInstance.editCalc('missing');
+      expect(dialogs.open).toHaveBeenCalledTimes(1);
+    }));
+
+    it('keeps the formula unchanged when the dialog is cancelled', fakeAsync(() => {
+      getResponse = () => of(dataset({ calculatedFields: [calc()] }));
+      setup();
+      dialogs.open.and.returnValue({ closed: of(undefined) } as never);
+      button('Edit Big').click();
+      settle();
+      expect(button(/Save/).disabled).toBeTrue();
+    }));
+
+    it('shows a validation error on the formula it is about', fakeAsync(() => {
+      getResponse = () => of(dataset({ calculatedFields: [calc(), calc({ name: 'other', label: 'Other', expression: '[nope]' })] }));
+      validateResponse = (r) =>
+        r.name === 'Changed'
+          ? throwError(() => new ApiError(400, 'Unknown field nope', { title: 'Bad', errors: [{ code: 'UNKNOWN_FIELD', message: 'Unknown field nope', path: 'calculatedFields[1].expression', field: 'nope', position: 0, length: 6 }] }))
+          : of({ tables: [], fields: [], warnings: [], calculatedFields: [calc()] });
+      setup();
+      expect(el.querySelector('[data-test="calc-error"]')).toBeNull();
+      (el.querySelector('#ds-name') as HTMLInputElement).value = 'Changed';
+      el.querySelector('#ds-name')!.dispatchEvent(new Event('input'));
+      settle();
+      const errorRow = el.querySelector('[data-test="calc-error"]')!;
+      expect(errorRow.previousElementSibling!.getAttribute('data-calc')).toBe('other');
+      expect(errorRow.textContent).toContain('Unknown field nope');
+    }));
+
+    it('hides the editor from viewers', fakeAsync(() => {
+      getResponse = () => of(dataset({ myRole: 'VIEWER', status: 'PUBLISHED', calculatedFields: [calc()] }));
+      setup({ roles: ['VIEWER'], workspaces: [ws(5, 'VIEWER')] });
+      expect(rows().length).toBe(1);
+      expect(el.querySelector('[data-test="add-calculated-field"]')).toBeNull();
+      expect(() => button('Edit Big')).toThrow();
+      fixture.componentInstance.editCalc(null);
+      expect(dialogs.open).not.toHaveBeenCalled();
+    }));
+  });
 });

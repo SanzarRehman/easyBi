@@ -76,6 +76,15 @@ describe('analytics API services', () => {
     expect(run.request.body).toEqual(q);
     expect(run.request.context.get(SILENT_ERRORS)).toBeTrue();
     run.flush({});
+    api.validate(q).subscribe();
+    const validate = expectRequest('POST', '/api/query/validate');
+    expect(validate.request.body).toEqual(q);
+    expect(validate.request.context.get(SILENT_ERRORS)).toBeTrue();
+    validate.flush({});
+    api.explain(q).subscribe();
+    const explain = expectRequest('POST', '/api/query/explain');
+    expect(explain.request.body).toEqual(q);
+    explain.flush({});
     api.history(1, 5).subscribe();
     expectRequest('GET', '/api/query/history?datasetId=1&limit=5').flush([]);
   });

@@ -109,6 +109,13 @@
   border: 1px solid var(--eb-border);
   border-radius: var(--eb-radius);
 }
+.field-error {
+  color: var(--eb-danger);
+  font-size: var(--eb-fs-xs);
+}
+.placed {
+  margin-bottom: var(--eb-space-2);
+}
 .sorts > .eb-btn {
   align-self: flex-start;
 }

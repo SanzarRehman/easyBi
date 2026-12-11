@@ -3,12 +3,27 @@ import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, computed,
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { DatasetApi } from '@core/api/dataset-api.service';
-import { Dataset, QueryDefinition, QueryFilter, QueryResult, QuerySort, Report, VISUAL_TYPES, VisualType } from '@core/api/models';
+import {
+  CalculatedFieldView,
+  Dataset,
+  FieldFormat,
+  QueryCalculatedField,
+  QueryDefinition,
+  QueryFilter,
+  QueryHaving,
+  QueryResult,
+  QuerySort,
+  QueryTopN,
+  Report,
+  VISUAL_TYPES,
+  VisualType,
+} from '@core/api/models';
 import { QueryApi } from '@core/api/query-api.service';
 import { ReportApi } from '@core/api/report-api.service';
 import { AuthService } from '@core/auth/auth.service';
+import { QUERY_EXPLAINERS, hasAnyRole } from '@core/auth/roles';
 import { AskContext, ExplainTarget } from '@core/ai/ai-panel.service';
-import { ApiError } from '@core/http/api-error';
+import { ApiError, apiFieldErrors } from '@core/http/api-error';
 import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { ThemeService } from '@core/theme/theme.service';
 import { ToastService } from '@core/notify/toast.service';
@@ -26,12 +41,29 @@ import { SkeletonComponent } from '@shared/components/states/skeleton.component'
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { TabItem, TabsComponent } from '@shared/components/tabs/tabs.component';
 import { FilterEditorComponent, FilterField } from '@shared/query/filter-editor.component';
+import { FormulaCheck, FormulaDraft, describeQueryFormulas, queryFormulaChecker, toQueryCalculatedField } from '@shared/formula/formula-checks';
+import { FormulaDialogComponent, FormulaDialogData } from '@shared/formula/formula-dialog.component';
+import { FormulaField } from '@shared/formula/formula-language';
 import { defaultOperator } from '@shared/query/filter-rules';
-import { DEFAULT_LIMIT, MAX_LIMIT, autoWellFor, defaultAggregation, wellItemFor, wellItemLabel } from '@shared/query/query-builder';
+import {
+  DEFAULT_LIMIT,
+  DesignerField,
+  MAX_LIMIT,
+  autoWellFor,
+  defaultAggregation,
+  isDateType,
+  measureLabel,
+  wellItemFor,
+  wellItemLabel,
+} from '@shared/query/query-builder';
 import { Subject, catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
-import { FieldListComponent, FieldPick } from './designer/field-list.component';
+import { BrokenFormula, FieldListComponent, FieldPick } from './designer/field-list.component';
 import { FormatPanelComponent } from './designer/format-panel.component';
-import { DragPayload, ItemChange, WellComponent } from './designer/well.component';
+import { ModifierDialogComponent, ModifierDialogData, ModifierDialogResult } from './designer/modifier-dialog.component';
+import { TotalsPanelComponent } from './designer/totals-panel.component';
+import { DragPayload, ItemChange, ModifierContext, WellComponent } from './designer/well.component';
+import { SqlDialogComponent, SqlDialogData } from './dialogs/sql-dialog.component';
+import { PlacedErrors, dimensionChoices, hasPlacedErrors, measureChoices, noErrors, placeErrors } from './report-analytics';
 import { ReportVersionsDialogComponent, ReportVersionsData } from './dialogs/versions-dialog.component';
 import { SaveDialogComponent, SaveDialogData, SaveDialogResult } from './dialogs/save-dialog.component';
 import {
@@ -42,6 +74,7 @@ import {
   changeType,
   draftFromReport,
   draftQuery,
+  fieldType,
   invalidItems,
   moveBetweenWells,
   moveWithinWell,
@@ -63,6 +96,35 @@ interface RunState {
   error: unknown;
   running: boolean;
 }
+
+/** A formula as a field of the designer (dataset formulas from the dataset, report formulas from their check). */
+export function formulaAsField(
+  f: Pick<CalculatedFieldView, 'name' | 'label' | 'description'> & { format: FieldFormat | null } & Partial<Pick<CalculatedFieldView, 'role' | 'aggregation'>>,
+  check: Pick<FormulaCheck, 'dataType' | 'kind'> | null,
+  adHoc: boolean,
+): DesignerField {
+  const kind = check?.kind ?? 'ROW';
+  const dataType = check?.dataType ?? 'NUMBER';
+  const measure = kind === 'AGGREGATE' || dataType === 'NUMBER';
+  return {
+    name: f.name,
+    tableAlias: '',
+    column: '',
+    label: f.label || f.name,
+    description: f.description ?? null,
+    role: f.role ?? (measure ? 'MEASURE' : 'DIMENSION'),
+    aggregation: kind === 'AGGREGATE' ? 'NONE' : (f.aggregation ?? (dataType === 'NUMBER' ? 'SUM' : 'NONE')),
+    format: f.format ?? (dataType === 'NUMBER' ? 'NUMBER' : dataType === 'DATE' || dataType === 'TIMESTAMP' ? 'DATE' : 'TEXT'),
+    dataType,
+    sourceType: 'formula',
+    columnExists: true,
+    access: 'VISIBLE',
+    calculated: kind,
+    adHoc,
+  };
+}
+
+const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Power BI–style report designer: fields (left) → wells (right, Build tab) → live chart (centre). Every change
@@ -87,6 +149,7 @@ interface RunState {
     WellComponent,
     FormatPanelComponent,
     ResultNotesComponent,
+    TotalsPanelComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './report-designer.component.html',
@@ -141,12 +204,67 @@ export class ReportDesignerComponent {
   private initializedFor: string | null = null;
   protected readonly saving = signal(false);
 
-  protected readonly fields = computed(() => this.dataset.value()?.fields ?? []);
+  /** The report's own formulas (stable while they do not change, so their check is not repeated). */
+  private readonly adHoc = computed<QueryCalculatedField[]>(() => this.draft()?.calculatedFields ?? [], { equal: sameJson });
+  /** Type and kind of each report formula, from /api/query/validate. */
+  protected readonly formulaInfo = rxResource({
+    request: () => ({ datasetId: this.dataset.value()?.id ?? null, formulas: this.adHoc() }),
+    loader: ({ request }) =>
+      request.datasetId && request.formulas.length
+        ? describeQueryFormulas((q) => this.queryApi.validate(q), request.datasetId, request.formulas)
+        : of<Record<string, FormulaCheck>>({}),
+  });
+  /** Usable formulas: the dataset's (visible, working), then the report's. */
+  protected readonly formulaFields = computed<DesignerField[]>(() => {
+    const own = (this.dataset.value()?.calculatedFields ?? [])
+      .filter((c) => c.access !== 'HIDDEN' && !c.error && c.kind)
+      .map((c) => formulaAsField(c, c, false));
+    const info = this.formulaInfo.value() ?? {};
+    return [...own, ...this.adHoc().map((c) => formulaAsField({ name: c.name, label: c.label ?? c.name, description: null, format: c.format ?? null }, info[c.name] ?? null, true))];
+  });
+  protected readonly brokenFormulas = computed<BrokenFormula[]>(() =>
+    (this.dataset.value()?.calculatedFields ?? [])
+      .filter((c) => c.access !== 'HIDDEN' && !!c.error)
+      .map((c) => ({ name: c.name, label: c.label || c.name, message: c.error?.message ?? 'This formula no longer works.' })),
+  );
+  /** Dataset fields and formulas: what wells, filters and the query use. */
+  protected readonly fields = computed<DesignerField[]>(() => [...(this.dataset.value()?.fields ?? []), ...this.formulaFields()]);
   protected readonly filterFields = computed<FilterField[]>(() =>
     this.fields()
-      .filter((f) => f.access !== 'HIDDEN')
+      .filter((f) => f.access !== 'HIDDEN' && !f.adHoc && f.calculated !== 'AGGREGATE')
       .map((f) => ({ name: f.name, label: f.label, dataType: f.dataType, masked: f.access === 'MASKED' })),
   );
+  private readonly fieldLabels = computed(() => new Map(this.fields().map((f) => [f.name, f.label])));
+  protected readonly measureChoices = computed(() => {
+    const d = this.draft();
+    return d ? measureChoices(d.type, d.options.wells, (item) => this.itemLabel(item, 'measure')) : [];
+  });
+  protected readonly dimensionChoices = computed(() => {
+    const d = this.draft();
+    return d ? dimensionChoices(d.type, d.options.wells, (item) => this.itemLabel(item, 'dimension')) : [];
+  });
+  /** Dimension result columns that are dates (period comparisons need one). */
+  private readonly dateDimensions = computed(() => {
+    const d = this.draft();
+    if (!d) return [];
+    const byName = new Map(this.fields().map((f) => [f.name, f]));
+    return this.dimensionChoices()
+      .filter((c) => {
+        const field = byName.get(c.value.replace(/__(day|week|month|quarter|year)$/, ''));
+        return !!field && isDateType(field) && field.access !== 'MASKED';
+      })
+      .map((c) => c.value);
+  });
+  protected readonly modifierContext = computed<ModifierContext>(() => {
+    const labels = new Map(this.dimensionChoices().map((c) => [c.value, c.label]));
+    return {
+      dimensions: this.dimensionChoices().length,
+      dateDimensions: this.dateDimensions().length,
+      dimensionLabel: (name) => labels.get(name) ?? this.fieldLabels().get(name) ?? name,
+    };
+  });
+  /** "View SQL" for BI developers and admins (POST /api/query/explain). */
+  protected readonly canExplain = computed(() => hasAnyRole(this.auth.roles(), QUERY_EXPLAINERS));
   protected readonly specs = computed(() => WELL_SPECS[this.draft()?.type ?? 'COLUMN']);
   protected readonly dirty = computed(() => {
     const d = this.draft();
@@ -204,6 +322,28 @@ export class ReportDesignerComponent {
     const d = this.draft();
     const r = this.run().result;
     return d && r ? seriesNames(d.type, d.options, r) : [];
+  });
+  /** Query errors next to the control they are about (wells, totals, top N, formulas, filters, sort). */
+  protected readonly placed = computed<PlacedErrors>(() => {
+    const error = this.run().error;
+    const d = this.draft();
+    if (!error || !d || !(error instanceof ApiError) || !error.problem?.errors?.length) return noErrors();
+    return placeErrors(apiFieldErrors(error), {
+      type: d.type,
+      wells: d.options.wells,
+      filters: d.filters,
+      sort: d.sort,
+      having: d.having ?? [],
+      formulas: d.calculatedFields ?? [],
+      measureChoices: this.measureChoices(),
+      fieldType: (name) => fieldType(this.fields(), name),
+    });
+  });
+  /** Every error has a place in the panels: the canvas only lists them. */
+  protected readonly errorsPlaced = computed(() => hasPlacedErrors(this.placed()) && this.placed().general.length === 0);
+  protected readonly placedMessages = computed(() => {
+    const error = this.run().error;
+    return this.errorsPlaced() ? [...new Set(apiFieldErrors(error).map((e) => e.message))] : [];
   });
 
   constructor() {
@@ -285,8 +425,9 @@ export class ReportDesignerComponent {
   }
 
   protected itemLabel(item: WellItem, kind: WellKind): string {
-    const byName = new Map(this.fields().map((f) => [f.name, f.label]));
-    return wellItemLabel(item, kind, (n) => byName.get(n) ?? n);
+    const byName = this.fieldLabels();
+    const label = (n: string) => byName.get(n) ?? n;
+    return kind === 'measure' ? measureLabel(item, (n) => this.modifierContext().dimensionLabel(n) ?? label(n)) : wellItemLabel(item, kind, label);
   }
 
   setName(name: string): void {
@@ -314,6 +455,10 @@ export class ReportDesignerComponent {
       this.toast.info('Row count can only be a value.');
       return;
     }
+    if (pick.field?.calculated === 'AGGREGATE' && spec.kind === 'dimension') {
+      this.toast.info(`${pick.field.label} is an aggregate formula: it can only be a value.`);
+      return;
+    }
     this.update((x) => addToWell(x, well, wellItemFor(pick.field, spec.kind, x.type)));
   }
 
@@ -323,11 +468,14 @@ export class ReportDesignerComponent {
     const payload = event.item.data;
     if (!spec || !payload) return;
     if (payload.kind === 'field') {
-      if (!payload.field && spec.kind === 'dimension') return;
+      if ((!payload.field || payload.field.calculated === 'AGGREGATE') && spec.kind === 'dimension') return;
       this.update((d) => addToWell(d, target, wellItemFor(payload.field, spec.kind, d.type), event.currentIndex));
     } else if (payload.well === target) {
       this.update((d) => moveWithinWell(d, target, payload.index, Math.min(event.currentIndex, d.options.wells[target].length - 1)));
     } else {
+      const moved = this.draft()?.options.wells[payload.well][payload.index];
+      const field = moved?.field ? this.fields().find((f) => f.name === moved.field) : null;
+      if (spec.kind === 'dimension' && (!moved?.field || field?.calculated === 'AGGREGATE')) return;
       this.update((d) => moveBetweenWells(d, payload.well, payload.index, target, event.currentIndex, (item) => this.convert(item, spec.kind)));
     }
   }
@@ -365,6 +513,109 @@ export class ReportDesignerComponent {
 
   removeFilter(index: number): void {
     this.update((d) => ({ ...d, filters: d.filters.filter((_, i) => i !== index) }));
+  }
+
+  setHaving(having: QueryHaving[]): void {
+    this.update((d) => ({ ...d, having }));
+  }
+
+  setTopN(topN: QueryTopN | null): void {
+    this.update((d) => ({ ...d, topN }));
+  }
+
+  // ---- Show value as, formulas, View SQL ---------------------------------------------------------------------
+
+  configureModifier(well: WellId, index: number): void {
+    const item = this.draft()?.options.wells[well][index];
+    if (!item || !this.canEdit()) return;
+    const field = item.field ? this.fields().find((f) => f.name === item.field) : null;
+    const numeric = !item.field || item.aggregation === 'COUNT' || item.aggregation === 'COUNT_DISTINCT' || item.aggregation === 'SUM' || item.aggregation === 'AVG' || field?.dataType === 'NUMBER';
+    const data: ModifierDialogData = {
+      measure: this.itemLabel({ ...item, modifier: null }, 'measure'),
+      modifier: item.modifier ?? null,
+      numeric,
+      dimensions: this.dimensionChoices(),
+      dateDimensions: this.dateDimensions(),
+    };
+    this.dialogs
+      .open<ModifierDialogResult, ModifierDialogData>(ModifierDialogComponent, data, { width: '520px' })
+      .closed.subscribe((answer) => {
+        if (answer) this.update((d) => updateWellItem(d, well, index, { modifier: answer.modifier }));
+      });
+  }
+
+  /** Fields a formula may name: visible dataset fields and the formulas before it. */
+  private formulaSources(except: string | null): FormulaField[] {
+    return this.fields()
+      .filter((f) => f.access !== 'HIDDEN' && f.name !== except)
+      .map((f) => ({ name: f.name, label: f.label, dataType: f.dataType, calculated: !!f.calculated }));
+  }
+
+  /** Opens the formula dialog for a new report formula (null) or an existing one. */
+  editFormula(name: string | null = null): void {
+    const d = this.draft();
+    const ds = this.dataset.value();
+    if (!d || !ds || !this.canEdit()) return;
+    const formulas = d.calculatedFields ?? [];
+    const existing = name ? formulas.find((c) => c.name === name) : null;
+    if (name && !existing) return;
+    const others = formulas.filter((c) => c.name !== name);
+    const data: FormulaDialogData = {
+      mode: 'query',
+      formula: existing
+        ? { name: existing.name, label: existing.label ?? existing.name, description: null, expression: existing.expression, role: null, aggregation: null, format: existing.format ?? null }
+        : null,
+      takenNames: this.fields().map((f) => f.name).filter((n) => n !== name),
+      fields: this.formulaSources(name),
+      check: queryFormulaChecker((q) => this.queryApi.validate(q), ds.id, others),
+    };
+    this.dialogs
+      .open<FormulaDraft, FormulaDialogData>(FormulaDialogComponent, data, { width: '640px' })
+      .closed.subscribe((result) => {
+        if (!result) return;
+        const formula = toQueryCalculatedField(result);
+        this.update((x) => {
+          const list = x.calculatedFields ?? [];
+          return { ...x, calculatedFields: existing ? list.map((c) => (c.name === existing.name ? formula : c)) : [...list, formula] };
+        });
+      });
+  }
+
+  newFormula(): void {
+    this.editFormula(null);
+  }
+
+  /** Removes a report formula and every use of it in the wells, filters, totals, top N and sort. */
+  async removeFormula(name: string): Promise<void> {
+    const d = this.draft();
+    const formula = d?.calculatedFields?.find((c) => c.name === name);
+    if (!d || !formula || !this.canEdit()) return;
+    const ok = await this.dialogs.confirm({
+      title: `Remove “${formula.label || name}”?`,
+      message: 'The formula is removed from this report, and from the visual, filters and totals that use it.',
+      confirmLabel: 'Remove formula',
+      danger: true,
+    });
+    if (!ok) return;
+    this.update((x) => {
+      const wells = Object.fromEntries(Object.entries(x.options.wells).map(([id, items]) => [id, items.filter((i) => i.field !== name)])) as typeof x.options.wells;
+      const uses = (field: string | null) => !!field && (field === name || field.startsWith(`${name}__`));
+      return {
+        ...x,
+        calculatedFields: (x.calculatedFields ?? []).filter((c) => c.name !== name),
+        options: { ...x.options, wells },
+        filters: x.filters.filter((f) => f.field !== name),
+        having: (x.having ?? []).filter((h) => !uses(h.field)),
+        topN: x.topN && uses(x.topN.field) ? null : (x.topN ?? null),
+        sort: x.sort.filter((s) => !uses(s.field)),
+      };
+    });
+  }
+
+  viewSql(): void {
+    const q = this.query();
+    if (!q || !this.canExplain()) return;
+    this.dialogs.open<void, SqlDialogData>(SqlDialogComponent, { query: q }, { width: '760px' });
   }
 
   addSort(): void {

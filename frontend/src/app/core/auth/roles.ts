@@ -19,6 +19,8 @@ export const USER_ADMINS: readonly Role[] = ['PLATFORM_ADMIN'];
 export const GLOSSARY_READERS: readonly Role[] = CATALOG_READERS;
 export const GLOSSARY_STEWARDS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN', 'DATA_STEWARD'];
 export const WORKSPACE_CREATORS: readonly Role[] = ['PLATFORM_ADMIN', 'BI_DEVELOPER', 'DATA_ADMIN'];
+/** "View SQL" in the report designer (POST /api/query/explain). */
+export const QUERY_EXPLAINERS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN', 'BI_DEVELOPER'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   PLATFORM_ADMIN: 'Platform admin',

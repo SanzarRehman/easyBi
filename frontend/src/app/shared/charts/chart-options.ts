@@ -45,6 +45,8 @@ export function categoryLabel(value: CellValue, column: ResultColumn | null): st
     return column.masked ? String(value) : formatDateValue(String(value), column.timeGrain);
   }
   if (column.dataType === 'BOOLEAN') return value === true || value === 'true' ? 'Yes' : 'No';
+  // A top N "Others" row turns a date dimension into text: its dates still read as dates.
+  if (column.timeGrain && !column.masked && /^\d{4}-\d{2}-\d{2}/.test(String(value))) return formatDateValue(String(value), column.timeGrain);
   return String(value);
 }
 
@@ -228,11 +230,36 @@ export function cartesianOption(input: ChartInput, wells: ResolvedWells): EChart
     animationDuration: 300,
     legend,
     grid: gridOption(options, !!(legend as { show?: boolean }).show),
-    tooltip: { trigger: 'axis', confine: true, axisPointer: { type: isBarLike(type) ? 'shadow' : 'line' }, valueFormatter: numberFormatter(fmt, firstBar) },
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      axisPointer: { type: isBarLike(type) ? 'shadow' : 'line' },
+      // Each series in its own column's format (a "% of total" next to a sum reads as a percentage).
+      formatter: (raw: unknown) => axisTooltip(raw, (i) => numberFormatter(fmt, p.series[i]?.column ?? firstBar)),
+    },
     xAxis: horizontal ? valueAxes : categoryAxis,
     yAxis: horizontal ? categoryAxis : valueAxes,
     series,
   } as EChartsOption;
+}
+
+interface AxisTooltipParam {
+  seriesIndex?: number;
+  seriesName?: string;
+  marker?: string;
+  value?: unknown;
+  axisValueLabel?: string;
+}
+
+/** Axis tooltip HTML: the category, then one line per series with its value formatted by `format(seriesIndex)`. */
+export function axisTooltip(raw: unknown, format: (seriesIndex: number) => (value: unknown) => string): string {
+  const params = (Array.isArray(raw) ? raw : [raw]) as AxisTooltipParam[];
+  const head = params[0]?.axisValueLabel ?? '';
+  const lines = params.map((p) => {
+    const marker = typeof p.marker === 'string' ? p.marker : '';
+    return `${marker}${escapeHtml(p.seriesName ?? '')}: <strong>${escapeHtml(format(p.seriesIndex ?? 0)(p.value))}</strong>`;
+  });
+  return [`<strong>${escapeHtml(head)}</strong>`, ...lines].join('<br>');
 }
 
 function isBarLike(type: VisualType): boolean {

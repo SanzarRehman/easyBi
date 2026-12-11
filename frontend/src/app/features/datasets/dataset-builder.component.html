@@ -342,6 +342,87 @@
           }
         </div>
       </section>
+
+      <section class="eb-card eb-card--flush calcs" aria-labelledby="ds-calcs" data-test="calculated-fields">
+        <div class="eb-card__header">
+          <eb-icon name="formula" />
+          <h2 id="ds-calcs">Calculated fields <span class="eb-subtle eb-num">{{ d.calculatedFields.length }}</span></h2>
+          <span class="eb-spacer"></span>
+          @if (canEdit()) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="editCalc(null)" data-test="add-calculated-field"><eb-icon name="plus" [size]="14" /> Add calculated field</button>
+          }
+        </div>
+        <div class="eb-card__body">
+          @if (d.calculatedFields.length) {
+            <div class="eb-table-wrap">
+              <table class="eb-table eb-table--compact">
+                <caption class="eb-visually-hidden">Calculated fields</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Label</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Formula</th>
+                    <th scope="col">Kind</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Aggregation</th>
+                    <th scope="col">Format</th>
+                    @if (canEdit()) {
+                      <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of d.calculatedFields; track c.name) {
+                    @let err = formulaError(c);
+                    <tr [attr.data-calc]="c.name" [class.has-error]="!!err">
+                      <td>{{ c.label }}</td>
+                      <td><code class="name">{{ c.name }}</code></td>
+                      <td class="expr"><code [title]="c.expression">{{ c.expression }}</code></td>
+                      <td>
+                        @if (c.kind) {
+                          <span class="eb-badge eb-badge--accent">{{ kindLabels[c.kind] }}</span>
+                        } @else {
+                          <span class="eb-subtle">—</span>
+                        }
+                      </td>
+                      <td class="type">
+                        @if (c.dataType) {
+                          <span class="eb-badge eb-badge--outline">{{ c.dataType }}</span>
+                        }
+                        @if (c.access === 'HIDDEN') {
+                          <span class="eb-badge eb-badge--danger" title="Uses a field hidden from you"><eb-icon name="eye-off" [size]="11" /> Hidden</span>
+                        }
+                      </td>
+                      <td>{{ c.role === 'MEASURE' ? 'Measure' : c.role === 'DIMENSION' ? 'Dimension' : 'Automatic' }}</td>
+                      <td>{{ c.aggregation ? (c.aggregation === 'NONE' ? '—' : c.aggregation) : 'Automatic' }}</td>
+                      <td>{{ c.format ?? 'Automatic' }}</td>
+                      @if (canEdit()) {
+                        <td class="actions">
+                          <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="editCalc(c.name)" [attr.aria-label]="'Edit ' + c.label"><eb-icon name="edit" [size]="14" /></button>
+                          <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="removeCalc(c.name)" [attr.aria-label]="'Remove ' + c.label"><eb-icon name="trash" [size]="14" /></button>
+                        </td>
+                      }
+                    </tr>
+                    @if (err) {
+                      <tr class="calc-error" data-test="calc-error">
+                        <td [attr.colspan]="canEdit() ? 9 : 8"><eb-icon name="x-circle" [size]="12" /> {{ err.message }}</td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="eb-subtle none">
+              No calculated fields yet.
+              @if (canEdit()) {
+                Add a formula such as <code>SUM([amount]) / COUNT()</code> or <code>IF([priority] &gt; 50, 'high', 'normal')</code>; reports can use it like any field.
+              }
+            </p>
+          }
+        </div>
+      </section>
     }
   }
 </div>

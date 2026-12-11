@@ -2,19 +2,32 @@
 // Pure functions: the designer, the viewer, dashboards and (next wave) the AI assistant share them.
 
 import {
+  CalculationKind,
   DatasetField,
   QueryAggregation,
+  QueryCalculatedField,
   QueryDefinition,
   QueryDimension,
   QueryFilter,
+  QueryHaving,
   QueryMeasure,
   QueryResult,
   QuerySort,
+  QueryTopN,
   ResultColumn,
   TimeGrain,
   VisualType,
 } from '@core/api/models';
 import { WELL_SPECS, WellId, WellItem, WellKind, Wells, emptyWells } from '../charts/visual-options';
+import { cleanModifier, modifierLabel, modifierSuffix, normalizeModifier, sameModifierColumn } from './modifiers';
+
+/**
+ * A field as the designer uses it: a dataset field, or a formula shown like one. `calculated` is the formula's
+ * kind (an AGGREGATE formula is a measure that is never aggregated again); `adHoc` marks formulas of this report.
+ */
+export type DesignerField = DatasetField & { calculated?: CalculationKind | null; adHoc?: boolean };
+
+type AggregationInput = Pick<DatasetField, 'dataType' | 'access'> & { calculated?: CalculationKind | null };
 
 export const DEFAULT_LIMIT = 500;
 export const MAX_LIMIT = 10_000;
@@ -27,8 +40,9 @@ export function isDateType(field: Pick<DatasetField, 'dataType'> | null | undefi
 }
 
 /** Aggregations a measure on this field may use (masked fields only count; text and dates have no sums). */
-export function allowedAggregations(field: Pick<DatasetField, 'dataType' | 'access'> | null): QueryAggregation[] {
+export function allowedAggregations(field: AggregationInput | null): QueryAggregation[] {
   if (!field) return ['COUNT'];
+  if (field.calculated === 'AGGREGATE') return [];
   if (field.access === 'MASKED') return ['COUNT', 'COUNT_DISTINCT'];
   switch (field.dataType) {
     case 'NUMBER':
@@ -42,20 +56,21 @@ export function allowedAggregations(field: Pick<DatasetField, 'dataType' | 'acce
 }
 
 /** Time grains a dimension on this field may use (dates only, never on masked fields). */
-export function allowedTimeGrains(field: Pick<DatasetField, 'dataType' | 'access'> | null): TimeGrain[] {
+export function allowedTimeGrains(field: AggregationInput | null): TimeGrain[] {
   return field && isDateType(field) && field.access !== 'MASKED' ? ['DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR'] : [];
 }
 
-/** The aggregation a field gets when it is dropped on a measure well. */
-export function defaultAggregation(field: Pick<DatasetField, 'dataType' | 'access' | 'aggregation'>): QueryAggregation {
+/** The aggregation a field gets when it is dropped on a measure well (null for an aggregate formula). */
+export function defaultAggregation(field: AggregationInput & Pick<DatasetField, 'aggregation'>): QueryAggregation | null {
   const allowed = allowedAggregations(field);
+  if (!allowed.length) return null;
   const own = field.aggregation;
   if (own !== 'NONE' && allowed.includes(own)) return own;
   return field.dataType === 'NUMBER' && allowed.includes('SUM') ? 'SUM' : field.access === 'MASKED' ? 'COUNT' : 'COUNT_DISTINCT';
 }
 
 /** A new well item for a field dropped on a well of the given kind. */
-export function wellItemFor(field: DatasetField | null, kind: WellKind, type: VisualType): WellItem {
+export function wellItemFor(field: DesignerField | null, kind: WellKind, type: VisualType): WellItem {
   if (!field) return { ...ROW_COUNT };
   if (kind === 'measure') {
     return { field: field.name, aggregation: defaultAggregation(field), timeGrain: null };
@@ -66,15 +81,16 @@ export function wellItemFor(field: DatasetField | null, kind: WellKind, type: Vi
 }
 
 /** Where a click on a field (instead of a drag) puts it: dimensions to the first open dimension well, etc. */
-export function autoWellFor(field: DatasetField | null, type: VisualType, wells: Wells): WellId | null {
+export function autoWellFor(field: DesignerField | null, type: VisualType, wells: Wells): WellId | null {
   const kind: WellKind = !field || field.role === 'MEASURE' ? 'measure' : 'dimension';
   const specs = WELL_SPECS[type];
+  const onlyMeasure = !field || field.calculated === 'AGGREGATE';
   const open = (id: WellId) => {
     const spec = specs.find((s) => s.id === id);
     return !!spec && wells[id].length < spec.max;
   };
   const preferred = specs.filter((s) => s.kind === kind).map((s) => s.id);
-  const fallback = specs.filter((s) => s.kind !== kind).map((s) => s.id);
+  const fallback = onlyMeasure ? [] : specs.filter((s) => s.kind !== kind).map((s) => s.id);
   return [...preferred, ...fallback].find(open) ?? null;
 }
 
@@ -83,7 +99,31 @@ function sameDimension(a: QueryDimension, b: QueryDimension): boolean {
 }
 
 function sameMeasure(a: QueryMeasure, b: QueryMeasure): boolean {
-  return (a.field ?? null) === (b.field ?? null) && (a.aggregation ?? null) === (b.aggregation ?? null);
+  return (a.field ?? null) === (b.field ?? null) && (a.aggregation ?? null) === (b.aggregation ?? null) && sameModifierColumn(a.modifier, b.modifier);
+}
+
+/** The query measure of a well item (a modifier only when there is one, so older queries keep their shape). */
+export function measureOf(item: WellItem): QueryMeasure {
+  const m: QueryMeasure = { field: item.field ?? null, aggregation: item.aggregation ?? (item.field ? null : 'COUNT') };
+  if (item.modifier) m.modifier = cleanModifier(item.modifier);
+  return m;
+}
+
+/** Where each query measure comes from: `[i]` = the well and index of the item behind `measures[i]`. */
+export function measureSources(type: VisualType, wells: Wells): { well: WellId; index: number }[] {
+  const ids = new Set(WELL_SPECS[type].map((s) => s.id));
+  const seen: QueryMeasure[] = [];
+  const sources: { well: WellId; index: number }[] = [];
+  for (const id of ['values', 'lineValues'] as const) {
+    if (!ids.has(id)) continue;
+    wells[id].forEach((item, index) => {
+      const m = measureOf(item);
+      if (seen.some((x) => sameMeasure(x, m))) return;
+      seen.push(m);
+      sources.push({ well: id, index });
+    });
+  }
+  return sources;
 }
 
 /** Dimensions and measures of the visual, without duplicates, in well order. */
@@ -102,7 +142,7 @@ export function queryParts(type: VisualType, wells: Wells): { dimensions: QueryD
   for (const id of ['values', 'lineValues'] as const) {
     if (!ids.has(id)) continue;
     for (const item of wells[id]) {
-      const m: QueryMeasure = { field: item.field ?? null, aggregation: item.aggregation ?? (item.field ? null : 'COUNT') };
+      const m = measureOf(item);
       if (!measures.some((x) => sameMeasure(x, m))) measures.push(m);
     }
   }
@@ -116,13 +156,21 @@ export interface QueryInput {
   filters: QueryFilter[];
   sort: QuerySort[];
   limit: number | null;
+  /** Ad hoc formulas of the report (sent only when there are some). */
+  calculatedFields?: readonly QueryCalculatedField[];
+  /** Conditions on totals; the caller leaves out incomplete ones (sent only when there are some). */
+  having?: readonly QueryHaving[];
+  topN?: QueryTopN | null;
 }
 
-/** The QueryDefinition for the backend. Filters without the values their operator needs are left out. */
+/**
+ * The QueryDefinition for the backend. Filters without the values their operator needs are left out. The wave-7
+ * parts (formulas, HAVING, top N) are only added when used, so older reports produce the same JSON as before.
+ */
 export function buildQuery(input: QueryInput, isComplete: (f: QueryFilter) => boolean = () => true): QueryDefinition {
   const { dimensions, measures } = queryParts(input.type, input.wells);
   const limit = input.limit === null ? DEFAULT_LIMIT : Math.max(1, Math.min(MAX_LIMIT, Math.round(input.limit)));
-  return {
+  const query: QueryDefinition = {
     datasetId: input.datasetId,
     dimensions,
     measures,
@@ -130,13 +178,26 @@ export function buildQuery(input: QueryInput, isComplete: (f: QueryFilter) => bo
     sort: input.sort.filter((s) => !!s.field).map((s) => ({ field: s.field, direction: s.direction ?? 'ASC' })),
     limit: input.type === 'KPI' ? 1 : limit,
   };
+  if (input.calculatedFields?.length) {
+    query.calculatedFields = input.calculatedFields.map((c) => ({ name: c.name, expression: c.expression, label: c.label ?? null, format: c.format ?? null }));
+  }
+  if (input.having?.length) {
+    query.having = input.having.map((h) => ({ ...h, values: [...h.values] }));
+  }
+  if (input.topN) {
+    query.topN = { ...input.topN, partitionBy: [...(input.topN.partitionBy ?? [])] };
+  }
+  return query;
 }
 
 /** Wells for a saved query that has none in its options (first dimension = axis, second = legend). */
 export function wellsFromQuery(type: VisualType, query: QueryDefinition): Wells {
   const wells = emptyWells();
   const dims: WellItem[] = query.dimensions.map((d) => ({ field: d.field, aggregation: null, timeGrain: d.timeGrain ?? null }));
-  const measures: WellItem[] = query.measures.map((m) => ({ field: m.field ?? null, aggregation: m.aggregation ?? null, timeGrain: null }));
+  const measures: WellItem[] = query.measures.map((m) => {
+    const modifier = normalizeModifier(m.modifier);
+    return { field: m.field ?? null, aggregation: m.aggregation ?? null, timeGrain: null, ...(modifier ? { modifier } : {}) };
+  });
   const hasSeries = WELL_SPECS[type].some((s) => s.id === 'series');
   wells.category = hasSeries ? dims.slice(0, 1) : dims;
   wells.series = hasSeries ? dims.slice(1, 2) : [];
@@ -149,10 +210,13 @@ export function columnIndex(columns: readonly ResultColumn[], item: WellItem, ki
   if (kind === 'dimension') {
     return columns.findIndex((c) => c.role === 'DIMENSION' && c.field === item.field && (c.timeGrain ?? null) === (item.timeGrain ?? null));
   }
-  const exact = columns.findIndex(
-    (c) => c.role === 'MEASURE' && (c.field ?? null) === (item.field ?? null) && (!item.aggregation || c.aggregation === item.aggregation),
+  return columns.findIndex(
+    (c) =>
+      c.role === 'MEASURE' &&
+      (c.field ?? null) === (item.field ?? null) &&
+      (!item.aggregation || c.aggregation === item.aggregation) &&
+      (c.modifier ?? null) === (item.modifier?.type ?? null),
   );
-  return exact;
 }
 
 export interface ResolvedWells {
@@ -193,8 +257,8 @@ export function resultColumnName(item: WellItem, kind: WellKind): string {
   if (kind === 'dimension') {
     return item.timeGrain ? `${item.field}__${item.timeGrain.toLowerCase()}` : (item.field ?? '');
   }
-  if (!item.field) return 'row_count';
-  return item.aggregation ? `${item.field}__${item.aggregation.toLowerCase()}` : item.field;
+  const base = !item.field ? 'row_count' : item.aggregation ? `${item.field}__${item.aggregation.toLowerCase()}` : item.field;
+  return item.modifier ? base + modifierSuffix(item.modifier.type) : base;
 }
 
 const GRAIN_LABEL: Record<TimeGrain, string> = { DAY: 'Day', WEEK: 'Week', MONTH: 'Month', QUARTER: 'Quarter', YEAR: 'Year' };
@@ -215,10 +279,18 @@ export function timeGrainLabel(grain: TimeGrain): string {
   return GRAIN_LABEL[grain];
 }
 
-/** Chip text: "Sum of Amount", "Order date (Month)", "Row count". */
+/** Chip text: "Sum of Amount", "Order date (Month)", "Row count". The modifier has its own badge. */
 export function wellItemLabel(item: WellItem, kind: WellKind, fieldLabel: (name: string) => string): string {
   if (!item.field) return 'Row count';
   const label = fieldLabel(item.field);
   if (kind === 'dimension') return item.timeGrain ? `${label} (${GRAIN_LABEL[item.timeGrain]})` : label;
   return item.aggregation ? `${AGG_LABEL[item.aggregation]} of ${label}` : label;
+}
+
+/** Text for a measure including its modifier: "Sum of Amount (running total)" (sort and Totals choices). */
+export function measureLabel(item: WellItem, fieldLabel: (name: string) => string): string {
+  const base = wellItemLabel(item, 'measure', fieldLabel);
+  if (!item.modifier) return base;
+  const text = modifierLabel(item.modifier, fieldLabel);
+  return `${base} (${text.charAt(0).toLowerCase()}${text.slice(1)})`;
 }

@@ -144,3 +144,26 @@ tr.excluded td:not(.inc) {
 .none {
   padding: var(--eb-space-2) var(--eb-space-3);
 }
+.calcs {
+  margin-top: var(--eb-space-4);
+  .expr code {
+    display: inline-block;
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    font-size: var(--eb-fs-xs);
+  }
+  .actions {
+    white-space: nowrap;
+    text-align: right;
+  }
+  tr.has-error td {
+    border-bottom: 0;
+  }
+  .calc-error td {
+    color: var(--eb-danger);
+    font-size: var(--eb-fs-xs);
+  }
+}
