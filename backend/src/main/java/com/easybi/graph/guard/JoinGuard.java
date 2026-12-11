@@ -11,10 +11,12 @@ import com.easybi.graph.relationship.RelationshipModel.State;
 import com.easybi.graph.relationship.RelationshipRepository;
 import com.easybi.graph.relationship.RelationshipService;
 import com.easybi.identity.AppUser;
+import com.easybi.identity.Role;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class JoinGuard {
+
+    /** The roles that may review relationships (as {@code RelationshipController.REVIEWERS}). */
+    static final Set<Role> REVIEWER_ROLES = Set.of(Role.PLATFORM_ADMIN, Role.DATA_ADMIN, Role.DATA_STEWARD);
 
     private final JdbcClient jdbc;
     private final RelationshipRepository relationships;
@@ -81,6 +86,15 @@ public class JoinGuard {
      * reviewer rejected one of them.
      */
     public void acknowledge(AppUser user, long datasetId, List<UnverifiedJoin> joins) {
+        if (joins.isEmpty()) {
+            return;
+        }
+        // An acknowledged join becomes a VERIFIED relationship for everyone (Ask plans joins from them), so only the
+        // roles that review relationships may vouch for one; a workspace administrator is not enough.
+        if (REVIEWER_ROLES.stream().noneMatch(user::hasRole)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only a data steward or a data or platform administrator "
+                    + "can acknowledge joins that no verified relationship backs; ask one to verify them");
+        }
         for (UnverifiedJoin j : joins) {
             if (State.REJECTED.name().equals(j.relationshipState())) {
                 throw new ApiException(HttpStatus.CONFLICT, "Join '" + j.alias() + "' uses relationship "

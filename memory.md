@@ -77,6 +77,9 @@ over the BRD.
 - **Commands:**
   - `./deploy.sh` builds and restarts everything from the current checkout.
   - The others are `./deploy.sh status | logs backend | creds | backup | down`.
+- **The data store's query account** is `easybi_reader`, a non-superuser that `deploy.sh` creates in
+  `easybi_data` (password `EASYBI_DATASTORE_READ_PASSWORD`, appended to `deploy/.env`). Custom SQL on imported
+  data is refused while that account is privileged. The backend grants it every existing `conn_*` schema at startup.
 - **Neo4j** runs in the server stack with no published port, a 768 MB memory limit and its own password.
   - `deploy.sh` appends missing new settings to an existing `deploy/.env` and never changes existing values. These
     are EASYBI_NEO4J_PASSWORD, EASYBI_GRAPH_SCOPE_SCHEMAS, EASYBI_AI_EMBEDDING_MODEL and
@@ -171,7 +174,16 @@ over the BRD.
   - **Run the accuracy gold set against a real model** once the owner chooses an AI provider and key. Until then
     there are no real accuracy numbers.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
-  - An independent security and code review, especially of custom SQL, database copies and formulas.
+  - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed on branch
+    `server/security-fixes` (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
+    XSS, formula expansion DoS, edits of published datasets skipping the join guard, non-reviewers acknowledging
+    joins). Still open from that review:
+    - No Content-Security-Policy on the app shell.
+    - Ask clarification isn't stored in conversations, and a join-path choice isn't passed to the planner.
+    - Glossary hints in Ask aren't filtered by caller; a blank embeddings scope means every schema.
+    - Copy policy link is written after the data commit; previous-period values read already-filtered rows.
+    - Custom SQL warnings vanish after save, and renaming a column drops its policy.
+    - Container memory limits (about 4.8 GB) are high for the shared 7.7 GB host.
   - A real AI provider: the owner chooses one and sets the key in `deploy/.env`.
   - Ask the owner about the default for tables without a row policy (ALLOW or DENY).
 

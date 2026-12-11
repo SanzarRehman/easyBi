@@ -292,6 +292,32 @@ class FormulaCompilerTest {
     }
 
     @Test
+    void expansionAcrossReferenceLevelsIsBounded() {
+        // Each level refers to the one below 200 times: 200^10 nodes once expanded, unless the compiler stops it.
+        fields.put("e0", new Ref.Calculated("e0", "[units]"));
+        for (int i = 1; i <= 10; i++) {
+            fields.put("e" + i, new Ref.Calculated("e" + i, ("[e" + (i - 1) + "] + ").repeat(199) + "[e" + (i - 1) + "]"));
+        }
+        long start = System.nanoTime();
+        ApiError tooBig = error("[e10]");
+        assertThat(tooBig.code()).isEqualTo("FORMULA_TOO_COMPLEX");
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(5));
+        assertThat(pg("[e1]").sql()).contains("t0.units");
+    }
+
+    @Test
+    void expandedSqlLengthIsBounded() {
+        // Few nodes, but each level doubles the SQL text.
+        fields.put("w0", new Ref.Calculated("w0", "[segment]"));
+        for (int i = 1; i <= 10; i++) {
+            fields.put("w" + i, new Ref.Calculated("w" + i, ("CONCAT([w" + (i - 1) + "], [w" + (i - 1) + "])")));
+        }
+        fields.put("long", new Ref.Column("long", "t0." + "x".repeat(200), DataKind.TEXT, false, "f"));
+        fields.put("w0", new Ref.Calculated("w0", "[long]"));
+        assertThat(error("[w10]").code()).isEqualTo("FORMULA_TOO_COMPLEX");
+    }
+
+    @Test
     void typeAndShapeErrorsHaveCodes() {
         Map<String, String> cases = new java.util.LinkedHashMap<>();
         cases.put("[segment] + 1", "TYPE_MISMATCH");

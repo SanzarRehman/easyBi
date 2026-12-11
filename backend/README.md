@@ -942,7 +942,14 @@ CSV, Excel and API data is loaded into the **managed data store**, a PostgreSQL 
 (`easybi.datastore.url`), one schema `conn_<key>` per connection. A load streams rows with `COPY` into a new
 table and swaps it in within one transaction, so readers see the old or the new data and a failed load changes
 nothing. Queries on imported data use a separate read-only pool (optionally a separate account,
-`easybi.datastore.read-username`, granted `SELECT` after each load). After a successful load the connection's
+`easybi.datastore.read-username`, granted `SELECT` after each load, and at startup on every table imported before).
+**Custom SQL tables on imported data need that separate account, and it must not be a superuser** (nor a member of
+`pg_read_all_data`, `pg_read_server_files` or `pg_execute_server_program`): custom SQL runs as written, so as a
+superuser it could read password hashes or server files. Until then they are refused with 409, at save and at
+query time. The server stack (`deploy.sh`) creates `easybi_reader` for this. For local dev, create it once in the
+store database and set `EASYBI_DATASTORE_READ_USERNAME` / `_PASSWORD`:
+`create role easybi_reader login password '…'; grant connect on database easybi_data to easybi_reader;`.
+After a successful load the connection's
 catalog is rescanned. Uploaded files live in `easybi.connectors.files.temp-dir` only until imported (or
 `upload-ttl-minutes`); originals are never kept and leftovers are deleted at startup.
 
@@ -1015,7 +1022,7 @@ style egress rules in the network for strict environments.
 | `easybi.secrets.key` | `EASYBI_SECRET_KEY` | none | Base64 32-byte key for connection secrets. |
 | `easybi.datastore.url` | `EASYBI_DATASTORE_URL` | none | PostgreSQL JDBC URL of the managed data store; blank disables file and API connections. |
 | `easybi.datastore.username` / `password` | `EASYBI_DATASTORE_USERNAME` / `_PASSWORD` | none | Owner account (creates schemas and tables). |
-| `easybi.datastore.read-username` / `read-password` | `EASYBI_DATASTORE_READ_USERNAME` / `_PASSWORD` | none | Optional query account. |
+| `easybi.datastore.read-username` / `read-password` | `EASYBI_DATASTORE_READ_USERNAME` / `_PASSWORD` | none | Query account, without superuser rights; required for custom SQL on imported data. |
 | `easybi.datastore.max-pool-size` | `EASYBI_DATASTORE_MAX_POOL` | `4` | Read pool size. |
 | `easybi.datastore.statement-timeout-seconds` | `EASYBI_DATASTORE_STATEMENT_TIMEOUT` | `120` | Query timeout on imported data. |
 | `spring.servlet.multipart.max-file-size`, `easybi.connectors.files.max-upload-mb` | `EASYBI_UPLOAD_MAX_MB` | `100` | Upload limit (413 above it). |

@@ -5,7 +5,7 @@ import { PendingRelationships } from '@core/graph/pending-relationships.service'
 import { ApiError } from '@core/http/api-error';
 import { shellAuth } from '@layout/testing/shell-fakes';
 import { of, throwError } from 'rxjs';
-import { distances, flowEnds, lineageLayers, lineageOption, neighbourhoodOption, nodeKind, nodeLink, nodeTitle } from './graph-chart';
+import { distances, flowEnds, lineageLayers, lineageOption, neighbourhoodOption, nodeKind, nodeLink, nodeTitle, graphTooltip } from './graph-chart';
 import {
   confidencePct,
   evidenceLines,
@@ -131,5 +131,16 @@ describe('PendingRelationships', () => {
     service.refresh();
     expect(service.count()).toBe(0);
     expect(pendingCount).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('graphTooltip', () => {
+  it('escapes user-chosen node names and edge labels, since ECharts renders tooltips as HTML', () => {
+    expect(graphTooltip({ dataType: 'node', name: '<img src=x onerror=alert(1)>', value: 'Report' })).toBe(
+      'Report: &lt;img src=x onerror=alert(1)&gt;',
+    );
+    expect(graphTooltip({ dataType: 'edge', data: { value: '<b>"uses"</b>' } })).toBe('&lt;b&gt;&quot;uses&quot;&lt;/b&gt;');
+    expect(graphTooltip({ dataType: 'node', name: 'sales.orders', value: 'Table' })).toBe('Table: sales.orders');
+    expect(graphTooltip({})).toBe(': ');
   });
 });

@@ -166,6 +166,9 @@ public class DatasetService {
                     "This dataset is published; only workspace administrators can change it");
         }
         Resolved resolved = resolver.resolve(request, current.calculatedFields());
+        if (current.status() == Status.PUBLISHED) {
+            requireNoNewUnverifiedJoins(current, resolved);
+        }
         try {
             repository.replace(id, request.name().trim(), blankToNull(request.description()), resolved, user.id());
         } catch (DuplicateKeyException e) {
@@ -174,6 +177,27 @@ public class DatasetService {
         audit.record(user.username(), "DATASET_CHANGED", "DATASET", id, Map.of("name", request.name().trim(),
                 "revision", current.revision() + 1, "tables", tableNames(resolved.tables()),
                 "fields", resolved.fields().size(), "calculatedFields", resolved.calculatedFields().size()));
+    }
+
+    /**
+     * A published dataset stays published when it is edited, so an edit cannot add joins that no verified
+     * relationship backs: that would skip the check publishing makes (KG-10). Joins that were already unverified
+     * when it was published (a relationship rejected later) do not block unrelated edits.
+     */
+    private void requireNoNewUnverifiedJoins(Dataset current, Resolved resolved) {
+        Set<String> before = joinGuard.unverified(current.tables()).stream().map(DatasetService::joinKey)
+                .collect(java.util.stream.Collectors.toSet());
+        List<UnverifiedJoin> added = joinGuard.unverified(resolved.tables()).stream()
+                .filter(j -> !before.contains(joinKey(j))).toList();
+        if (!added.isEmpty()) {
+            throw new UnverifiedJoinsException(added, "This dataset is published, and the change adds "
+                    + added.size() + (added.size() == 1 ? " join" : " joins") + " that no verified relationship "
+                    + "backs. Unpublish it to change its joins, or ask a data steward to verify them first.");
+        }
+    }
+
+    private static String joinKey(UnverifiedJoin j) {
+        return j.parentTableId() + ":" + j.parentColumns() + ">" + j.tableId() + ":" + j.columns();
     }
 
     public void setStatus(AppUser user, long id, Status status) {

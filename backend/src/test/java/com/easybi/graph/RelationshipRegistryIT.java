@@ -211,6 +211,52 @@ class RelationshipRegistryIT extends GraphTestSupport {
         assertThat(post(admin, "/api/datasets/" + fkJoined + "/publish", Map.of())).hasStatus(204);
     }
 
+    @Test
+    void onlyReviewersAcknowledgeJoinsAndEditsCannotSkipTheGuard() {
+        long invoice = tableId("graphreg", "invoice");
+        long payment = tableId("graphreg", "payment");
+        long customer = tableId("graphreg", "customer");
+        long lookup = tableId("graphreg", "region_lookup");
+        Map<String, Object> unverifiedJoin = Map.of("alias", "lookup", "tableId", lookup, "parentAlias", "customer",
+                "joinType", "LEFT", "cardinality", "MANY_TO_ONE",
+                "joinColumns", List.of(Map.of("parentColumn", "name", "childColumn", "label")));
+
+        // A BI developer who administers the workspace may publish, but not vouch for a join for everyone.
+        MockHttpSession developer = member("ADMIN", "BI_DEVELOPER");
+        String name = unique("Segments");
+        long dataset = createDataset(developer, Map.of("workspaceId", workspace, "name", name, "tables",
+                List.of(Map.of("alias", "customer", "tableId", customer), unverifiedJoin)));
+        assertThat(post(developer, "/api/datasets/" + dataset + "/publish", Map.of())).hasStatus(409);
+        assertThat(detail(post(developer, "/api/datasets/" + dataset + "/publish",
+                Map.of("acknowledgeUnverifiedJoins", true)), 403)).contains("data steward");
+        assertThat(between("graphreg", "customer", "graphreg", "region_lookup"))
+                .as("nothing was recorded for customer.name -> region_lookup.label")
+                .noneMatch(r -> r.get("source").get("columns").toString().contains("\"name\""));
+
+        // Publishing one table, then editing a join in, would skip the guard: the edit is refused instead.
+        String single = unique("Customers");
+        long published = createDataset(developer, Map.of("workspaceId", workspace, "name", single, "tables",
+                List.of(Map.of("alias", "customer", "tableId", customer))));
+        assertThat(post(developer, "/api/datasets/" + published + "/publish", Map.of())).hasStatus(204);
+        JsonNode refused = body(put(developer, "/api/datasets/" + published, Map.of("workspaceId", workspace,
+                "name", single, "tables", List.of(Map.of("alias", "customer", "tableId", customer),
+                        unverifiedJoin))), 409);
+        assertThat(refused.get("unverifiedJoins").get(0).get("alias").asString()).isEqualTo("lookup");
+        assertThat(refused.get("detail").asString()).contains("published");
+        assertThat(body(get(developer, "/api/datasets/" + published), 200).get("tables")).hasSize(1);
+
+        // Verified (foreign-key) joins can still be added to a published dataset, and other edits still work.
+        assertThat(put(developer, "/api/datasets/" + published, Map.of("workspaceId", workspace, "name", single,
+                "description", "edited", "tables", List.of(Map.of("alias", "payment", "tableId", payment),
+                        Map.of("alias", "invoice", "tableId", invoice, "parentAlias", "payment")))))
+                .hasStatus(204);
+
+        // A data steward may acknowledge.
+        MockHttpSession reviewer = member("ADMIN", "DATA_STEWARD");
+        assertThat(post(reviewer, "/api/datasets/" + dataset + "/publish",
+                Map.of("acknowledgeUnverifiedJoins", true))).hasStatus(204);
+    }
+
     private long schemaId(String schema) {
         return platform.sql("select id from bi_schema where source_id = 'test' and name = ?").param(schema)
                 .query(Long.class).single();

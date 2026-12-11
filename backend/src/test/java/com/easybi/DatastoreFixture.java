@@ -10,12 +10,17 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 public final class DatastoreFixture {
 
     public static final String DATABASE = "easybi_data";
+    /** The store's separate, unprivileged query account, as production uses. LOCAL ONLY: test credentials. */
+    public static final String READ_USERNAME = "easybi_reader";
+    public static final String READ_PASSWORD = "reader-password-123";
 
     private final PostgreSQLContainer container;
 
     DatastoreFixture(PostgreSQLContainer container) {
         this.container = container;
         execute(container.getJdbcUrl(), "create database " + DATABASE);
+        execute(container.getJdbcUrl(), "create role " + READ_USERNAME + " login password '" + READ_PASSWORD + "'");
+        execute(container.getJdbcUrl(), "grant connect on database " + DATABASE + " to " + READ_USERNAME);
     }
 
     public String jdbcUrl() {

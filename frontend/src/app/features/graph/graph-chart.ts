@@ -2,6 +2,7 @@
 // colours come in as a palette (chartPalette()) so the charts follow the theme, and the specs need no DOM.
 import type { EChartsOption } from 'echarts';
 import { GraphEdge, GraphNode, LineageResult, Neighbourhood } from '@core/api/graph-models';
+import { escapeHtml } from '@shared/charts/chart-options';
 
 export const NODE_KINDS = ['Table', 'View', 'Column', 'Dataset', 'Report', 'Dashboard', 'Schema', 'Database'] as const;
 
@@ -129,15 +130,19 @@ function links(edges: readonly GraphEdge[], known: Set<string>, colors: ChartCol
     .map((e) => ({ ...flowEnds(e), value: edgeLabel(e), lineStyle: edgeStyle(e, colors.ink) }));
 }
 
+/** Tooltip text for a node or edge, escaped: ECharts inserts it as HTML. */
+export function graphTooltip(p: unknown): string {
+  const item = p as { dataType?: string; name?: string; value?: unknown; data?: { value?: unknown } };
+  return escapeHtml(item.dataType === 'edge' ? String(item.data?.value ?? '') : `${String(item.value ?? '')}: ${item.name ?? ''}`);
+}
+
 function base(colors: ChartColors): EChartsOption {
   return {
     animationDuration: 300,
     tooltip: {
       trigger: 'item',
-      formatter: (p: unknown) => {
-        const item = p as { dataType?: string; name?: string; value?: unknown; data?: { value?: unknown } };
-        return item.dataType === 'edge' ? String(item.data?.value ?? '') : `${String(item.value ?? '')}: ${item.name ?? ''}`;
-      },
+      // ECharts renders tooltip strings as HTML, and node names are user-chosen (report, dataset, dashboard names).
+      formatter: (p: unknown) => graphTooltip(p),
     },
     legend: { show: true, bottom: 0, data: [...NODE_KINDS] },
     color: [...colors.palette],

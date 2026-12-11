@@ -196,6 +196,35 @@ class ImportIT extends ConnectionTestSupport {
         assertThat(delete(admin, "/api/connections/" + id + "?force=true")).hasStatus(204);
     }
 
+    @Test
+    void customSqlOnImportedDataRunsWithoutSuperuserRights() {
+        JsonNode connection = createConnection("CSV", unique("Files"), Map.of(), null);
+        long id = connection.get("id").asLong();
+        String schema = "conn_" + connection.get("key").asString();
+        String uploadId = body(upload(admin, id, "regions.csv", csv("""
+                region,amount
+                NORTH,10
+                SOUTH,20
+                """)), 201).get("uploadId").asString();
+        assertThat(importFile(id, uploadId, Map.of("tableName", "regions")).get("status").asString())
+                .isEqualTo("SUCCEEDED");
+
+        // Queries of imported data run as the store's separate read account: imported tables are readable...
+        Map<String, Object> request = new java.util.LinkedHashMap<>();
+        request.put("connectionId", id);
+        request.put("name", unique("big_regions"));
+        request.put("sql", "select region, amount from " + schema + ".regions where amount > 15");
+        assertThat(post(admin, "/api/virtual-tables", request)).hasStatus(201);
+
+        // ...but nothing only a superuser may read (password hashes, server files).
+        request.put("name", unique("roles"));
+        request.put("sql", "select rolname, rolpassword from pg_authid");
+        assertThat(post(admin, "/api/virtual-tables", request).getResponse().getStatus()).isBetween(400, 499);
+        request.put("name", unique("passwd"));
+        request.put("sql", "select pg_read_file('/etc/passwd') as f");
+        assertThat(post(admin, "/api/virtual-tables", request).getResponse().getStatus()).isBetween(400, 499);
+    }
+
     private static byte[] workbook() throws IOException {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             wb.createSheet("Cover").createRow(0).createCell(0).setCellValue("Quarterly figures");

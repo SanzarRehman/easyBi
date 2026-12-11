@@ -62,6 +62,9 @@ services:
       EASYBI_DATASTORE_URL: jdbc:postgresql://platform-db:5432/easybi_data
       EASYBI_DATASTORE_USERNAME: easybi
       EASYBI_DATASTORE_PASSWORD: ${EASYBI_DB_PASSWORD}
+      # Queries of imported data (and custom SQL on it) run as this unprivileged account; deploy.sh creates it.
+      EASYBI_DATASTORE_READ_USERNAME: easybi_reader
+      EASYBI_DATASTORE_READ_PASSWORD: ${EASYBI_DATASTORE_READ_PASSWORD:?run deploy.sh}
       EASYBI_SECRET_KEY: ${EASYBI_SECRET_KEY:?run deploy.sh}
       EASYBI_AUTH_MODE: OIDC
       EASYBI_OIDC_ISSUER_URI: ${EASYBI_PUBLIC_URL}/auth/realms/easybi

@@ -106,7 +106,27 @@ ensure_env_keys() {
   # Embeddings for hybrid retrieval (needs the AI provider settings above). Blank model = keyword search only.
   add_key EASYBI_AI_EMBEDDING_MODEL ""
   add_key EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS ""
+  # The managed data store's query account (custom SQL on imported data runs as it, so it must not be a superuser).
+  add_key EASYBI_DATASTORE_READ_PASSWORD "$(rand_hex 24)"
   chmod 600 "$ENV_FILE"
+}
+
+# Creates or updates easybi_reader, the unprivileged account queries of imported data run as: it can connect to
+# easybi_data only and reads the tables each import grants it. The password goes in on stdin, never in argv.
+ensure_store_reader() {
+  local pw; pw="$(env_get EASYBI_DATASTORE_READ_PASSWORD)"
+  [[ "$pw" =~ ^[0-9a-f]{32,}$ ]] || die "EASYBI_DATASTORE_READ_PASSWORD in $ENV_FILE must be 32+ hex characters"
+  "${COMPOSE[@]}" up -d --wait platform-db
+  "${COMPOSE[@]}" exec -T platform-db psql -q -v ON_ERROR_STOP=1 -U easybi -d easybi_data >/dev/null <<SQL
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'easybi_reader') THEN CREATE ROLE easybi_reader; END IF;
+END \$\$;
+ALTER ROLE easybi_reader WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$pw';
+REVOKE CONNECT ON DATABASE easybi FROM PUBLIC;
+REVOKE CONNECT ON DATABASE keycloak FROM PUBLIC;
+GRANT CONNECT ON DATABASE easybi_data TO easybi_reader;
+SQL
+  log "Data store read account easybi_reader is in place"
 }
 
 env_get() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2-; }
@@ -202,6 +222,7 @@ deploy() {
   chmod +x "$DEPLOY/initdb/"*.sh
   log "Deploying $(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')@$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo '?')"
   "${COMPOSE[@]}" build --pull
+  ensure_store_reader
   "${COMPOSE[@]}" up -d --remove-orphans
   ensure_caddy
   wait_healthy

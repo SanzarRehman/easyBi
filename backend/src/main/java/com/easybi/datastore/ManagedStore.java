@@ -5,6 +5,7 @@ import com.easybi.connector.PostgresConnector;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.DisposableBean;
@@ -26,6 +27,7 @@ public class ManagedStore implements DisposableBean {
     private volatile HikariDataSource writer;
     private volatile HikariDataSource reader;
     private volatile JdbcClient readerClient;
+    private volatile Boolean readerPrivileged;
 
     public ManagedStore(DatastoreProperties properties) {
         if (properties.configured() && !properties.url().startsWith("jdbc:postgresql://")) {
@@ -103,6 +105,52 @@ public class ManagedStore implements DisposableBean {
     public String readUsername() {
         return properties.readUsername() == null || properties.readUsername().isBlank() ? null
                 : properties.readUsername();
+    }
+
+    /**
+     * Whether queries of imported data run as an account that can read outside its granted tables: a superuser
+     * (the default when no separate read account is configured, since the writer usually owns the cluster) or a
+     * member of the roles that read all data or server files, or run programs. Custom SQL is refused on imported
+     * data then.
+     */
+    public boolean readerIsPrivileged() {
+        Boolean privileged = readerPrivileged;
+        if (privileged == null) {
+            privileged = reader().sql("""
+                            select r.rolsuper or r.rolbypassrls
+                                   or pg_has_role(current_user, 'pg_read_server_files', 'member')
+                                   or pg_has_role(current_user, 'pg_execute_server_program', 'member')
+                                   or pg_has_role(current_user, 'pg_read_all_data', 'member')
+                            from pg_roles r where r.rolname = current_user""")
+                    .query(Boolean.class).single();
+            readerPrivileged = privileged;
+        }
+        return privileged;
+    }
+
+    /**
+     * Grants the separate read account (if any) access to every table already imported, as each load does for its
+     * own table, so tables imported before the account was configured become readable to it. Returns the number of
+     * schemas.
+     */
+    public int grantReaderOnImportedSchemas() {
+        String readUser = readUsername();
+        if (!available() || readUser == null) {
+            return 0;
+        }
+        JdbcClient jdbc = writerJdbc();
+        List<String> schemas = jdbc.sql("select nspname from pg_namespace where starts_with(nspname, ?)")
+                .param(SCHEMA_PREFIX).query(String.class).list();
+        String role = quote(readUser);
+        for (String schema : schemas) {
+            jdbc.sql("grant usage on schema " + quote(schema) + " to " + role).update();
+            jdbc.sql("grant select on all tables in schema " + quote(schema) + " to " + role).update();
+        }
+        return schemas.size();
+    }
+
+    private static String quote(String identifier) {
+        return '"' + identifier.replace("\"", "\"\"") + '"';
     }
 
     private HikariConfig base(String name, String username, String password, int size) {

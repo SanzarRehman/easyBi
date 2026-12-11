@@ -83,6 +83,8 @@ public class TestcontainersConfiguration {
             registry.add("EASYBI_DATASTORE_URL", datastore::jdbcUrl);
             registry.add("EASYBI_DATASTORE_USERNAME", postgres::getUsername);
             registry.add("EASYBI_DATASTORE_PASSWORD", postgres::getPassword);
+            registry.add("EASYBI_DATASTORE_READ_USERNAME", () -> DatastoreFixture.READ_USERNAME);
+            registry.add("EASYBI_DATASTORE_READ_PASSWORD", () -> DatastoreFixture.READ_PASSWORD);
             // LOCAL ONLY: test encryption key for connection secrets.
             registry.add("EASYBI_SECRET_KEY", () -> TEST_SECRET_KEY);
             // The stub HTTP servers of the API tests listen on localhost.

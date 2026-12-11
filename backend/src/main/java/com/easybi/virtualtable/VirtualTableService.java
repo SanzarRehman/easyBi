@@ -91,6 +91,7 @@ public class VirtualTableService {
     }
 
     private CustomSql.Checked check(DataConnection connection, String sql) {
+        sources.requireCustomSqlAllowed(connection);
         return CustomSql.check(sql, sources.forConnection(connection).dialect());
     }
 
