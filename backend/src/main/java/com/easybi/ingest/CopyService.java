@@ -158,6 +158,10 @@ public class CopyService {
         ImportRunner.Job job = new ImportRunner.Job(copy, table.tableName(), trigger, actor, table.ownerId(),
                 List.of(), null);
         ImportRunner.Load load = () -> {
+            if (stored.sourceConnectionId() == null) {
+                throw new ApiException(HttpStatus.CONFLICT, "The source connection of this copy was deleted; the "
+                        + "copy keeps its last data and its source's policies");
+            }
             DataConnection live = connections.require(stored.sourceConnectionId());
             if (!live.usable()) {
                 throw new ApiException(HttpStatus.CONFLICT, "The source connection " + live.name()

@@ -10,7 +10,7 @@ import org.springframework.stereotype.Repository;
 public class CopyRepository {
 
     /** A copied table; {@code sizeBytes} is what the last load wrote (approximate). */
-    public record CopyTable(long importTableId, long sourceConnectionId, long sourceTableId, String sourceCanonicalId,
+    public record CopyTable(long importTableId, Long sourceConnectionId, long sourceTableId, String sourceCanonicalId,
                             String targetCanonicalId, long rowLimit, boolean truncated, Long sizeBytes) {
     }
 

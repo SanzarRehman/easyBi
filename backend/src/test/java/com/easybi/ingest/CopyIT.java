@@ -160,6 +160,59 @@ class CopyIT extends ConnectionTestSupport {
     }
 
     @Test
+    void copiesOutliveTheirSourceConnectionWithItsPolicies() {
+        String database = "copy_fixture";
+        String server = "jdbc:postgresql://" + postgres.getHost() + ":" + postgres.getMappedPort(5432) + "/";
+        try (java.sql.Connection c = java.sql.DriverManager.getConnection(postgres.getJdbcUrl(),
+                postgres.getUsername(), postgres.getPassword()); java.sql.Statement s = c.createStatement()) {
+            s.execute("drop database if exists " + database);
+            s.execute("create database " + database);
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
+        try (java.sql.Connection c = java.sql.DriverManager.getConnection(server + database,
+                postgres.getUsername(), postgres.getPassword()); java.sql.Statement s = c.createStatement()) {
+            s.execute("""
+                    create schema copy_src;
+                    create table copy_src.account (id int primary key, region text);
+                    insert into copy_src.account values (1, 'NORTH'), (2, 'SOUTH'), (3, 'SOUTH');""");
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
+        JsonNode created = createConnection("POSTGRESQL", unique("Second"), Map.of("host", postgres.getHost(),
+                "port", postgres.getMappedPort(5432), "database", database,
+                "username", postgres.getUsername(), "sslMode", "disable", "includeSchemas", List.of("copy_src")),
+                Map.of("password", postgres.getPassword()));
+        long liveId = created.get("id").asLong();
+        String key = created.get("key").asString();
+        scanNow(key);
+        long source = tableOf(key, "copy_src", "account");
+        JsonNode started = body(post(admin, "/api/connections/" + liveId + "/copy/tables",
+                Map.of("sourceTableId", source)), 202);
+        long copyId = started.get("connectionId").asLong();
+        assertThat(finished(copyId, started.get("id").asLong()).get("status").asString()).isEqualTo("SUCCEEDED");
+        String copyKey = body(get(admin, "/api/connections/" + copyId), 200).get("key").asString();
+        long copied = tableOf(copyKey, "conn_" + copyKey, "account");
+        long region = attribute(unique("region"));
+        id(post(admin, "/api/access/row-policies", Map.of("tableId", source, "column", "region",
+                "attributeId", region)), 201);
+        MockHttpSession analyst = member("VIEWER", "ANALYST");
+        setValues(userId(analyst), region, List.of("SOUTH"));
+
+        assertThat(delete(admin, "/api/connections/" + liveId + "?force=true")).hasStatus(204);
+        assertThat(body(get(analyst, "/api/catalog/tables/" + copied + "/preview"), 200).get("rows"))
+                .as("the deleted source's row policy still holds on the copy").hasSize(2);
+        JsonNode refresh = body(post(admin, "/api/connections/" + copyId + "/tables/account/refresh", Map.of()),
+                202);
+        assertThat(finished(copyId, refresh.get("id").asLong()).get("error").asString())
+                .contains("source connection of this copy was deleted");
+        assertThat(delete(admin, "/api/connections/" + copyId + "?force=true")).hasStatus(204);
+    }
+
+    @Autowired
+    org.testcontainers.postgresql.PostgreSQLContainer postgres;
+
+    @Test
     void onlyAdministratorsCopyCatalogedTablesOfLiveConnections() {
         long live = live();
         long customer = tableId("sales", "customer");
