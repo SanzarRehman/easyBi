@@ -1,6 +1,6 @@
-import { deriveKey, filterConnections, formatMillis, groupTypes, importKind, isLive, sanitizeName, suggestTableName } from './connector-meta';
+import { copySourceName, deriveKey, filterConnections, formatMillis, groupTypes, importKind, isLive, sanitizeName, suggestTableName, typeLabel } from './connector-meta';
 import { connectorIconSpec } from './connector-icon.component';
-import { TYPES, connection, csvConnection, restConnection } from './testing/connection-fixtures';
+import { TYPES, connection, copyConnection, csvConnection, restConnection } from './testing/connection-fixtures';
 
 describe('connector meta', () => {
   it('derives keys like the server (before uniqueness suffixes)', () => {
@@ -25,6 +25,15 @@ describe('connector meta', () => {
     expect(importKind(connection())).toBeNull();
     expect(importKind(csvConnection())).toBe('file');
     expect(importKind(restConnection())).toBe('api');
+    expect(importKind(copyConnection())).toBe('copy');
+  });
+
+  it('labels a database copy and finds the name of its source', () => {
+    expect(typeLabel(copyConnection())).toBe('Database copy');
+    expect(typeLabel(connection())).toBe('PostgreSQL');
+    expect(typeLabel({ type: 'X', typeDisplayName: null })).toBe('X');
+    expect(copySourceName('Sales DW (copy)')).toBe('Sales DW');
+    expect(copySourceName('Sales DW')).toBe('Sales DW');
   });
 
   it('groups types by category in gallery order and searches name, type and description', () => {

@@ -7,7 +7,7 @@ import { ToastService } from '@core/notify/toast.service';
 import { SchemaCache } from '@features/catalog/schema-cache.service';
 import { DialogService } from '@shared/components/dialog/dialog.service';
 import { of, throwError } from 'rxjs';
-import { csvConnection, importRun, importedTable, restConnection } from '../testing/connection-fixtures';
+import { copyConnection, csvConnection, importRun, importedTable, restConnection } from '../testing/connection-fixtures';
 import { ImportedTablesComponent } from './imported-tables.component';
 import { ScheduleDialogComponent } from './schedule-dialog.component';
 
@@ -155,6 +155,17 @@ describe('ImportedTablesComponent', () => {
     fixture.detectChanges();
     expect(names()).toEqual(['budget_2026', 'orders']);
     expect(toast.success).not.toHaveBeenCalled();
+  }));
+
+  it('copied tables say where they come from and can be refreshed; an empty copy connection points to the Copies tab', fakeAsync(() => {
+    api.tables.and.returnValue(of([importedTable({ tableName: 'orders', sourceKind: 'DATABASE', sourceName: 'sales.orders' }), importedTable({ id: 3, tableName: 'lines', sourceKind: 'DATABASE', sourceName: null })]));
+    render(copyConnection());
+    expect(card('orders').textContent).toContain('Copied from sales.orders');
+    expect(card('lines').textContent).toContain('Copied from a live database');
+    expect(card('orders').querySelector('[data-test="refresh-table"]')).not.toBeNull();
+    api.tables.and.returnValue(of([]));
+    render(copyConnection());
+    expect(el.textContent).toContain('No tables copied yet');
   }));
 
   it('empty states point to the upload or the endpoint import; errors can be retried', fakeAsync(() => {

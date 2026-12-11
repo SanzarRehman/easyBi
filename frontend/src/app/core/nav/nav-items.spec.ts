@@ -34,26 +34,30 @@ describe('railFor', () => {
     const admin = rail(['PLATFORM_ADMIN']).find((i) => i.id === 'admin')!;
     expect(admin.link).toBe('/admin/users');
     expect(admin.zone).toBe('bottom');
-    expect(admin.children.map((c) => c.label)).toEqual(['Users', 'Data access', 'AI descriptions']);
+    expect(admin.children.map((c) => c.label)).toEqual(['Users', 'Data access', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
   });
 
   it('data admins get Admin opening Data access (no Users page)', () => {
     const admin = rail(['DATA_ADMIN']).find((i) => i.id === 'admin')!;
     expect(admin.link).toBe('/admin/access');
-    expect(admin.children.map((c) => c.label)).toEqual(['Data access', 'AI descriptions']);
+    expect(admin.children.map((c) => c.label)).toEqual(['Data access', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
+    expect(admin.children.find((c) => c.label === 'Accuracy')!.link).toBe('/admin/ai-accuracy');
   });
 
   it('filters section children by role: analysts do not see Metadata scans', () => {
     const data = rail(['ANALYST']).find((i) => i.id === 'data')!;
     expect(data.children.map((c) => c.link)).toEqual(['/catalog', '/catalog/search', '/catalog/relationships', '/catalog/graph', '/metadata']);
     expect(data.children.find((c) => c.link === '/catalog/relationships')!.badge).toBe('pendingRelationships');
+    const developer = rail(['BI_DEVELOPER']).find((i) => i.id === 'data')!;
+    expect(developer.children.map((c) => c.link)).toContain('/catalog/custom-sql');
+    expect(rail(['BI_DEVELOPER']).find((i) => i.id === 'admin')).toBeUndefined();
     const adminData = rail(['DATA_ADMIN']).find((i) => i.id === 'data')!;
     expect(adminData.children.map((c) => c.link)).toContain('/scans');
   });
 
   it('data admins get Get data and Connections first in the Data section; /data pages belong to it', () => {
     const data = rail(['DATA_ADMIN']).find((i) => i.id === 'data')!;
-    expect(data.children.map((c) => c.link)).toEqual(['/data/get', '/data/connections', '/catalog', '/catalog/search', '/catalog/relationships', '/catalog/graph', '/scans', '/metadata']);
+    expect(data.children.map((c) => c.link)).toEqual(['/data/get', '/data/connections', '/catalog', '/catalog/search', '/catalog/relationships', '/catalog/graph', '/catalog/custom-sql', '/scans', '/metadata']);
     expect(activeRailId('/data/connections/3/upload', rail(['DATA_ADMIN']))).toBe('data');
     expect(activeRailId('/metadata/history/4', rail(['DATA_ADMIN']))).toBe('data');
     expect(activeChildLink('/data/connections/3', data.children)).toBe('/data/connections');

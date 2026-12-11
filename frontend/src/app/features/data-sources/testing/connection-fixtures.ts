@@ -2,6 +2,8 @@
 import {
   ConnectionView,
   ConnectorType,
+  CopiedTable,
+  CopyOverview,
   FieldDescriptor,
   ImportPreview,
   ImportRun,
@@ -211,6 +213,54 @@ export function importedTable(patch: Partial<ImportedTable> = {}): ImportedTable
     catalogTableId: 501,
     createdAt: '2026-12-10T08:00:00Z',
     updatedAt: '2026-12-10T08:00:00Z',
+    ...patch,
+  };
+}
+
+/** The DATABASE_COPY companion of the live connection `connection()` (id 7). */
+export const copyConnection = (patch: Partial<ConnectionView> = {}) =>
+  connection({
+    id: 12,
+    key: 'sales_dw_copy',
+    name: 'Sales DW (copy)',
+    type: 'DATABASE_COPY',
+    typeDisplayName: 'DATABASE_COPY',
+    category: 'DATABASE',
+    capabilities: ['IMPORT', 'REFRESH_SCHEDULE'],
+    origin: 'API',
+    config: {},
+    secretsSet: {},
+    tableCount: 1,
+    ...patch,
+  });
+
+export function copiedTable(patch: Partial<CopiedTable> = {}): CopiedTable {
+  return {
+    tableName: 'orders',
+    sourceTableId: 21,
+    sourceSchema: 'sales',
+    sourceTable: 'orders',
+    rowLimit: 100000,
+    truncated: false,
+    sizeBytes: 2_097_152,
+    rowCount: 5400,
+    lastRefreshAt: '2026-12-10T08:00:00Z',
+    lastStatus: 'SUCCEEDED',
+    lastError: null,
+    schedule: null,
+    canonicalId: 'sales_dw_copy/conn_sales_dw_copy/orders',
+    catalogTableId: 601,
+    ...patch,
+  } as CopiedTable;
+}
+
+export function copyOverview(patch: Partial<CopyOverview> = {}): CopyOverview {
+  return {
+    connectionId: 7,
+    copyConnectionId: 12,
+    copyConnectionKey: 'sales_dw_copy',
+    tables: [copiedTable(), copiedTable({ tableName: 'customers', sourceTableId: 22, sourceTable: 'customers', truncated: true, lastStatus: 'FAILED', lastError: 'timeout', catalogTableId: null })],
+    limits: { defaultRowLimit: 100000, maxRowLimit: 1000000, maxTotalMb: 2048, usedMb: 512 },
     ...patch,
   };
 }
