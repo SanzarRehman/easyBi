@@ -15,6 +15,22 @@
         }
       </div>
     </div>
+  } @else if (clarification()) {
+    @let c = clarification()!;
+    <div class="answer clarify" data-test="ask-clarification">
+      <div class="answer__head">
+        <span class="eb-badge eb-badge--ai"><eb-icon name="sparkles" [size]="11" /> AI question</span>
+      </div>
+      <h3 class="title" [id]="headingId()">{{ c.question }}</h3>
+      <p class="eb-subtle">Choose one to get an answer. Your question is asked again with the choice added.</p>
+      <ul class="options" role="list" [attr.aria-labelledby]="headingId()">
+        @for (option of c.options; track $index) {
+          <li>
+            <button type="button" class="eb-btn eb-btn--sm option" (click)="choose.emit(option)" data-test="ask-clarification-option">{{ option }}</button>
+          </li>
+        }
+      </ul>
+    </div>
   } @else if (a) {
     <div class="answer">
       <div class="answer__head">

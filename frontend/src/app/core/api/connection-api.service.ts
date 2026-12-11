@@ -5,6 +5,8 @@ import {
   ApiImportRequest,
   ConnectionView,
   ConnectorType,
+  CopyOverview,
+  CopyTableRequest,
   CreateConnectionRequest,
   FileImportRequest,
   ImportPreview,
@@ -161,5 +163,17 @@ export class ConnectionApi {
 
   run(id: number, runId: number): Observable<ImportRun> {
     return this.http.get<ImportRun>(`${BASE}/${id}/runs/${runId}`, { context: readContext() });
+  }
+
+  // ---- import mode: copies of a live connection's tables -----------------------------------------------------
+
+  /** The copies of live connection `id`, its copy connection and the limits. */
+  copies(id: number): Observable<CopyOverview> {
+    return this.http.get<CopyOverview>(`${BASE}/${id}/copy`, { context: readContext() });
+  }
+
+  /** Copies (or reloads) one catalogued table; 202 with the run on the copy connection (`run.connectionId`). */
+  copyTable(id: number, request: CopyTableRequest, options: WriteOptions = { silent: true }): Observable<ImportRun> {
+    return this.http.post<ImportRun>(`${BASE}/${id}/copy/tables`, request, { context: writeContext(options) });
   }
 }

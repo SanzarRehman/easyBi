@@ -1,3 +1,4 @@
+import { AskClarification } from './ai-admin-models';
 // TypeScript shapes of the EasyBI REST API. Mirrors the Java records in backend/src/main/java/com/easybi/**.
 // Dates are ISO-8601 strings (OffsetDateTime). Keep this file in sync when the backend changes a record.
 
@@ -1155,6 +1156,11 @@ export interface AskResponse {
   warnings: string[] | null;
   result: QueryResult | null;
   repairRounds: number;
+  /**
+   * Set when Ask needs a choice first (the tables join in several ways): there is no query then, and `explanation`
+   * repeats the question. Null otherwise.
+   */
+  clarification?: AskClarification | null;
 }
 
 /** POST /api/ai/explain: exactly one of `reportId` and `query`. */

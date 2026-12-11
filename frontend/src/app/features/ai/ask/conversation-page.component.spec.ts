@@ -16,7 +16,7 @@ import { DialogService } from '@shared/components/dialog/dialog.service';
 import { WorkspaceContext } from '@shared/workspace/workspace-context.service';
 import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { memoryStorage } from '../../../layout/testing/shell-fakes';
-import { AI_RESULT, conversationDetail, exchange } from '../testing/ai-fixtures';
+import { AI_RESULT, clarificationAnswer, conversationDetail, exchange } from '../testing/ai-fixtures';
 import { AskActions } from './ask-actions.service';
 import { ConversationPageComponent } from './conversation-page.component';
 
@@ -166,6 +166,16 @@ describe('ConversationPageComponent', () => {
       expect(api.ask).toHaveBeenCalledWith(9, 'Only open ones', null);
       expect(answers().length).toBe(3);
       expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('answers a stored clarification by asking a follow-up with the chosen option', async () => {
+      await render({ id: '9', get: of(conversationDetail(9, exchange(1, 'Tasks per process?', { answer: clarificationAnswer() }))) });
+      expect(el.querySelector('[data-test="ask-clarification"]')!.textContent).toContain('Which join should be used?');
+      api.ask.and.returnValue(of(conversationDetail(9, [...exchange(1, 'Tasks per process?', { answer: clarificationAnswer() }), ...exchange(5, 'x', { withResult: true })])));
+      el.querySelector<HTMLButtonElement>('[data-test="ask-clarification-option"]')!.click();
+      await settle();
+      expect(api.ask).toHaveBeenCalledWith(9, 'Tasks per process? (act_ru_task.proc_def_id_ → act_re_procdef.id_)', null);
+      expect(answers().length).toBe(2);
     });
 
     it('shows an error with retry when it cannot be loaded', async () => {

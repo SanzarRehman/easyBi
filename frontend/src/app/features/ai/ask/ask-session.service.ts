@@ -111,7 +111,7 @@ export class AskSession {
   /** Stored answers come without a result: run the query again for the chart preview. */
   private rerun(turn: AskTurn): void {
     const a = turn.answer;
-    if (!a || a.result || !a.datasetId) return;
+    if (!a || a.result || !a.datasetId || !a.query || a.clarification) return;
     this.patch(turn.id, { busy: 'rerun' });
     this.queries.run({ ...a.query, datasetId: a.datasetId } as QueryDefinition).subscribe({
       next: (result) => this.patch(turn.id, { busy: null, answer: { ...a, result } }),

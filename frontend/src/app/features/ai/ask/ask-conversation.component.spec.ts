@@ -10,7 +10,8 @@ import { AuthService } from '@core/auth/auth.service';
 import { ApiError } from '@core/http/api-error';
 import { ECHARTS, fakeAuth } from '@features/reports/testing/report-fixtures';
 import { NEVER, Subject } from 'rxjs';
-import { askAnswer, proposedAnswer } from '../testing/ai-fixtures';
+import { askAnswer, clarificationAnswer, proposedAnswer } from '../testing/ai-fixtures';
+import { clarifiedQuestion } from './ask-answer.component';
 import { AskActions } from './ask-actions.service';
 import { AskConversationComponent } from './ask-conversation.component';
 import { AskSession } from './ask-session.service';
@@ -127,6 +128,32 @@ describe('AskConversationComponent', () => {
     buttonNamed('Save as report')!.click();
     expect(actions.openInDesigner).toHaveBeenCalled();
     expect(actions.saveAsReport).toHaveBeenCalled();
+  });
+
+  it('shows a clarification with its options, and a choice asks again with it appended', async () => {
+    render();
+    type('Tasks per process');
+    press('Enter');
+    answers[0].next(clarificationAnswer());
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const block = el.querySelector('[data-test="ask-clarification"]')!;
+    expect(block.textContent).toContain('Which join should be used?');
+    expect(el.querySelector('eb-chart')).toBeNull();
+    expect(buttonNamed('Open in designer')).toBeUndefined();
+    const options = Array.from(el.querySelectorAll<HTMLButtonElement>('[data-test="ask-clarification-option"]'));
+    expect(options.map((b) => b.textContent!.trim())).toEqual(['act_ru_task.proc_def_id_ → act_re_procdef.id_', 'act_ru_task.execution_id_ → act_ru_execution.id_']);
+    options[1].click();
+    fixture.detectChanges();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ workspaceId: 5, question: 'Tasks per process (act_ru_task.execution_id_ → act_ru_execution.id_)', datasetId: 2 }),
+    );
+    // While the second question is open, another choice is ignored.
+    options[0].click();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(clarifiedQuestion('  Why? ', ' that one ')).toBe('Why? (that one)');
   });
 
   it('offers Add to dashboard from a dashboard editor', () => {

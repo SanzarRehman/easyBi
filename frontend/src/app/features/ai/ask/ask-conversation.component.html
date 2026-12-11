@@ -12,6 +12,7 @@
       (addToDashboard)="addToDashboard(t)"
       (createDataset)="createDataset(t)"
       (retry)="retry(t)"
+      (choose)="choose(t, $event)"
     />
   } @empty {
     <div class="intro">
