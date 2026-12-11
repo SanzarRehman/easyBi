@@ -129,6 +129,10 @@ $domain {
 	}
 }
 EOF
+  # Create the log file as the caddy user first: `caddy validate` runs as root and would otherwise create it
+  # root-owned, and the caddy service (user caddy) could then not open it, which fails the reload.
+  mkdir -p /var/log/caddy && touch /var/log/caddy/easybi.log
+  chown caddy:caddy /var/log/caddy/easybi.log 2>/dev/null || true
   if caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
     systemctl reload caddy
   else

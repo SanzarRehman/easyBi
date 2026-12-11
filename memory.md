@@ -63,6 +63,12 @@ over the BRD.
   `EASYBI_SOURCE_*` in `deploy/.env`.
 - **Images are built without tests.** Run the tests before deploying.
 
+- **Deployed state (2026-12-11):** the server runs branch `deploy/stable-ui`. It is `main` with the unfinished
+  data-sources screens (Get data, Connections) unhooked so the frontend builds. Once that UI is finished on
+  `main`, run `git checkout main && ./deploy.sh` on the server.
+  - Sign-in through Keycloak was tested end to end as bi.admin.
+  - All six connector types report as available.
+
 ## Git workflow
 - `main` is the integration branch.
 - **Changes made on the server go on a new branch** (for example `server/<topic>`). Tell the owner the branch
