@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testin
 import { Router, provideRouter } from '@angular/router';
 import { CatalogApi } from '@core/api/catalog-api.service';
 import { DatasetApi } from '@core/api/dataset-api.service';
+import { GlossaryApi } from '@core/api/glossary-api.service';
 import { Dataset, DatasetRequest, DatasetSuggestion, DatasetValidation, Role, WorkspaceView } from '@core/api/models';
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { AuthService } from '@core/auth/auth.service';
@@ -76,6 +77,7 @@ describe('DatasetBuilderComponent', () => {
       providers: [
         provideRouter([]),
         { provide: DatasetApi, useValue: api },
+        { provide: GlossaryApi, useValue: { termsFor: () => of([]) } },
         { provide: WorkspaceApi, useValue: { list: () => of(options.workspaces ?? [ws(5, 'ADMIN')]) } },
         { provide: CatalogApi, useValue: { search: () => of({ query: '', tables: [], columns: [] }) } },
         { provide: AuthService, useValue: { roles, hasAnyRole: (r: readonly Role[]) => hasAnyRole(roles(), r) } },

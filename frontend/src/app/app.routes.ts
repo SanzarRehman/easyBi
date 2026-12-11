@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard, roleGuard } from '@core/auth/guards';
 import { aiFeatureGuard } from '@core/ai/ai-guards';
-import { ACCESS_ADMINS, AI_DESCRIPTION_ADMINS, CATALOG_READERS, CONNECTION_ADMINS, SCAN_OPERATORS, USER_ADMINS } from '@core/auth/roles';
+import { ACCESS_ADMINS, AI_DESCRIPTION_ADMINS, CATALOG_READERS, CONNECTION_ADMINS, GLOSSARY_READERS, SCAN_OPERATORS, USER_ADMINS } from '@core/auth/roles';
 import { ShellComponent } from '@layout/shell.component';
 
 export const routes: Routes = [
@@ -72,6 +72,12 @@ export const routes: Routes = [
         canActivate: [roleGuard(CONNECTION_ADMINS)],
         data: { breadcrumb: 'Data sources' },
         loadChildren: () => import('@features/data-sources/data-sources.routes').then((m) => m.DATA_SOURCE_ROUTES),
+      },
+      {
+        path: 'glossary',
+        canActivate: [roleGuard(GLOSSARY_READERS)],
+        data: { breadcrumb: 'Glossary' },
+        loadChildren: () => import('@features/glossary/glossary.routes').then((m) => m.GLOSSARY_ROUTES),
       },
       {
         path: 'workspaces',

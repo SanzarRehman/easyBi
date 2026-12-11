@@ -15,6 +15,9 @@ export const SOURCE_ADMINS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
 export const CONNECTION_ADMINS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
 export const ACCESS_ADMINS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
 export const USER_ADMINS: readonly Role[] = ['PLATFORM_ADMIN'];
+/** Business glossary: every catalog reader reads it (VIEWER gets 403); these roles write and approve terms. */
+export const GLOSSARY_READERS: readonly Role[] = CATALOG_READERS;
+export const GLOSSARY_STEWARDS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN', 'DATA_STEWARD'];
 export const WORKSPACE_CREATORS: readonly Role[] = ['PLATFORM_ADMIN', 'BI_DEVELOPER', 'DATA_ADMIN'];
 
 export const ROLE_LABELS: Record<Role, string> = {

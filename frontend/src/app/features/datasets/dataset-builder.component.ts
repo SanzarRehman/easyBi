@@ -57,6 +57,7 @@ import {
   withBaseTable,
 } from './dataset-draft';
 import { canBuildDatasets, isContributor, isWorkspaceAdmin, readOnlyReason } from './dataset-permissions';
+import { TermChipsComponent } from '@features/glossary/term-chips.component';
 import { DatasetStatusComponent } from './dataset-status.component';
 import { ManualJoinData, ManualJoinDialogComponent } from './manual-join-dialog.component';
 
@@ -96,6 +97,7 @@ function optionalNumber(value: unknown): number | null {
     SkeletonComponent,
     SpinnerComponent,
     DatasetStatusComponent,
+    TermChipsComponent,
     AgoPipe,
     DateTimePipe,
   ],

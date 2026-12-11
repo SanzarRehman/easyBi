@@ -32,6 +32,7 @@
         </div>
         <h1 class="name">{{ d.table.name }}</h1>
         <eb-description class="desc" [comment]="d.table.comment" [ai]="d.table.aiDescription" [status]="d.table.aiStatus ?? d.aiStatus" [showEmpty]="true" />
+        <eb-term-chips class="terms" type="TABLE" [targetId]="d.table.id" />
       </div>
       <dl class="facts">
         <div><dt>Rows (estimate)</dt><dd class="eb-num">{{ d.table.rowEstimate | ebCount }}</dd></div>
