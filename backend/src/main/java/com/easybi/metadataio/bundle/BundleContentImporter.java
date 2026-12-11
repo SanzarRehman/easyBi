@@ -249,7 +249,7 @@ class BundleContentImporter {
             }
         }
         var row = reports.visible(user, id, VersionChoice.LATEST).report();
-        if (r.published() && !Objects.equals(row.publishedVersionId(), row.latestVersionId())) {
+        if (Boolean.TRUE.equals(r.published()) && !Objects.equals(row.publishedVersionId(), row.latestVersionId())) {
             reports.publish(user, id, null);
             if (existing.isPresent()) {
                 changes.add("published");
@@ -307,7 +307,7 @@ class BundleContentImporter {
             }
         }
         var row = dashboards.visible(user, id, VersionChoice.LATEST).dashboard();
-        if (d.published() && !Objects.equals(row.publishedVersionId(), row.latestVersionId())) {
+        if (Boolean.TRUE.equals(d.published()) && !Objects.equals(row.publishedVersionId(), row.latestVersionId())) {
             dashboards.publish(user, id, null);
             if (existing.isPresent()) {
                 changes.add("published");

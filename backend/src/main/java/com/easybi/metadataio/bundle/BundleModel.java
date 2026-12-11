@@ -91,11 +91,11 @@ public final class BundleModel {
 
     /** The report's latest version. {@code query} has no datasetId: {@code dataset} is the dataset's key. */
     public record Report(String key, String workspace, String name, String description, String dataset,
-                         VisualSpec visual, QueryDefinition query, boolean published) {
+                         VisualSpec visual, QueryDefinition query, Boolean published) {
     }
 
     public record Dashboard(String key, String workspace, String name, String description, List<Tile> tiles,
-                            List<Filter> filters, boolean published) {
+                            List<Filter> filters, Boolean published) {
     }
 
     /** A grid tile; REPORT tiles name their report by key. */

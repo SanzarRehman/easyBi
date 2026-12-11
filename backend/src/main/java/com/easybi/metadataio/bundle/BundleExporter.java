@@ -40,6 +40,7 @@ import com.easybi.report.ReportService;
 import com.easybi.workspace.WorkspaceService;
 import com.easybi.workspace.WorkspaceService.MemberRole;
 import com.easybi.workspace.WorkspaceService.WorkspaceView;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -90,7 +91,9 @@ public class BundleExporter {
         this.policies = policies;
         this.keys = keys;
         this.catalog = catalog;
-        this.json = json;
+        // Absent values are left out, so the file holds only what is set (and no "datasetId": null).
+        this.json = json.rebuild().changeDefaultPropertyInclusion(
+                inclusion -> inclusion.withValueInclusion(JsonInclude.Include.NON_NULL)).build();
     }
 
     public ExportFile export(AppUser user, Request request, int maxRows) {
