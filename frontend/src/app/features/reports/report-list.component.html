@@ -1,0 +1,78 @@
+<div class="eb-page">
+  <eb-page-header title="Reports" subtitle="Charts and tables built on datasets. Viewers see published versions.">
+    @if (canCreate()) {
+      <button actions type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New report</button>
+    }
+  </eb-page-header>
+  <div class="toolbar">
+    <eb-workspace-switcher inputId="reports-workspace" (loaded)="workspaces.set($event)" />
+    <div class="search">
+      <label for="reports-search" class="eb-visually-hidden">Search reports</label>
+      <input id="reports-search" class="eb-input" type="search" placeholder="Search reports" [value]="query()" (input)="query.set($any($event.target).value)" />
+    </div>
+  </div>
+  <div class="eb-card eb-card--flush">
+    <div class="eb-card__body">
+      @if (reports.error()) {
+        <div class="pad"><eb-error-state [error]="reports.error()" title="Could not load reports" (retry)="reports.reload()" /></div>
+      } @else if (!reports.value()) {
+        <div class="pad"><eb-skeleton [rows]="5" /></div>
+      } @else if (!reports.value()!.length) {
+        <eb-empty-state icon="chart" [title]="query() ? 'No reports match' : 'No reports yet'"
+          [message]="canCreate() ? 'Start a report from a dataset.' : 'Published reports of your workspaces appear here.'">
+          @if (canCreate() && !query()) {
+            <button type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New report</button>
+          }
+        </eb-empty-state>
+      } @else {
+        <div class="eb-table-wrap">
+          <table class="eb-table">
+            <caption class="eb-visually-hidden">Reports</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Workspace</th>
+                <th scope="col">Status</th>
+                <th scope="col">Updated</th>
+                <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of reports.value(); track r.id) {
+                <tr>
+                  <td>
+                    <a class="name" [routerLink]="['/reports', r.id]" [title]="visualLabels[r.visualType]">
+                      <eb-icon [name]="visualIcons[r.visualType]" [size]="14" />{{ r.name }}
+                    </a>
+                    @if (r.description) {
+                      <div class="eb-subtle desc" [title]="r.description">{{ r.description }}</div>
+                    }
+                  </td>
+                  <td>{{ r.workspaceName }}</td>
+                  <td>
+                    <span class="badges">
+                      @if (r.publishedVersionNo) {
+                        <span class="eb-badge eb-badge--success"><eb-icon name="check-circle" [size]="11" /> Published v{{ r.publishedVersionNo }}</span>
+                      } @else {
+                        <span class="eb-badge"><eb-icon name="edit" [size]="11" /> Draft</span>
+                      }
+                      @if (r.unpublishedChanges && r.publishedVersionNo) {
+                        <span class="eb-badge eb-badge--warning">Unpublished changes</span>
+                      }
+                    </span>
+                  </td>
+                  <td [title]="r.updatedAt | ebDateTime">{{ r.updatedAt | ebAgo }} by {{ r.updatedBy }}</td>
+                  <td class="is-num">
+                    @if (canEdit(r.workspaceId)) {
+                      <a class="eb-btn eb-btn--ghost eb-btn--sm" [routerLink]="['/reports', r.id, 'edit']" [attr.aria-label]="'Edit ' + r.name"><eb-icon name="edit" [size]="14" /> Edit</a>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</div>

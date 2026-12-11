@@ -1,0 +1,80 @@
+<div class="eb-page">
+  <h1 class="title">Search the catalog</h1>
+  <form class="bar" role="search" (submit)="$event.preventDefault(); search(box.value)">
+    <label for="catalog-search-input" class="eb-visually-hidden">Search text</label>
+    <eb-icon name="search" class="lead" />
+    <input #box id="catalog-search-input" class="eb-input" type="search" [value]="query()" placeholder="Table or column name, description words…" autofocus />
+    <button type="submit" class="eb-btn eb-btn--primary">Search</button>
+  </form>
+  <p class="eb-subtle hint">Plain words work (“invoice date”); small typos are tolerated.</p>
+
+  @if (query().length < 2) {
+    <eb-empty-state icon="search" title="Type at least two characters" message="Search finds tables by name and description, and columns by name." />
+  } @else if (result.error()) {
+    <eb-error-state [error]="result.error()" title="Search failed" (retry)="result.reload()" />
+  } @else if (result.isLoading() && !result.value()?.tables?.length && !result.value()?.columns?.length) {
+    <eb-skeleton [rows]="8" />
+  } @else if (result.value()) {
+  @let r = result.value()!;
+    @if (!r.tables.length && !r.columns.length) {
+      <eb-empty-state icon="search" [title]="'Nothing matches “' + query() + '”'" message="Try fewer or different words, or browse schemas instead.">
+        <a routerLink="/catalog" class="eb-btn">Browse schemas</a>
+      </eb-empty-state>
+    } @else {
+      <div class="results" [class.is-refreshing]="result.isLoading()">
+        <section aria-labelledby="table-results">
+          <h2 id="table-results">Tables <span class="eb-subtle eb-num">{{ r.tables.length }}{{ r.tables.length === limit ? '+' : '' }}</span></h2>
+          @if (r.tables.length) {
+            <ul role="list" class="list">
+              @for (t of r.tables; track t.id) {
+                <li>
+                  <a class="hit" [routerLink]="['/catalog/tables', t.id]">
+                    <eb-icon [name]="typeIcon(t.objectType)" class="hit-icon" />
+                    <span class="hit-main">
+                      <span class="hit-title"><span class="eb-subtle">{{ t.schema }}.</span>{{ t.name }}</span>
+                      @if (t.comment || t.aiDescription || t.description) {
+                        <eb-description class="hit-desc" [comment]="t.comment ?? (t.aiDescription ? null : t.description)" [ai]="t.aiDescription" [status]="t.aiStatus" [clamp]="true" />
+                      }
+                    </span>
+                    <span class="hit-meta eb-num">
+                      @if (t.objectType !== 'TABLE') {
+                        <span class="eb-badge eb-badge--info">{{ typeLabel(t.objectType) }}</span>
+                      }
+                      {{ t.columnCount }} cols
+                      @if (t.rowEstimate !== null) {
+                        · {{ t.rowEstimate | ebCount: 'compact' }} rows
+                      }
+                    </span>
+                  </a>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="eb-muted">No table names or descriptions match.</p>
+          }
+        </section>
+        <section aria-labelledby="column-results">
+          <h2 id="column-results">Columns <span class="eb-subtle eb-num">{{ r.columns.length }}{{ r.columns.length === limit ? '+' : '' }}</span></h2>
+          @if (r.columns.length) {
+            <ul role="list" class="list">
+              @for (c of r.columns; track c.id) {
+                <li>
+                  <a class="hit" [routerLink]="['/catalog/tables', c.tableId]" [queryParams]="{ column: c.name }">
+                    <eb-icon name="columns" class="hit-icon" />
+                    <span class="hit-main">
+                      <span class="hit-title eb-mono">{{ c.name }}</span>
+                      <span class="hit-desc">in {{ c.schema }}.{{ c.table }}</span>
+                    </span>
+                    <span class="hit-meta eb-mono">{{ c.dataType }}</span>
+                  </a>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="eb-muted">No column names match.</p>
+          }
+        </section>
+      </div>
+    }
+  }
+</div>

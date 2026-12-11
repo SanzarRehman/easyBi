@@ -1,0 +1,102 @@
+<p class="eb-muted intro">Check what a person would see of a table before they open it: their row filters with the actual values, and which columns are masked or hidden.</p>
+<div class="pickers">
+  <div class="eb-field">
+    <label for="eff-user">User</label>
+    <eb-user-picker inputId="eff-user" [(value)]="userId" (picked)="user.set($event)" />
+  </div>
+  <div class="eb-field">
+    <label for="eff-table">Table</label>
+    <eb-table-picker inputId="eff-table" [(value)]="table" />
+  </div>
+</div>
+
+@if (userId() === null || !table()) {
+  <eb-empty-state icon="shield" title="Choose a user and a table" message="The result applies the same rules as every data query EasyBI runs." />
+} @else if (plan.error()) {
+  <eb-error-state [error]="plan.error()" title="Could not work out the access" (retry)="plan.reload()" />
+} @else if (!plan.value()) {
+  <eb-skeleton [rows]="6" />
+} @else {
+  @let p = plan.value()!;
+  @let s = summary()!;
+  <section class="result" aria-live="polite" aria-labelledby="eff-heading">
+    <h2 id="eff-heading">
+      What <strong>{{ who() }}</strong> sees of
+      <a [routerLink]="['/catalog/tables', p.tableId]" class="eb-mono">{{ p.schema }}.{{ p.table }}</a>
+    </h2>
+
+    <div class="stats">
+      <div class="stat"><span class="eb-label">Rows</span><strong>{{ p.noRows ? 'None' : p.rowFilters.length ? 'Filtered' : 'All' }}</strong></div>
+      <div class="stat"><span class="eb-label">Visible columns</span><strong class="eb-num">{{ s.visible }}</strong></div>
+      <div class="stat"><span class="eb-label">Masked</span><strong class="eb-num">{{ s.masked }}</strong></div>
+      <div class="stat"><span class="eb-label">Hidden</span><strong class="eb-num">{{ s.hidden }}</strong></div>
+    </div>
+
+    @if (p.noRows) {
+      <div class="eb-banner eb-banner--warning" role="status">
+        <eb-icon name="lock" />
+        <div class="eb-banner__body">
+          <div class="eb-banner__title">No rows</div>
+          {{ p.noRowsReason }}
+        </div>
+      </div>
+    }
+    @if (p.rowFilters.length) {
+      <div class="eb-banner" role="status">
+        <eb-icon name="filter" />
+        <div class="eb-banner__body">
+          <div class="eb-banner__title">Row filters</div>
+          <ul>
+            @for (f of p.rowFilters; track f.column + f.attribute) {
+              <li>
+                <code>{{ f.column }}</code> in the user's <strong>{{ f.attribute }}</strong> values:
+                @for (v of f.values; track v) {
+                  <span class="eb-badge eb-badge--outline eb-mono">{{ v }}</span>
+                } @empty {
+                  <span class="eb-badge eb-badge--danger">no values → no rows</span>
+                }
+              </li>
+            }
+          </ul>
+        </div>
+      </div>
+    }
+    @if (s.unrestricted) {
+      <div class="eb-banner eb-banner--success" role="status">
+        <eb-icon name="check-circle" />
+        <div class="eb-banner__body">No row or column restrictions apply: this user sees the whole table.</div>
+      </div>
+    }
+
+    <div class="eb-table-wrap boxed">
+      <table class="eb-table eb-table--compact">
+        <caption class="eb-visually-hidden">Columns and what the user sees</caption>
+        <thead>
+          <tr><th scope="col">Column</th><th scope="col">Data type</th><th scope="col">The user sees</th></tr>
+        </thead>
+        <tbody>
+          @for (c of p.columns; track c.name) {
+            <tr>
+              <td class="eb-mono">{{ c.name }}</td>
+              <td class="eb-mono eb-subtle">{{ c.dataType }}</td>
+              <td>
+                @if (isMasked(c.action)) {
+                  <span class="eb-badge eb-badge--masked"><eb-icon name="mask" [size]="11" /> {{ actionLabels[c.action!] }}</span>
+                } @else {
+                  <span class="eb-badge eb-badge--success"><eb-icon name="eye" [size]="11" /> Value</span>
+                }
+              </td>
+            </tr>
+          }
+          @for (h of p.hiddenColumns; track h) {
+            <tr class="hidden-col">
+              <td class="eb-mono">{{ h }}</td>
+              <td class="eb-subtle">—</td>
+              <td><span class="eb-badge eb-badge--danger"><eb-icon name="eye-off" [size]="11" /> Hidden</span></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}

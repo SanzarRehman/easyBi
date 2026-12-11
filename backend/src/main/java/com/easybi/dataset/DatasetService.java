@@ -1,0 +1,261 @@
+package com.easybi.dataset;
+
+import com.easybi.access.AccessPlanner;
+import com.easybi.access.AccessPlanner.PlannedColumn;
+import com.easybi.access.AccessPlanner.TableAccessPlan;
+import com.easybi.audit.AuditService;
+import com.easybi.common.ApiException;
+import com.easybi.dataset.DatasetApi.DatasetDetail;
+import com.easybi.dataset.DatasetApi.DatasetRequest;
+import com.easybi.dataset.DatasetApi.DatasetSummary;
+import com.easybi.dataset.DatasetApi.FieldAccess;
+import com.easybi.dataset.DatasetApi.FieldView;
+import com.easybi.dataset.DatasetApi.TableView;
+import com.easybi.dataset.DatasetApi.Validation;
+import com.easybi.dataset.DatasetModel.Cardinality;
+import com.easybi.dataset.DatasetModel.Dataset;
+import com.easybi.dataset.DatasetModel.DatasetField;
+import com.easybi.dataset.DatasetModel.DatasetTable;
+import com.easybi.dataset.DatasetModel.Status;
+import com.easybi.dataset.DatasetResolver.Resolved;
+import com.easybi.identity.AppUser;
+import com.easybi.identity.Role;
+import com.easybi.workspace.WorkspaceAccess;
+import com.easybi.workspace.WorkspaceService.MemberRole;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Datasets in workspaces: who may see, build, publish and delete them, and what each field means for the caller
+ * under their column policies.
+ */
+@Service
+public class DatasetService {
+
+    /** Platform roles that may read the physical catalog, and so build datasets from it. */
+    static final Set<Role> BUILDER_ROLES = EnumSet.of(Role.PLATFORM_ADMIN, Role.DATA_ADMIN, Role.DATA_STEWARD,
+            Role.BI_DEVELOPER, Role.ANALYST, Role.AUDITOR);
+
+    /** A dataset the caller may read, with their role in its workspace. */
+    public record Readable(Dataset dataset, MemberRole role) {
+    }
+
+    private final DatasetRepository repository;
+    private final DatasetResolver resolver;
+    private final WorkspaceAccess access;
+    private final AccessPlanner planner;
+    private final AuditService audit;
+
+    public DatasetService(DatasetRepository repository, DatasetResolver resolver, WorkspaceAccess access,
+                          AccessPlanner planner, AuditService audit) {
+        this.repository = repository;
+        this.resolver = resolver;
+        this.access = access;
+        this.planner = planner;
+        this.audit = audit;
+    }
+
+    public List<DatasetSummary> list(AppUser user, Long workspaceId, String query) {
+        if (query != null && query.length() > 200) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Search text is too long");
+        }
+        return repository.list(user, workspaceId, query);
+    }
+
+    /** Loads a dataset for reading: workspace members only, and viewers only once it is published. */
+    public Readable readable(AppUser user, long id) {
+        Dataset dataset = repository.load(id).orElseThrow(DatasetService::notFound);
+        MemberRole role = access.require(user, dataset.workspaceId(), MemberRole.VIEWER, "Dataset");
+        if (!WorkspaceAccess.canEdit(role) && dataset.status() != Status.PUBLISHED) {
+            throw notFound();
+        }
+        return new Readable(dataset, role);
+    }
+
+    /**
+     * For filter dropdowns: like {@link #readable}, but viewers may also use a draft dataset that a published report
+     * is built on, since they can already run that report (and their row and column policies still apply).
+     */
+    public Dataset readableForFilterValues(AppUser user, long id) {
+        Dataset dataset = repository.load(id).orElseThrow(DatasetService::notFound);
+        MemberRole role = access.require(user, dataset.workspaceId(), MemberRole.VIEWER, "Dataset");
+        if (WorkspaceAccess.canEdit(role) || dataset.status() == Status.PUBLISHED
+                || repository.backsPublishedReport(id)) {
+            return dataset;
+        }
+        throw notFound();
+    }
+
+    /** Loads a dataset without a permission check, for content (a report) the caller is already allowed to run. */
+    public Dataset load(long id) {
+        return repository.load(id).orElseThrow(DatasetService::notFound);
+    }
+
+    public DatasetDetail detail(AppUser user, long id) {
+        Readable readable = readable(user, id);
+        Dataset d = readable.dataset();
+        return new DatasetDetail(d.id(), d.workspaceId(), d.name(), d.description(), d.status(), d.revision(),
+                readable.role().name(), tableViews(d.tables()), fieldViews(user, d.tables(), d.fields()),
+                warnings(d), d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(), d.publishedBy(),
+                d.publishedAt());
+    }
+
+    public Validation validate(AppUser user, DatasetRequest request) {
+        requireBuilder(user);
+        Resolved resolved = resolver.resolve(request);
+        return new Validation(tableViews(resolved.tables()), fieldViews(user, resolved.tables(), resolved.fields()),
+                resolved.warnings());
+    }
+
+    @Transactional
+    public long create(AppUser user, DatasetRequest request) {
+        requireBuilder(user);
+        if (request.workspaceId() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the workspace of the dataset");
+        }
+        access.require(user, request.workspaceId(), MemberRole.CONTRIBUTOR, "Workspace");
+        Resolved resolved = resolver.resolve(request);
+        long id;
+        try {
+            id = repository.insert(request.workspaceId(), request.name().trim(), blankToNull(request.description()),
+                    resolved, user.id());
+        } catch (DuplicateKeyException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "A dataset with that name already exists in the workspace");
+        }
+        audit.record(user.username(), "DATASET_CREATED", "DATASET", id, Map.of("name", request.name().trim(),
+                "workspaceId", request.workspaceId(), "tables", tableNames(resolved.tables()),
+                "fields", resolved.fields().size()));
+        return id;
+    }
+
+    @Transactional
+    public void update(AppUser user, long id, DatasetRequest request) {
+        requireBuilder(user);
+        Dataset current = load(id);
+        MemberRole role = access.require(user, current.workspaceId(), MemberRole.CONTRIBUTOR, "Dataset");
+        if (current.status() == Status.PUBLISHED && role != MemberRole.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "This dataset is published; only workspace administrators can change it");
+        }
+        Resolved resolved = resolver.resolve(request);
+        try {
+            repository.replace(id, request.name().trim(), blankToNull(request.description()), resolved, user.id());
+        } catch (DuplicateKeyException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "A dataset with that name already exists in the workspace");
+        }
+        audit.record(user.username(), "DATASET_CHANGED", "DATASET", id, Map.of("name", request.name().trim(),
+                "revision", current.revision() + 1, "tables", tableNames(resolved.tables()),
+                "fields", resolved.fields().size()));
+    }
+
+    public void setStatus(AppUser user, long id, Status status) {
+        Dataset current = load(id);
+        access.require(user, current.workspaceId(), MemberRole.ADMIN, "Dataset");
+        repository.setStatus(id, status, user.id());
+        audit.record(user.username(), status == Status.PUBLISHED ? "DATASET_PUBLISHED" : "DATASET_UNPUBLISHED",
+                "DATASET", id, Map.of("name", current.name(), "revision", current.revision()));
+    }
+
+    @Transactional
+    public void delete(AppUser user, long id) {
+        Dataset current = load(id);
+        access.require(user, current.workspaceId(), MemberRole.ADMIN, "Dataset");
+        long reports = repository.reportUsage(id);
+        if (reports > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "This dataset is used by " + reports
+                    + (reports == 1 ? " report" : " reports") + "; delete or move them first");
+        }
+        try {
+            repository.delete(id);
+        } catch (DataIntegrityViolationException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "This dataset is still in use");
+        }
+        audit.record(user.username(), "DATASET_DELETED", "DATASET", id, Map.of("name", current.name()));
+    }
+
+    /** Column-policy view of each field for this user; plans are made per table, once. */
+    public List<FieldView> fieldViews(AppUser user, List<DatasetTable> tables, List<DatasetField> fields) {
+        Map<String, TableAccessPlan> plans = new HashMap<>();
+        for (DatasetTable t : tables) {
+            if (t.active()) {
+                plans.put(t.alias(), planner.plan(user, t.tableId()));
+            }
+        }
+        List<FieldView> views = new ArrayList<>();
+        for (DatasetField f : fields) {
+            views.add(new FieldView(f.name(), f.tableAlias(), f.column(), f.label(), f.description(), f.role(),
+                    f.aggregation(), f.format(), f.dataType(), f.sourceType(), f.columnExists(),
+                    fieldAccess(plans.get(f.tableAlias()), f.column())));
+        }
+        return views;
+    }
+
+    static FieldAccess fieldAccess(TableAccessPlan plan, String column) {
+        if (plan == null || plan.hiddenColumns().contains(column)) {
+            return FieldAccess.HIDDEN;
+        }
+        return plan.columns().stream().filter(c -> c.name().equals(column)).findFirst()
+                .map((PlannedColumn c) -> c.masked() ? FieldAccess.MASKED : FieldAccess.VISIBLE)
+                .orElse(FieldAccess.HIDDEN);
+    }
+
+    /** Problems a dataset has picked up since it was saved, and join shapes authors should know about. */
+    static List<String> warnings(Dataset d) {
+        List<String> warnings = new ArrayList<>();
+        for (DatasetTable t : d.tables()) {
+            if (!t.active()) {
+                warnings.add("Table " + t.qualifiedName() + " ('" + t.alias() + "') no longer exists in the source");
+            }
+            if (t.cardinality() == Cardinality.ONE_TO_MANY) {
+                warnings.add("'" + t.alias() + "' joins one-to-many: when its fields are used, measures from '"
+                        + t.parentAlias() + "' repeat once per '" + t.alias() + "' row. EasyBi warns on such "
+                        + "queries.");
+            }
+        }
+        for (DatasetField f : d.fields()) {
+            if (!f.columnExists()) {
+                warnings.add("Field '" + f.name() + "' uses column " + f.column()
+                        + ", which no longer exists in the source");
+            }
+        }
+        return warnings;
+    }
+
+    static List<TableView> tableViews(List<DatasetTable> tables) {
+        return tables.stream().map(t -> new TableView(t.alias(), t.tableId(), t.schema(), t.table(), t.active(),
+                t.parentAlias(), t.joinType(), t.cardinality(), t.relationship(), t.constraintName(),
+                t.joinColumns())).toList();
+    }
+
+    /** True when the user's platform role lets them build datasets from the catalog. */
+    public static boolean canBuild(AppUser user) {
+        return BUILDER_ROLES.stream().anyMatch(user::hasRole);
+    }
+
+    static void requireBuilder(AppUser user) {
+        if (!canBuild(user)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Your role cannot build datasets");
+        }
+    }
+
+    private static List<String> tableNames(List<DatasetTable> tables) {
+        return tables.stream().map(DatasetTable::qualifiedName).toList();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "Dataset not found");
+    }
+}

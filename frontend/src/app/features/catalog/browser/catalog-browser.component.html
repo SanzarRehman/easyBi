@@ -1,0 +1,108 @@
+<div class="layout">
+  <aside class="schemas" aria-labelledby="schemas-heading">
+    <div class="pane-head">
+      <h1 id="schemas-heading" class="pane-title">Schemas</h1>
+      @if (schemas.value(); as list) {
+        <span class="eb-subtle eb-num">{{ list.length }}</span>
+      }
+    </div>
+    <div class="filter">
+      <label for="schema-filter" class="eb-visually-hidden">Filter schemas</label>
+      <eb-icon name="filter" [size]="14" class="lead" />
+      <input id="schema-filter" class="eb-input eb-input--sm" type="search" placeholder="Filter schemas" [value]="schemaFilter()" (input)="schemaFilter.set($any($event.target).value)" />
+    </div>
+    <div class="schema-list">
+      @if (schemas.error()) {
+        <div class="pad"><eb-error-state [error]="schemas.error()" title="Could not load schemas" (retry)="schemas.reload()" /></div>
+      } @else if (schemas.isLoading()) {
+        <div class="pad"><eb-skeleton [rows]="10" [rowHeight]="30" /></div>
+      } @else {
+        <ul role="list">
+          @for (schema of visibleSchemas(); track schema.id) {
+            <li>
+              <a class="schema" [routerLink]="['/catalog/schemas', schema.id]" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+                <eb-icon name="layers" [size]="14" />
+                <span class="eb-truncate name">{{ schema.name }}</span>
+                <span class="count eb-num" [attr.aria-label]="schema.tables + ' tables'">{{ schema.tables + schema.views }}</span>
+              </a>
+            </li>
+          } @empty {
+            <li class="none">No schema matches “{{ schemaFilter() }}”.</li>
+          }
+        </ul>
+      }
+    </div>
+  </aside>
+
+  <section class="tables" aria-labelledby="tables-heading">
+    @if (selected(); as schema) {
+      <header class="tables-head">
+        <div class="title-row">
+          <eb-icon name="layers" />
+          <h2 id="tables-heading">{{ schema.name }}</h2>
+          <span class="eb-subtle eb-num">{{ schema.tables | ebCount }} tables@if (schema.views) {, {{ schema.views | ebCount }} views}</span>
+        </div>
+        @if (schema.comment) {
+          <p class="eb-muted comment">{{ schema.comment }}</p>
+        }
+        <div class="toolbar">
+          <div class="filter grow">
+            <label for="table-filter" class="eb-visually-hidden">Filter tables by name</label>
+            <eb-icon name="filter" [size]="14" class="lead" />
+            <input id="table-filter" class="eb-input" type="search" placeholder="Filter tables by name" [value]="tableFilter()" (input)="tableFilter.set($any($event.target).value)" />
+          </div>
+          <span class="eb-subtle eb-num status" role="status" aria-live="polite">
+            @if (loading()) {
+              <eb-spinner [size]="12" />
+            }
+            @if (total() !== null) {
+              Showing {{ rows().length | ebCount }} of {{ total() | ebCount }}
+            }
+          </span>
+        </div>
+      </header>
+
+      <div class="grid" role="table" [attr.aria-label]="'Tables in ' + schema.name" [attr.aria-rowcount]="(total() ?? 0) + 1">
+        <div class="row head" role="row">
+          <span role="columnheader">Name</span>
+          <span role="columnheader">Type</span>
+          <span role="columnheader" class="num">Columns</span>
+          <span role="columnheader" class="num">Rows (est.)</span>
+          <span role="columnheader">Description</span>
+        </div>
+        @if (loadError()) {
+          <div class="pad"><eb-error-state [error]="loadError()" title="Could not load tables" (retry)="retry()" /></div>
+        } @else if (total() === 0) {
+          <eb-empty-state icon="table" [title]="tableFilter() ? 'No tables match “' + tableFilter() + '”' : 'This schema has no tables'" [compact]="true" />
+        } @else if (total() === null) {
+          <div class="pad"><eb-skeleton [rows]="12" [rowHeight]="rowHeight" /></div>
+        } @else {
+          <cdk-virtual-scroll-viewport class="viewport" [itemSize]="rowHeight" minBufferPx="400" maxBufferPx="800" (scrolledIndexChange)="onScrolled($event)">
+            <div class="row" role="row" *cdkVirtualFor="let t of rows(); trackBy: trackById; let i = index" [attr.aria-rowindex]="i + 2">
+              <span role="cell" class="name">
+                <eb-icon [name]="typeIcon(t.objectType)" [size]="14" />
+                <a class="eb-truncate" [routerLink]="['/catalog/tables', t.id]">{{ t.name }}</a>
+              </span>
+              <span role="cell"><span class="eb-badge" [class.eb-badge--info]="t.objectType !== 'TABLE'">{{ typeLabel(t.objectType) }}</span></span>
+              <span role="cell" class="num eb-num">{{ t.columnCount | ebCount }}</span>
+              <span role="cell" class="num eb-num">{{ t.rowEstimate | ebCount }}</span>
+              <span role="cell" class="desc"><eb-description [comment]="t.comment" [ai]="t.aiDescription" [status]="t.aiStatus" [clamp]="true" /></span>
+            </div>
+          </cdk-virtual-scroll-viewport>
+        }
+      </div>
+    } @else if (schemaId() !== undefined && !schemas.isLoading() && schemas.value()) {
+      <eb-empty-state icon="layers" title="Schema not found" message="It may have been removed by the last metadata scan." />
+    } @else {
+      <div class="intro">
+        <eb-empty-state
+          icon="database"
+          title="Choose a schema"
+          [message]="schemas.value() ? (schemas.value()!.length + ' schemas, ' + (totals().tables | ebCount) + ' tables' + (totals().views ? ' and ' + (totals().views | ebCount) + ' views' : '') + '. Pick one on the left, or search the whole catalog.') : null"
+        >
+          <a routerLink="/catalog/search" class="eb-btn eb-btn--primary"><eb-icon name="search" [size]="14" /> Search the catalog</a>
+        </eb-empty-state>
+      </div>
+    }
+  </section>
+</div>

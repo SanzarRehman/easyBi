@@ -1,0 +1,95 @@
+<div class="eb-page">
+  <eb-page-header title="Users" subtitle="People who can sign in to EasyBI, and their platform roles.">
+    <button actions type="button" class="eb-btn eb-btn--primary" (click)="open({ mode: 'create' })" [disabled]="managedExternally()"
+      [attr.title]="managedExternally() ? 'Users are created in Keycloak' : null">
+      <eb-icon name="user-plus" [size]="14" /> New user
+    </button>
+  </eb-page-header>
+
+  @if (managedExternally()) {
+    <div class="eb-banner banner" role="note">
+      <eb-icon name="lock" />
+      <div class="eb-banner__body">
+        <div class="eb-banner__title">Accounts, passwords and roles are managed in Keycloak</div>
+        People appear here after their first sign-in, with the roles Keycloak gives them. Here you can only enable or disable their
+        access to EasyBI; to add users or change roles, use the Keycloak admin console.
+      </div>
+    </div>
+  }
+
+  <div class="eb-card eb-card--flush">
+    <div class="eb-card__header">
+      <div class="filter">
+        <label for="user-filter" class="eb-visually-hidden">Filter users</label>
+        <eb-icon name="filter" [size]="14" class="lead" />
+        <input id="user-filter" class="eb-input eb-input--sm" type="search" placeholder="Filter by name" [value]="filter()" (input)="filter.set($any($event.target).value)" />
+      </div>
+      <span class="eb-spacer"></span>
+      @if (users.value()) {
+        <span class="eb-subtle eb-num">{{ counts().total }} users@if (counts().disabled) {, {{ counts().disabled }} disabled}</span>
+      }
+    </div>
+    <div class="eb-card__body">
+      @if (users.error()) {
+        <div class="pad"><eb-error-state [error]="users.error()" title="Could not load users" (retry)="users.reload()" /></div>
+      } @else if (!users.value()) {
+        <div class="pad"><eb-skeleton [rows]="6" /></div>
+      } @else if (!shown().length) {
+        <eb-empty-state icon="users" [compact]="true" [title]="filter() ? 'No user matches “' + filter() + '”' : 'No users yet'" />
+      } @else {
+        <div class="eb-table-wrap">
+          <table class="eb-table">
+            <caption class="eb-visually-hidden">Users</caption>
+            <thead>
+              <tr>
+                <th scope="col">Person</th>
+                <th scope="col">Roles</th>
+                <th scope="col">Access</th>
+                <th scope="col">Created</th>
+                <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (u of shown(); track u.id) {
+                <tr [class.disabled-row]="!u.enabled">
+                  <td>
+                    <span class="person">
+                      <span class="strong">{{ u.displayName || u.username }}</span>
+                      <span class="eb-subtle">{{ u.username }}</span>
+                      @if (u.id === me()) {
+                        <span class="eb-badge">You</span>
+                      }
+                    </span>
+                  </td>
+                  <td>
+                    <span class="roles">
+                      @for (r of u.roles; track r) {
+                        <span class="eb-badge eb-badge--outline">{{ labels[r] }}</span>
+                      } @empty {
+                        <span class="eb-subtle">No roles</span>
+                      }
+                    </span>
+                  </td>
+                  <td>
+                    <label class="eb-switch">
+                      <input type="checkbox" role="switch" [checked]="u.enabled" [disabled]="pending() === u.id || u.id === me()"
+                        (change)="setEnabled(u, $any($event.target).checked)" [attr.aria-label]="(u.enabled ? 'Disable ' : 'Enable ') + u.username" />
+                      <span [class.eb-subtle]="!u.enabled">{{ u.enabled ? 'Enabled' : 'Disabled' }}</span>
+                    </label>
+                  </td>
+                  <td [title]="u.createdAt | ebDateTime">{{ u.createdAt | ebAgo }}</td>
+                  <td class="actions">
+                    @if (!managedExternally()) {
+                      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="open({ mode: 'roles', user: u })">Roles</button>
+                      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="open({ mode: 'password', user: u })">Password</button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</div>

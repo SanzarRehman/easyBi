@@ -1,0 +1,124 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-4);
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-3);
+  height: 64px;
+  padding: 0 var(--eb-space-4);
+  border-radius: var(--eb-radius-lg);
+  color: #fff;
+  font-weight: var(--eb-fw-semibold);
+  transition: background var(--eb-duration-slow) var(--eb-ease);
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.preview-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+
+  legend {
+    margin-bottom: var(--eb-space-2);
+    padding: 0;
+    color: var(--eb-text);
+    font-weight: var(--eb-fw-medium);
+  }
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-2);
+}
+
+.swatch,
+.glyph {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+
+  // The real radio covers the option: clickable, focusable, announced; only its look is hidden.
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+}
+
+.dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  transition: box-shadow var(--eb-duration) var(--eb-ease);
+}
+
+.swatch input:checked + .dot {
+  box-shadow:
+    0 0 0 2px var(--eb-surface),
+    0 0 0 4px var(--eb-accent);
+}
+
+.swatch input:focus-visible + .dot {
+  box-shadow:
+    0 0 0 2px var(--eb-surface),
+    0 0 0 4px var(--eb-accent),
+    var(--eb-focus-ring);
+}
+
+.box {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius);
+  background: var(--eb-surface);
+  color: var(--eb-text-2);
+  transition:
+    border-color var(--eb-duration) var(--eb-ease),
+    background var(--eb-duration) var(--eb-ease);
+}
+
+.glyph:hover .box {
+  border-color: var(--eb-border-strong);
+  color: var(--eb-text);
+}
+
+.glyph input:checked + .box {
+  border-color: var(--eb-accent);
+  background: var(--eb-accent-subtle);
+  color: var(--eb-accent-text);
+}
+
+.glyph input:focus-visible + .box {
+  box-shadow: var(--eb-focus-ring);
+}

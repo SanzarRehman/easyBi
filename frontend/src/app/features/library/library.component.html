@@ -1,0 +1,106 @@
+<div class="eb-page library">
+  <eb-page-header title="Library" subtitle="Dashboards, reports, datasets, conversations and spaces you can open." />
+
+  <eb-tabs class="tabs" [tabs]="tabs" [selected]="activeTab()" (selectedChange)="selectTab($event)" label="Library sections" idPrefix="lib" />
+
+  <div class="toolbar">
+    <div class="chips" role="group" aria-label="Show">
+      <button type="button" class="chip" [attr.aria-pressed]="activeType() === null" (click)="selectType(null)">All</button>
+      @for (t of types; track t) {
+        <button type="button" class="chip" [attr.aria-pressed]="activeType() === t" (click)="selectType(t)">{{ typePlurals[t] }}</button>
+      }
+    </div>
+    <div class="tools">
+      <div class="search">
+        <eb-icon name="search" [size]="14" />
+        <label class="eb-visually-hidden" for="library-search">Filter by name</label>
+        <input id="library-search" class="eb-input" type="search" placeholder="Filter by name" maxlength="200" [value]="search()" (input)="search.set($any($event.target).value)" />
+      </div>
+      <div class="view-toggle" role="group" aria-label="Layout">
+        <button type="button" class="eb-btn eb-btn--icon eb-btn--ghost" [attr.aria-pressed]="view() === 'grid'" (click)="view.set('grid')" aria-label="Cards" title="Cards"><eb-icon name="grid" /></button>
+        <button type="button" class="eb-btn eb-btn--icon eb-btn--ghost" [attr.aria-pressed]="view() === 'list'" (click)="view.set('list')" aria-label="List" title="List"><eb-icon name="list" /></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" [id]="'lib-panel-' + activeTab()" [attr.aria-labelledby]="'lib-tab-' + activeTab()">
+    @if (list.resource.error()) {
+      <eb-error-state [error]="list.resource.error()" title="Could not load your library" (retry)="list.resource.reload()" />
+    } @else if (!list.resource.value()) {
+      <div class="grid" aria-busy="true">
+        @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+          <div class="eb-card skeleton-card"><eb-skeleton [rows]="3" [rowHeight]="28" /></div>
+        }
+      </div>
+    } @else if (!list.items().length) {
+      @if (filtered()) {
+        <eb-empty-state icon="search" title="Nothing matches" message="Try another name, or show all types.">
+          <button type="button" class="eb-btn" (click)="clearFilters()">Clear filters</button>
+        </eb-empty-state>
+      } @else {
+        <eb-empty-state [icon]="empty().icon" [title]="empty().title" [message]="empty().message" />
+      }
+    } @else {
+      @if (view() === 'grid') {
+        <ul role="list" class="grid" data-test="library-grid" [class.is-reloading]="list.resource.isLoading()">
+          @for (item of list.items(); track key(item)) {
+            <li><eb-library-card [item]="item" [showViewed]="activeTab() === 'recent'" (favoriteChange)="favorite(item, $event)" /></li>
+          }
+        </ul>
+      } @else {
+        <div class="eb-card eb-card--flush" [class.is-reloading]="list.resource.isLoading()">
+          <div class="eb-table-wrap">
+            <table class="eb-table" aria-label="Library">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col" class="col-type">Type</th>
+                  <th scope="col" class="col-space">Space</th>
+                  <th scope="col">{{ activeTab() === 'recent' ? 'Viewed' : 'Updated' }}</th>
+                  <th scope="col" class="col-star"><span class="eb-visually-hidden">Favorite</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of list.items(); track key(item)) {
+                  <tr>
+                    <td>
+                      <a class="row-name" [routerLink]="link(item)"><eb-icon [name]="icon(item)" /> <span class="eb-truncate">{{ item.name }}</span></a>
+                      @if (status(item); as s) {
+                        <span class="eb-badge" [class.eb-badge--success]="s.published">{{ s.label }}</span>
+                      }
+                    </td>
+                    <td class="col-type">{{ typeLabels[item.type] }}</td>
+                    <td class="col-space">{{ item.type === 'SPACE' ? '' : (item.workspaceName ?? '') }}</td>
+                    @if (activeTab() === 'recent' && item.lastViewedAt) {
+                      <td class="when" [title]="item.lastViewedAt | ebDateTime">{{ item.lastViewedAt | ebAgo }}</td>
+                    } @else {
+                      <td class="when" [title]="item.updatedAt | ebDateTime">
+                        {{ item.updatedAt | ebAgo }}
+                        @if (item.updatedBy) {
+                          <span class="eb-subtle">by {{ item.updatedBy }}</span>
+                        }
+                      </td>
+                    }
+                    <td class="col-star"><eb-favorite-button [name]="item.name" [favorite]="item.favorite" (toggled)="favorite(item, $event)" /></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      }
+
+      @if (list.hasMore()) {
+        <div class="more">
+          <button type="button" class="eb-btn" (click)="list.loadMore()" [disabled]="list.loadingMore()">
+            @if (list.loadingMore()) {
+              <eb-spinner [size]="12" />
+            }
+            Load more
+          </button>
+          <span class="eb-subtle">Showing {{ list.items().length }} of {{ list.total() }}</span>
+        </div>
+      }
+    }
+  </div>
+</div>

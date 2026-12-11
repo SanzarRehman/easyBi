@@ -1,0 +1,145 @@
+:host {
+  display: block;
+}
+
+.eb-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-5);
+}
+
+.eyebrow {
+  margin-bottom: var(--eb-space-2);
+}
+
+.provider {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-1);
+  margin-top: calc(-1 * var(--eb-space-4));
+}
+
+.env {
+  margin: var(--eb-space-2) 0;
+  display: grid;
+  gap: var(--eb-space-1);
+
+  div {
+    display: flex;
+    gap: var(--eb-space-2);
+    flex-wrap: wrap;
+  }
+
+  dt {
+    font-weight: var(--eb-fw-semibold);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--eb-text-2);
+  }
+}
+
+.start {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--eb-space-4);
+  flex-wrap: wrap;
+
+  .eb-field {
+    min-width: 260px;
+  }
+
+  .eb-check {
+    height: var(--eb-control-h);
+  }
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-2);
+
+  &__line {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+  }
+}
+
+.bar {
+  height: 8px;
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-surface-3);
+  overflow: hidden;
+
+  &__fill {
+    display: block;
+    height: 100%;
+    background: var(--eb-ai);
+    transition: width var(--eb-duration-slow) var(--eb-ease);
+  }
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-3);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+
+  h2 {
+    font-size: var(--eb-fs-lg);
+  }
+}
+
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-2);
+}
+
+.item {
+  padding: var(--eb-space-2) var(--eb-space-3);
+
+  &.is-open {
+    border-color: var(--eb-ai-border);
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+    min-width: 0;
+  }
+
+  &__body {
+    padding: var(--eb-space-3) 0 var(--eb-space-2);
+  }
+}
+
+.toggle {
+  flex: none;
+}
+
+.ai-text {
+  color: var(--eb-text-2);
+  font-style: italic;
+  min-width: 0;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--eb-space-3);
+}
+
+.boxed {
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius);
+}

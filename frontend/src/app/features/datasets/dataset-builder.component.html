@@ -1,0 +1,342 @@
+<div class="eb-page">
+  @if (existing.error(); as error) {
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="layers" title="Dataset not found" message="It may have been deleted, or you are not a member of its workspace.">
+        <a routerLink="/datasets" class="eb-btn">All datasets</a>
+      </eb-empty-state>
+    } @else {
+      <eb-error-state [error]="error" title="Could not load this dataset" (retry)="existing.reload()" />
+    }
+  } @else if (!isNew() && !existing.value()) {
+    <eb-skeleton [rows]="8" />
+  } @else if (draft()) {
+    @let d = draft()!;
+    @let ds = existing.value();
+    <header class="head">
+      <div class="titles">
+        <h1><eb-icon name="layers" [size]="20" /> {{ isNew() ? 'New dataset' : (ds?.name ?? 'Dataset') }}</h1>
+        @if (ds) {
+          <p class="eb-subtle meta">
+            <eb-dataset-status [status]="ds.status" />
+            Revision {{ ds.revision }} · updated <span [title]="ds.updatedAt | ebDateTime">{{ ds.updatedAt | ebAgo }}</span> by {{ ds.updatedBy }}
+            @if (ds.publishedAt) {
+              · published {{ ds.publishedAt | ebAgo }} by {{ ds.publishedBy }}
+            }
+          </p>
+        }
+      </div>
+      <div class="actions">
+        @if (canReport() && ds) {
+          <a class="eb-btn" routerLink="/reports/new" [queryParams]="{ datasetId: ds.id }"><eb-icon name="chart" [size]="14" /> New report</a>
+        }
+        @if (canAdmin() && ds) {
+          @if (ds.status === 'PUBLISHED') {
+            <button type="button" class="eb-btn" (click)="publish(false)" [disabled]="pending() !== null || dirty()">Unpublish</button>
+          } @else {
+            <button type="button" class="eb-btn" (click)="publish(true)" [disabled]="pending() !== null || dirty()" [title]="dirty() ? 'Save your changes first' : ''">
+              <eb-icon name="upload" [size]="14" /> Publish
+            </button>
+          }
+          <button type="button" class="eb-btn eb-btn--danger-ghost" (click)="remove()" [disabled]="pending() !== null">
+            <eb-icon name="trash" [size]="14" /> Delete
+          </button>
+        }
+        @if (canEdit()) {
+          <button type="button" class="eb-btn eb-btn--primary" (click)="save()" [disabled]="!canSave()" [title]="saveProblem() ?? ''">
+            @if (pending() === 'save') {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="save" [size]="14" />
+            }
+            {{ isNew() ? 'Create dataset' : 'Save' }}
+          </button>
+        }
+      </div>
+    </header>
+
+    <div class="banners">
+      @if (readOnly(); as reason) {
+        <div class="eb-banner" role="status" data-test="read-only">
+          <eb-icon name="lock" />
+          <div class="eb-banner__body">{{ reason }}</div>
+        </div>
+      }
+      @if (actionError(); as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="action-error">
+          <eb-icon name="alert" />
+          <div class="eb-banner__body">{{ message }}</div>
+        </div>
+      }
+      <div aria-live="polite" class="validation">
+        @if (validation().error; as error) {
+          <div class="eb-banner eb-banner--danger" data-test="validation-error">
+            <eb-icon name="x-circle" />
+            <div class="eb-banner__body">
+              <div class="eb-banner__title">This dataset is not valid yet</div>
+              <div>{{ error }}</div>
+            </div>
+          </div>
+        }
+        @if (validation().warnings.length) {
+          <div class="eb-banner eb-banner--warning" data-test="validation-warnings">
+            <eb-icon name="alert" />
+            <div class="eb-banner__body">
+              <ul>
+                @for (w of validation().warnings; track w) {
+                  <li>{{ w }}</li>
+                }
+              </ul>
+            </div>
+          </div>
+        }
+        @if (canEdit() && d.tables.length) {
+          <p class="eb-subtle status-line" data-test="validation-state">
+            @switch (validation().state) {
+              @case ('checking') {
+                <eb-spinner [size]="10" /> Checking…
+              }
+              @case ('ok') {
+                <eb-icon name="check-circle" [size]="12" /> Valid · {{ includedCount() }} fields
+              }
+            }
+            @if (dirty()) {
+              <span>· unsaved changes</span>
+            }
+          </p>
+        }
+      </div>
+    </div>
+
+    <div class="layout">
+      <section class="eb-card" aria-labelledby="ds-details">
+        <div class="eb-card__header"><eb-icon name="info" /><h2 id="ds-details">Details</h2></div>
+        <div class="eb-card__body eb-stack">
+          <div class="eb-field">
+            <label for="ds-name">Name</label>
+            <input id="ds-name" class="eb-input" [value]="d.name" (input)="setName($any($event.target).value)" [readOnly]="!canEdit()" maxlength="200" required />
+          </div>
+          <div class="eb-field">
+            <label for="ds-description">Description</label>
+            <textarea id="ds-description" class="eb-textarea" rows="2" [value]="d.description" (input)="setDescription($any($event.target).value)" [readOnly]="!canEdit()"></textarea>
+          </div>
+          <div class="eb-field">
+            <label for="ds-workspace">Workspace</label>
+            @if (isNew()) {
+              <select id="ds-workspace" class="eb-select" [value]="d.workspaceId ?? ''" (change)="setWorkspace($any($event.target).value)" [disabled]="!canEdit()">
+                @for (w of writableWorkspaces(); track w.id) {
+                  <option [value]="w.id" [selected]="w.id === d.workspaceId">{{ w.name }}</option>
+                }
+              </select>
+            } @else {
+              <input id="ds-workspace" class="eb-input" [value]="workspaceName(d.workspaceId)" readonly />
+            }
+          </div>
+        </div>
+      </section>
+
+      <section class="eb-card tables" aria-labelledby="ds-tables">
+        <div class="eb-card__header">
+          <eb-icon name="link" />
+          <h2 id="ds-tables">Tables and joins</h2>
+          <span class="eb-spacer"></span>
+          @if (canEdit() && d.tables.length) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="openManualJoin(d.tables[0].alias)"><eb-icon name="plus" [size]="14" /> Join by hand…</button>
+          }
+        </div>
+        <div class="eb-card__body">
+          @if (!d.tables.length) {
+            @if (canEdit()) {
+              <div class="eb-field">
+                <label for="ds-base">Base table</label>
+                <eb-table-picker inputId="ds-base" [value]="null" (valueChange)="pickBase($event)" placeholder="Search the catalog for the main table…" />
+                <span class="eb-field__hint">Every row of the dataset is a row of this table; other tables are joined to it.</span>
+              </div>
+              @if (baseLoading()) {
+                <eb-spinner [size]="14" />
+              }
+            } @else {
+              <p class="eb-muted">No tables.</p>
+            }
+          } @else {
+            <ul class="tree" role="tree" aria-label="Join tree">
+              @for (node of tree(); track node.table.alias) {
+                @let t = node.table;
+                <li role="treeitem" [attr.aria-level]="node.depth + 1" class="node" [style.--depth]="node.depth" [attr.data-alias]="t.alias">
+                  <div class="node__row">
+                    <eb-icon [name]="node.depth ? 'link' : 'table'" [size]="14" />
+                    <span class="node__name">
+                      <span class="eb-subtle">{{ t.schema }}.</span><strong>{{ t.table }}</strong>
+                      <code class="alias">{{ t.alias }}</code>
+                    </span>
+                    @if (!node.depth) {
+                      <span class="eb-badge eb-badge--accent">Base</span>
+                    } @else {
+                      @if (canEdit()) {
+                        <label class="eb-visually-hidden" [for]="'jt-' + t.alias">Join type of {{ t.alias }}</label>
+                        <select class="eb-select eb-input--sm jt" [id]="'jt-' + t.alias" [value]="t.joinType" (change)="setJoinType(t.alias, $any($event.target).value)">
+                          @for (jt of joinTypes; track jt) {
+                            <option [value]="jt" [selected]="jt === t.joinType">{{ jt === 'LEFT' ? 'Left' : 'Inner' }}</option>
+                          }
+                        </select>
+                      } @else {
+                        <span class="eb-badge eb-badge--outline">{{ t.joinType === 'INNER' ? 'Inner' : 'Left' }}</span>
+                      }
+                      <span class="eb-badge" [class.eb-badge--warning]="t.cardinality === 'ONE_TO_MANY'">{{ cardLabel(t.cardinality) }}</span>
+                      @if (t.relationship === 'MANUAL') {
+                        <span class="eb-badge eb-badge--warning" title="Declared by hand, no foreign key">Manual</span>
+                      } @else if (t.constraintName) {
+                        <span class="eb-badge eb-badge--fk" [title]="'Foreign key ' + t.constraintName">{{ t.constraintName }}</span>
+                      }
+                    }
+                    <span class="eb-spacer"></span>
+                    @if (canEdit()) {
+                      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="removeJoin(t.alias)"
+                        [attr.aria-label]="(node.depth ? 'Remove join ' : 'Remove base table ') + t.alias">
+                        <eb-icon name="trash" [size]="14" />
+                      </button>
+                    }
+                  </div>
+                  @if (node.depth) {
+                    <div class="node__on eb-subtle eb-mono">on {{ t.parentAlias }}.{{ columnsText(t.joinColumns) }}</div>
+                  }
+                  @if (canEdit()) {
+                    @let open = suggestionsFor(t);
+                    @if (suggestionErrors()[t.tableId]; as err) {
+                      <p class="eb-field__error">{{ err }}</p>
+                    } @else if (open.length) {
+                      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm toggle" [attr.aria-expanded]="!isCollapsed(t)" (click)="toggleSuggestions(t.alias)">
+                        <eb-icon [name]="isCollapsed(t) ? 'chevron-right' : 'chevron-down'" [size]="14" /> Suggested joins ({{ open.length }})
+                      </button>
+                      @if (!isCollapsed(t)) {
+                        <ul class="suggestions" [attr.aria-label]="'Suggested joins for ' + t.alias">
+                          @for (j of open; track j.constraintName + j.direction + j.tableId) {
+                            <li class="suggestion">
+                              <eb-icon [name]="j.direction === 'OUTGOING' ? 'arrow-right' : 'arrow-left'" [size]="14"
+                                [label]="j.direction === 'OUTGOING' ? 'References' : 'Referenced by'" />
+                              <span class="eb-truncate"><span class="eb-subtle">{{ j.schema }}.</span>{{ j.table }}</span>
+                              <span class="eb-badge" [class.eb-badge--warning]="j.cardinality === 'ONE_TO_MANY'">{{ cardLabel(j.cardinality) }}</span>
+                              <span class="eb-subtle eb-mono cols eb-truncate" [title]="j.constraintName">{{ columnsText(j.joinColumns) }}</span>
+                              <button type="button" class="eb-btn eb-btn--sm" (click)="addJoin(t.alias, j)" [attr.aria-label]="'Add join to ' + j.table + ' on ' + columnsText(j.joinColumns)">
+                                <eb-icon name="plus" [size]="14" /> Add
+                              </button>
+                            </li>
+                          }
+                        </ul>
+                      }
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </section>
+    </div>
+
+    @if (d.tables.length) {
+      <section class="eb-card eb-card--flush fields" aria-labelledby="ds-fields">
+        <div class="eb-card__header">
+          <eb-icon name="columns" />
+          <h2 id="ds-fields">Fields <span class="eb-subtle eb-num">{{ includedCount() }} included</span></h2>
+          <span class="eb-spacer"></span>
+          <label for="ds-field-search" class="eb-visually-hidden">Filter fields</label>
+          <input id="ds-field-search" class="eb-input eb-input--sm field-search" type="search" placeholder="Filter fields…" [value]="fieldQuery()" (input)="fieldQuery.set($any($event.target).value)" />
+        </div>
+        <div class="eb-card__body">
+          @for (g of fieldGroups(); track g.table.alias) {
+            <div class="group" [attr.data-group]="g.table.alias">
+              <div class="group__head">
+                <h3><code>{{ g.table.alias }}</code> <span class="eb-subtle">{{ g.table.schema }}.{{ g.table.table }}</span></h3>
+                <span class="eb-subtle eb-num">{{ g.included }} of {{ g.total }}</span>
+                <span class="eb-spacer"></span>
+                @if (canEdit()) {
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="setGroupIncluded(g.table.alias, true)" [attr.aria-label]="'Include all fields of ' + g.table.alias">All</button>
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="setGroupIncluded(g.table.alias, false)" [attr.aria-label]="'Exclude all fields of ' + g.table.alias">None</button>
+                }
+              </div>
+              @if (g.fields.length) {
+                <div class="eb-table-wrap">
+                  <table class="eb-table eb-table--compact">
+                    <caption class="eb-visually-hidden">Fields of {{ g.table.alias }}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" class="inc"><span class="eb-visually-hidden">Included</span></th>
+                        <th scope="col">Label</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Aggregation</th>
+                        <th scope="col">Format</th>
+                        <th scope="col">Description</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (f of g.fields; track key(f)) {
+                        @let id = 'f-' + f.tableAlias + '-' + f.column;
+                        <tr [class.excluded]="!f.included">
+                          <td class="inc">
+                            <input type="checkbox" [id]="id + '-inc'" [checked]="f.included" [disabled]="!canEdit()" (change)="setField(f, { included: $any($event.target).checked })"
+                              [attr.aria-label]="'Include ' + f.column" />
+                          </td>
+                          <td>
+                            @if (canEdit()) {
+                              <input class="eb-input eb-input--sm" [value]="f.label" (change)="setField(f, { label: $any($event.target).value })" [attr.aria-label]="'Label of ' + f.column" [disabled]="!f.included" />
+                            } @else {
+                              {{ f.label }}
+                            }
+                          </td>
+                          <td><code class="name" [title]="'Column ' + f.column">{{ f.name }}</code></td>
+                          <td class="type">
+                            <span class="eb-badge eb-badge--outline" [title]="f.sourceType">{{ f.dataType }}</span>
+                            @if (f.access === 'MASKED') {
+                              <span class="eb-badge eb-badge--masked" title="Masked for you by a column policy"><eb-icon name="mask" [size]="11" /> Masked</span>
+                            } @else if (f.access === 'HIDDEN') {
+                              <span class="eb-badge eb-badge--danger" title="Hidden from you by a column policy"><eb-icon name="eye-off" [size]="11" /> Hidden</span>
+                            }
+                            @if (!f.columnExists) {
+                              <span class="eb-badge eb-badge--warning" title="The column no longer exists in the source"><eb-icon name="alert" [size]="11" /> Missing</span>
+                            }
+                          </td>
+                          <td>
+                            <select class="eb-select eb-input--sm" [value]="f.role" (change)="setRole(f, $any($event.target).value)" [disabled]="!canEdit() || !f.included" [attr.aria-label]="'Role of ' + f.column">
+                              @for (r of roles; track r) {
+                                <option [value]="r" [selected]="r === f.role">{{ r === 'MEASURE' ? 'Measure' : 'Dimension' }}</option>
+                              }
+                            </select>
+                          </td>
+                          <td>
+                            <select class="eb-select eb-input--sm" [value]="f.aggregation" (change)="setAggregation(f, $any($event.target).value)" [disabled]="!canEdit() || !f.included" [attr.aria-label]="'Aggregation of ' + f.column">
+                              @for (a of aggregations; track a) {
+                                <option [value]="a" [selected]="a === f.aggregation">{{ a === 'NONE' ? '—' : a }}</option>
+                              }
+                            </select>
+                          </td>
+                          <td>
+                            <select class="eb-select eb-input--sm" [value]="f.format" (change)="setFormat(f, $any($event.target).value)" [disabled]="!canEdit() || !f.included" [attr.aria-label]="'Format of ' + f.column">
+                              @for (fm of formats; track fm) {
+                                <option [value]="fm" [selected]="fm === f.format">{{ fm }}</option>
+                              }
+                            </select>
+                          </td>
+                          <td>
+                            @if (canEdit()) {
+                              <input class="eb-input eb-input--sm" [value]="f.description ?? ''" (change)="setField(f, { description: $any($event.target).value })" [attr.aria-label]="'Description of ' + f.column" [disabled]="!f.included" />
+                            } @else {
+                              <span class="eb-muted">{{ f.description }}</span>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <p class="eb-subtle none">No fields match.</p>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    }
+  }
+</div>

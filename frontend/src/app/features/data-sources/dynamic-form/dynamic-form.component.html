@@ -1,0 +1,188 @@
+<div class="form">
+  @if (basic().length) {
+    <div class="grid">
+      @for (f of basic(); track f.name) {
+        <ng-container *ngTemplateOutlet="field; context: { $implicit: f }" />
+      }
+    </div>
+  }
+  @if (advanced().length) {
+    <details class="advanced" [open]="advancedOpen()" (toggle)="advancedOpen.set($any($event.target).open)">
+      <summary>
+        <eb-icon name="chevron-right" [size]="14" class="chev" />
+        Advanced settings
+        <span class="count eb-num">{{ advanced().length }}</span>
+      </summary>
+      <div class="grid">
+        @for (f of advanced(); track f.name) {
+          <ng-container *ngTemplateOutlet="field; context: { $implicit: f }" />
+        }
+      </div>
+    </details>
+  }
+</div>
+
+<ng-template #field let-f>
+  <div class="eb-field" [class.wide]="wide(f)" [attr.data-field]="f.name" [attr.data-kind]="f.kind">
+    @if (f.kind === 'boolean') {
+      <label class="eb-switch">
+        <input
+          type="checkbox"
+          role="switch"
+          [id]="id(f)"
+          [checked]="checked(f)"
+          [disabled]="disabled()"
+          [attr.aria-describedby]="describedBy(f)"
+          (change)="set(f.name, $any($event.target).checked)"
+        />
+        <span>{{ f.label }}</span>
+      </label>
+    } @else if (secretMode(f)) {
+      <span class="eb-field__label" [id]="id(f) + '-label'">{{ f.label }}@if (showRequired(f)) {<span class="req" aria-hidden="true"> *</span>}</span>
+      <div class="secret" role="group" [attr.aria-labelledby]="id(f) + '-label'" [attr.aria-describedby]="describedBy(f)">
+        @switch (secretMode(f)) {
+          @case ('keep') {
+            <span class="eb-badge eb-badge--success" data-test="secret-set"><eb-icon name="lock" [size]="11" /> Set</span>
+            <button type="button" class="eb-btn eb-btn--sm" [id]="id(f) + '-change'" [disabled]="disabled()" (click)="setSecretMode(f, 'change')">Change</button>
+            @if (!f.required) {
+              <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" [disabled]="disabled()" (click)="setSecretMode(f, 'clear')">Clear</button>
+            }
+          }
+          @case ('change') {
+            <input
+              class="eb-input grow"
+              type="password"
+              [id]="id(f)"
+              [value]="text(f)"
+              [disabled]="disabled()"
+              [attr.aria-labelledby]="id(f) + '-label'"
+              [attr.aria-invalid]="!!error(f)"
+              [attr.aria-describedby]="describedBy(f)"
+              placeholder="New value"
+              autocomplete="new-password"
+              (input)="set(f.name, $any($event.target).value)"
+              (blur)="leave(f.name)"
+            />
+            <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="setSecretMode(f, 'keep')">Keep current</button>
+          }
+          @case ('clear') {
+            <span class="eb-badge eb-badge--warning"><eb-icon name="trash" [size]="11" /> Removed on save</span>
+            <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" [id]="id(f) + '-change'" (click)="setSecretMode(f, 'keep')">Undo</button>
+          }
+        }
+      </div>
+    } @else {
+      <label [for]="id(f)">{{ f.label }}@if (showRequired(f)) {<span class="req" aria-hidden="true"> *</span>}</label>
+      @switch (f.kind) {
+        @case ('select') {
+          <select
+            class="eb-select"
+            [id]="id(f)"
+            [disabled]="disabled()"
+            [attr.aria-required]="f.required"
+            [attr.aria-invalid]="!!error(f)"
+            [attr.aria-describedby]="describedBy(f)"
+            (change)="set(f.name, $any($event.target).value)"
+            (blur)="leave(f.name)"
+          >
+            @if (!f.required || !text(f)) {
+              <option value="" [selected]="!text(f)">{{ f.required ? 'Choose…' : '—' }}</option>
+            }
+            @for (o of f.options; track o.value) {
+              <option [value]="o.value" [selected]="o.value === text(f)">{{ o.label }}</option>
+            }
+          </select>
+        }
+        @case ('textarea') {
+          <textarea
+            class="eb-textarea eb-mono"
+            rows="4"
+            [id]="id(f)"
+            [value]="text(f)"
+            [disabled]="disabled()"
+            [attr.aria-required]="f.required"
+            [attr.aria-invalid]="!!error(f)"
+            [attr.aria-describedby]="describedBy(f)"
+            spellcheck="false"
+            (input)="set(f.name, $any($event.target).value)"
+            (blur)="leave(f.name)"
+          ></textarea>
+        }
+        @case ('list') {
+          <textarea
+            class="eb-textarea eb-mono"
+            rows="3"
+            [id]="id(f)"
+            [value]="text(f)"
+            [disabled]="disabled()"
+            [attr.aria-required]="f.required"
+            [attr.aria-invalid]="!!error(f)"
+            [attr.aria-describedby]="(describedBy(f) ?? '') + ' ' + id(f) + '-lines'"
+            spellcheck="false"
+            (input)="set(f.name, $any($event.target).value)"
+            (blur)="leave(f.name)"
+          ></textarea>
+          <span class="eb-field__hint" [id]="id(f) + '-lines'">One value per line.</span>
+        }
+        @case ('keyvalue') {
+          <eb-keyvalue-editor
+            [rows]="rows(f)"
+            (rowsChange)="set(f.name, $event); leave(f.name)"
+            [label]="f.label"
+            [idPrefix]="id(f)"
+            [labelledBy]="id(f) + '-label'"
+            [describedBy]="describedBy(f)"
+            [disabled]="disabled()"
+          />
+        }
+        @case ('file') {
+          <input
+            class="file"
+            type="file"
+            [id]="id(f)"
+            [attr.accept]="accept(f)"
+            [disabled]="disabled()"
+            [attr.aria-required]="f.required"
+            [attr.aria-invalid]="!!error(f)"
+            [attr.aria-describedby]="describedBy(f)"
+            (change)="pickFile(f, $any($event.target))"
+          />
+          @if (fileName(f); as name) {
+            <span class="eb-field__hint"><eb-icon name="file" [size]="12" /> {{ name }}</span>
+          }
+        }
+        @default {
+          <input
+            class="eb-input"
+            [class.eb-mono]="f.kind === 'password'"
+            [type]="f.kind === 'number' ? 'number' : f.kind === 'password' || f.secret ? 'password' : 'text'"
+            [attr.inputmode]="f.kind === 'number' ? 'numeric' : null"
+            [attr.min]="f.kind === 'number' ? f.min : null"
+            [attr.max]="f.kind === 'number' ? f.max : null"
+            [attr.step]="f.kind === 'number' ? 1 : null"
+            [id]="id(f)"
+            [value]="text(f)"
+            [placeholder]="placeholder(f)"
+            [disabled]="disabled()"
+            [attr.aria-required]="f.required"
+            [attr.aria-invalid]="!!error(f)"
+            [attr.aria-describedby]="describedBy(f)"
+            [attr.autocomplete]="f.kind === 'password' || f.secret ? 'new-password' : 'off'"
+            spellcheck="false"
+            (input)="set(f.name, $any($event.target).value)"
+            (blur)="leave(f.name)"
+          />
+        }
+      }
+      @if (f.kind === 'keyvalue') {
+        <span class="eb-visually-hidden" [id]="id(f) + '-label'">{{ f.label }}</span>
+      }
+    }
+    @if (f.help) {
+      <span class="eb-field__hint" [id]="id(f) + '-help'">{{ f.help }}</span>
+    }
+    @if (error(f); as message) {
+      <span class="eb-field__error" [id]="id(f) + '-error'">{{ message }}</span>
+    }
+  </div>
+</ng-template>

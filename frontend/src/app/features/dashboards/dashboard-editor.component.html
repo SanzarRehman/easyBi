@@ -1,0 +1,147 @@
+<div class="editor">
+  @if (source.error(); as error) {
+    <div class="eb-page">
+      @if (isNotFound(error)) {
+        <eb-empty-state icon="dashboard" title="Dashboard not found" message="It may have been deleted, or you are not a member of its workspace.">
+          <a routerLink="/dashboards" class="eb-btn">All dashboards</a>
+        </eb-empty-state>
+      } @else {
+        <eb-error-state [error]="error" title="Could not load this dashboard" (retry)="source.reload()" />
+      }
+    </div>
+  } @else if (!source.value()) {
+    <div class="eb-page"><eb-skeleton [rows]="6" /></div>
+  } @else if (!canEdit()) {
+    <div class="eb-page">
+      <eb-empty-state icon="lock" title="You cannot edit this dashboard" message="Workspace contributors and administrators edit dashboards.">
+        <a class="eb-btn" [routerLink]="['/dashboards', dashboardId()]">View dashboard</a>
+      </eb-empty-state>
+    </div>
+  } @else {
+    <header class="bar">
+      <div class="names">
+        <label class="eb-visually-hidden" for="dash-edit-name">Dashboard name</label>
+        <input id="dash-edit-name" class="eb-input name" maxlength="200" [value]="name()" (input)="name.set($any($event.target).value)" placeholder="Dashboard name" />
+        <label class="eb-visually-hidden" for="dash-edit-desc">Description</label>
+        <input id="dash-edit-desc" class="eb-input eb-input--sm" maxlength="2000" [value]="description()" (input)="description.set($any($event.target).value)" placeholder="Description (optional)" />
+      </div>
+      <div class="tools">
+        <button type="button" class="eb-btn eb-btn--sm" (click)="addReport()"><eb-icon name="chart" [size]="14" /> Add report</button>
+        <button type="button" class="eb-btn eb-btn--sm" (click)="addText()"><eb-icon name="text" [size]="14" /> Add text</button>
+        <button type="button" class="eb-btn eb-btn--sm" [attr.aria-expanded]="showFilters()" aria-controls="dash-filter-panel" (click)="showFilters.set(!showFilters())">
+          <eb-icon name="filter" [size]="14" /> Filters
+          @if (filters().length) {
+            <span class="eb-badge">{{ filters().length }}</span>
+          }
+        </button>
+        <eb-ai-slot [ask]="askContext()" />
+        <span class="status eb-subtle" role="status">
+          @if (dirty()) {
+            Unsaved changes
+          } @else if (versionNo()) {
+            Saved · version {{ versionNo() }}
+          }
+        </span>
+        <button type="button" class="eb-btn eb-btn--sm" (click)="save()" [disabled]="saving() || !dirty()">
+          @if (saving()) {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="save" [size]="14" />
+          }
+          Save
+        </button>
+        @if (canAdmin()) {
+          <button type="button" class="eb-btn eb-btn--sm" (click)="publish()" [disabled]="saving()"><eb-icon name="upload" [size]="14" /> Publish</button>
+        }
+        <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" (click)="done()">Done</button>
+      </div>
+    </header>
+
+    @if (problems().length) {
+      <div class="eb-banner eb-banner--warning" role="alert"><eb-icon name="alert" /><div class="eb-banner__body">{{ problems()[0] }}</div></div>
+    }
+
+    <div class="work">
+      <div class="canvas">
+        <p class="eb-subtle hint">Drag a tile by its grip to move it, drag its corner to resize. With the keyboard: focus a tile, arrows move it, Shift + arrows resize it.</p>
+        @if (!tiles().length) {
+          <eb-empty-state icon="dashboard" title="Add your first tile" message="Report tiles show a report's visual; text tiles hold notes and headings.">
+            <button type="button" class="eb-btn eb-btn--primary" (click)="addReport()"><eb-icon name="chart" [size]="14" /> Add report</button>
+            <button type="button" class="eb-btn" (click)="addText()"><eb-icon name="text" [size]="14" /> Add text</button>
+          </eb-empty-state>
+        }
+        <div class="grid" #grid role="application" aria-roledescription="dashboard grid" aria-label="Dashboard layout, 12 columns">
+          @for (t of tiles(); track t.id) {
+            <div
+              class="cell"
+              cdkDrag
+              (cdkDragMoved)="onMove(t, $event)"
+              (cdkDragEnded)="onMoveEnd(t, $event)"
+              [class.cell--dragging]="ghost()?.id === t.id"
+              [style.--gc]="t.x + 1 + ' / span ' + t.w"
+              [style.--gr]="t.y + 1 + ' / span ' + t.h"
+              tabindex="0"
+              role="group"
+              aria-roledescription="dashboard tile"
+              [attr.aria-label]="tileLabel(t)"
+              [attr.data-tile]="t.id"
+              (keydown)="onKey(t, $event)"
+            >
+              <eb-dashboard-tile [tile]="t" [report]="reports().get(t.reportId ?? -1) ?? null" [result]="results().get(t.id) ?? null" [loading]="loadingTiles().has(t.id)" [editing]="true">
+                <button tile-handle type="button" class="grip" cdkDragHandle tabindex="-1" [attr.aria-label]="'Drag to move ' + title(t)"><eb-icon name="grip" [size]="14" /></button>
+                <span tile-controls class="controls">
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="editTile(t)" [attr.aria-label]="(t.type === 'TEXT' ? 'Edit text of ' : 'Settings of ') + title(t)">
+                    <eb-icon [name]="t.type === 'TEXT' ? 'edit' : 'more'" [size]="14" />
+                  </button>
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="removeTile(t)" [attr.aria-label]="'Remove ' + title(t)"><eb-icon name="trash" [size]="14" /></button>
+                </span>
+              </eb-dashboard-tile>
+              <span class="resize" cdkDrag (cdkDragMoved)="onResize(t, $event)" (cdkDragEnded)="onResizeEnd(t, $event)" aria-hidden="true" [title]="'Resize ' + title(t)">
+                <eb-icon name="resize" [size]="14" />
+              </span>
+            </div>
+          }
+          @if (ghost(); as g) {
+            <div class="ghost" aria-hidden="true" [style.--gc]="g.x + 1 + ' / span ' + g.w" [style.--gr]="g.y + 1 + ' / span ' + g.h">{{ g.w }} × {{ g.h }}</div>
+          }
+        </div>
+        <div class="eb-visually-hidden" aria-live="polite" data-test="announcer">{{ announcement() }}</div>
+      </div>
+
+      @if (showFilters()) {
+        <aside id="dash-filter-panel" class="panel" aria-labelledby="dash-filter-title">
+          <div class="panel__head">
+            <h2 id="dash-filter-title">Dashboard filters</h2>
+            <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="showFilters.set(false)" aria-label="Close filters"><eb-icon name="x" [size]="14" /></button>
+          </div>
+          <p class="eb-subtle">A filter applies to every tile whose dataset has its field, unless you limit it to some datasets. Values set here are the defaults viewers start with.</p>
+          @for (v of filterViews(); track v.filter.id; let i = $index) {
+            <div class="fcard">
+              <div class="eb-field">
+                <label [for]="'flabel-' + v.filter.id">Label</label>
+                <input class="eb-input eb-input--sm" [id]="'flabel-' + v.filter.id" [value]="v.filter.label ?? ''" (change)="setFilterLabel(v.filter.id, $any($event.target).value)" />
+              </div>
+              <eb-filter-editor [fields]="fieldUnion()" [filter]="v.query" (filterChange)="changeFilter(v.filter.id, $event)" (remove)="removeFilter(v.filter.id)" [datasetId]="v.datasetId" [emptyMeansAll]="true" />
+              @if (datasets().length > 1) {
+                <fieldset class="applies">
+                  <legend class="eb-subtle">Applies to (none checked = all)</legend>
+                  @for (ds of datasets(); track ds.id) {
+                    <label class="eb-check">
+                      <input type="checkbox" [checked]="(v.filter.appliesTo ?? []).includes(ds.id)" (change)="toggleApplies(v.filter.id, ds.id, $any($event.target).checked)" />
+                      {{ ds.name }}
+                    </label>
+                  }
+                </fieldset>
+              }
+            </div>
+          } @empty {
+            <p class="eb-muted">No filters yet.</p>
+          }
+          <button type="button" class="eb-btn eb-btn--sm" (click)="addFilter()" [disabled]="!fieldUnion().length" [title]="fieldUnion().length ? '' : 'Add a report tile first'">
+            <eb-icon name="plus" [size]="14" /> Add filter
+          </button>
+        </aside>
+      }
+    </div>
+  }
+</div>

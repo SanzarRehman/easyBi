@@ -1,0 +1,41 @@
+.intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--eb-space-4);
+  margin-bottom: var(--eb-space-4);
+
+  p {
+    max-width: 760px;
+    margin: 0;
+  }
+}
+
+.filter {
+  width: 380px;
+}
+
+.pad {
+  padding: var(--eb-space-4);
+}
+
+.roles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.off td {
+  color: var(--eb-text-3);
+}
+
+.desc {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions {
+  width: 1%;
+  text-align: right;
+}

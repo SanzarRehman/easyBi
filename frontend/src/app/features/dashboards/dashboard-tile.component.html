@@ -1,0 +1,42 @@
+<article class="tile" [class.tile--text]="tile().type === 'TEXT'" [attr.aria-label]="title()">
+  <header class="tile__head">
+    <ng-content select="[tile-handle]" />
+    @if (tile().type === 'REPORT' || tile().titleOverride) {
+      <h3 class="tile__title eb-truncate" [title]="title()">{{ title() }}</h3>
+    } @else {
+      <span class="eb-spacer"></span>
+    }
+    @if (notes().length) {
+      <span class="note" tabindex="0" role="note" [attr.aria-label]="notes().join(' ')" [title]="notes().join('\n')" data-test="tile-notes">
+        <eb-icon name="info" [size]="14" />
+      </span>
+    }
+    <ng-content select="[tile-controls]" />
+    @if (!editing() && tile().type === 'REPORT' && !unavailable()) {
+      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [cdkMenuTriggerFor]="menu" [attr.aria-label]="'Actions for ' + title()">
+        <eb-icon name="more" [size]="16" />
+      </button>
+      <ng-template #menu>
+        <div class="eb-menu" cdkMenu>
+          <a class="eb-menu__item" cdkMenuItem [routerLink]="['/reports', tile().reportId]"><eb-icon name="external" /> Open report</a>
+          <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="refresh.emit()"><eb-icon name="refresh" /> Refresh</button>
+          <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="fullscreen.emit()"><eb-icon name="maximize" /> Full screen</button>
+          @if (explainable()) {
+            <button type="button" class="eb-menu__item ai-item" cdkMenuItem (cdkMenuItemTriggered)="explain.emit()"><eb-icon name="sparkles" /> Explain with AI</button>
+          }
+        </div>
+      </ng-template>
+    }
+  </header>
+  <div class="tile__body">
+    @if (tile().type === 'TEXT') {
+      <div class="markdown" [innerHTML]="html()"></div>
+    } @else if (unavailable()) {
+      <div class="state" role="status" data-test="tile-unavailable"><eb-icon name="lock" [size]="16" /> {{ unavailable() }}</div>
+    } @else if (errorText()) {
+      <div class="state state--error" role="alert" data-test="tile-error"><eb-icon name="alert" [size]="16" /> {{ errorText() }}</div>
+    } @else {
+      <eb-chart [visual]="visual()" [result]="result()?.result ?? null" [loading]="loading()" placeholder="No data yet." />
+    }
+  </div>
+</article>

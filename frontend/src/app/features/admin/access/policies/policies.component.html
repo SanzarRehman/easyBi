@@ -1,0 +1,90 @@
+<div class="intro">
+  <p class="eb-muted">
+    @if (isRow()) {
+      A row policy shows each user only the rows whose column value is one of their values for a user attribute (for example
+      <code>branch_code</code> in the user's <strong>branch</strong> values). Several policies on one table all apply.
+    } @else {
+      A column policy hides a column or masks its values for everyone except the exempt roles.
+    }
+  </p>
+  <button type="button" class="eb-btn eb-btn--primary" (click)="open(null)" [disabled]="!data.value()">
+    <eb-icon name="plus" [size]="14" /> New {{ isRow() ? 'row' : 'column' }} policy
+  </button>
+</div>
+
+<div class="eb-card eb-card--flush">
+  <div class="eb-card__header">
+    <div class="eb-field filter">
+      <label for="policy-filter" class="eb-visually-hidden">Show policies of one table</label>
+      <eb-table-picker inputId="policy-filter" [(value)]="tableFilter" placeholder="Filter by table…" />
+    </div>
+  </div>
+  <div class="eb-card__body">
+    @if (data.error()) {
+      <div class="pad"><eb-error-state [error]="data.error()" title="Could not load policies" (retry)="data.reload()" /></div>
+    } @else if (!data.value()) {
+      <div class="pad"><eb-skeleton [rows]="4" /></div>
+    } @else if (!data.value()!.policies.length) {
+      <eb-empty-state [icon]="isRow() ? 'filter' : 'eye-off'" [compact]="true"
+        [title]="tableFilter() ? 'No ' + kind() + ' policies on this table' : 'No ' + kind() + ' policies yet'"
+        [message]="isRow() ? 'Without row policies every user with catalog access sees all rows.' : 'Without column policies every column is shown as is.'" />
+    } @else {
+      <div class="eb-table-wrap">
+        <table class="eb-table">
+          <caption class="eb-visually-hidden">{{ isRow() ? 'Row' : 'Column' }} policies</caption>
+          <thead>
+            <tr>
+              <th scope="col">Table</th>
+              <th scope="col">Column</th>
+              <th scope="col">{{ isRow() ? 'Restricted by attribute' : 'Action' }}</th>
+              <th scope="col">Exempt roles</th>
+              <th scope="col">Enabled</th>
+              <th scope="col">Description</th>
+              <th scope="col">Changed</th>
+              <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of data.value()!.policies; track p.id) {
+              <tr [class.off]="!p.enabled">
+                <td><a class="eb-mono" [routerLink]="['/catalog/tables', p.tableId]"><span class="eb-subtle">{{ p.schema }}.</span>{{ p.table }}</a></td>
+                <td class="eb-mono">{{ p.column }}</td>
+                <td>
+                  @if (isRow()) {
+                    <span class="eb-badge eb-badge--info eb-mono">{{ asRow(p).attributeName }}</span>
+                  } @else {
+                    <span class="eb-badge" [class.eb-badge--masked]="asColumn(p).action !== 'HIDE'" [class.eb-badge--danger]="asColumn(p).action === 'HIDE'">
+                      <eb-icon [name]="asColumn(p).action === 'HIDE' ? 'eye-off' : 'mask'" [size]="11" />
+                      {{ actionLabels[asColumn(p).action] }}
+                    </span>
+                  }
+                </td>
+                <td>
+                  <span class="roles">
+                    @for (r of p.exemptRoles; track r) {
+                      <span class="eb-badge eb-badge--outline">{{ roleLabels[r] }}</span>
+                    } @empty {
+                      <span class="eb-subtle">None</span>
+                    }
+                  </span>
+                </td>
+                <td>
+                  <label class="eb-switch">
+                    <input type="checkbox" role="switch" [checked]="p.enabled" [disabled]="pending() === p.id" (change)="toggle(p, $any($event.target).checked)"
+                      [attr.aria-label]="(p.enabled ? 'Disable' : 'Enable') + ' policy on ' + p.table + '.' + p.column" />
+                  </label>
+                </td>
+                <td class="eb-muted desc" [title]="p.description ?? ''">{{ p.description }}</td>
+                <td>{{ p.updatedAt | ebAgo }} <span class="eb-subtle">by {{ p.createdBy }}</span></td>
+                <td class="actions">
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="open(p)" [attr.aria-label]="'Edit policy on ' + p.table + '.' + p.column"><eb-icon name="edit" [size]="13" /> Edit</button>
+                  <button type="button" class="eb-btn eb-btn--danger-ghost eb-btn--sm" (click)="remove(p)" [attr.aria-label]="'Delete policy on ' + p.table + '.' + p.column"><eb-icon name="trash" [size]="13" /></button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</div>

@@ -1,0 +1,140 @@
+// Reset, document typography and focus handling.
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--eb-bg);
+  color: var(--eb-text);
+  font-family: var(--eb-font-sans);
+  font-size: var(--eb-fs-base);
+  line-height: var(--eb-lh);
+  font-feature-settings: 'cv11', 'ss01'; // Inter: straight-sided 1, open digits
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0;
+  font-weight: var(--eb-fw-semibold);
+  line-height: var(--eb-lh-tight);
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: var(--eb-fs-xl);
+  letter-spacing: -0.018em;
+}
+
+h2 {
+  font-size: var(--eb-fs-lg);
+}
+
+h3 {
+  font-size: var(--eb-fs-md);
+}
+
+h4 {
+  font-size: var(--eb-fs-base);
+}
+
+p {
+  margin: 0 0 var(--eb-space-2);
+}
+
+a {
+  color: var(--eb-accent-text);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--eb-font-mono);
+  font-size: 0.92em;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+[disabled] {
+  cursor: not-allowed;
+}
+
+img,
+svg {
+  display: block;
+}
+
+ul[role='list'],
+ol[role='list'] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--eb-border);
+  margin: var(--eb-space-4) 0;
+}
+
+// One visible focus style everywhere; mouse clicks don't show it.
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--eb-focus-ring);
+  border-radius: var(--eb-radius-sm);
+}
+
+::selection {
+  background: var(--eb-accent-subtle-2);
+}
+
+// Scrollbars that don't shout.
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--eb-border-strong) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,69 @@
+package com.easybi.ai;
+
+import com.easybi.SemanticTestSupport;
+import com.easybi.ai.StubAiServer.Reply;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Base for tests with the AI assistant switched on, talking to {@link StubAiServer} as an OpenAI-compatible server.
+ * All subclasses share one application context and one stub; no real model is ever called.
+ */
+@TestPropertySource(properties = {
+        "easybi.ai.enabled=true",
+        "easybi.ai.provider=OPENAI_COMPATIBLE",
+        "easybi.ai.model=stub-model",
+        "easybi.ai.api-key=stub-key-123",
+        "easybi.ai.timeout-seconds=10",
+        "easybi.ai.rate-limit-per-minute=8"})
+public abstract class AiIntegrationTest extends SemanticTestSupport {
+
+    protected static final StubAiServer STUB = new StubAiServer();
+
+    static final String DESCRIPTION = """
+            {"table": "Stub description of the table.",
+             "columns": [{"name": "id", "description": "Identifier"},
+                         {"name": "budget", "description": "Money planned"},
+                         {"name": "ghost", "description": "Not a column"}]}""";
+
+    @DynamicPropertySource
+    static void stubAddress(DynamicPropertyRegistry registry) {
+        registry.add("easybi.ai.base-url", () -> STUB.baseUrl() + "/v1");
+    }
+
+    @BeforeEach
+    void freshStub() {
+        STUB.reset();
+        // Background description jobs get an answer without queueing one.
+        STUB.fallback(request -> request.body().contains("BI data catalog") ? Reply.ok(StubAiServer.chat(DESCRIPTION))
+                : Reply.status(500, "{\"error\":\"no reply queued\"}"));
+    }
+
+    protected static void answer(String content) {
+        STUB.enqueue(Reply.ok(StubAiServer.chat(content)));
+    }
+
+    /** The messages sent to the model in each request, as plain text. */
+    protected List<List<String>> sentMessages() {
+        List<List<String>> all = new ArrayList<>();
+        for (StubAiServer.Received r : STUB.received()) {
+            List<String> messages = new ArrayList<>();
+            for (JsonNode m : json.readTree(r.body()).get("messages")) {
+                messages.add(m.get("content").asString());
+            }
+            all.add(messages);
+        }
+        return all;
+    }
+
+    protected String everythingSent() {
+        StringBuilder all = new StringBuilder();
+        sentMessages().forEach(m -> all.append(String.join("\n", m)).append('\n'));
+        return all.toString();
+    }
+}

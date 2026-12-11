@@ -1,0 +1,53 @@
+import { AskResponse, ConversationDetail, ConversationMessage } from '@core/api/models';
+import { AskTurn } from './ask-session.service';
+
+/**
+ * Pairs a conversation's messages into Ask turns (USER question + the ASSISTANT answer that follows). Stored
+ * answers carry no result: `result` stays null until the query is run again for the preview.
+ */
+export function turnsFromConversation(detail: ConversationDetail, nextId: () => number): AskTurn[] {
+  const turns: AskTurn[] = [];
+  const messages = detail.messages ?? [];
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (m.role !== 'USER') continue;
+    const reply = messages[i + 1]?.role === 'ASSISTANT' ? messages[i + 1] : null;
+    turns.push(turnFrom(detail, m, reply, nextId()));
+  }
+  return turns;
+}
+
+export function turnFrom(detail: Pick<ConversationDetail, 'id' | 'workspaceId'>, question: ConversationMessage, reply: ConversationMessage | null, id: number): AskTurn {
+  const ok = reply?.status === 'SUCCESS' && !!reply.answer;
+  return {
+    id,
+    conversationId: detail.id,
+    messageId: reply?.id ?? question.id,
+    workspaceId: detail.workspaceId,
+    scopeDatasetId: null,
+    question: question.question ?? '',
+    state: ok ? 'done' : reply ? 'failed' : 'asking',
+    answer: ok ? answerOf(reply!) : null,
+    error: reply && !ok ? { message: reply.error || 'The AI assistant could not answer this question.', retryable: true } : null,
+    busy: null,
+    actionError: reply?.resultError ? `The query could not run: ${reply.resultError}` : null,
+    savedReport: null,
+    createdDataset: false,
+  };
+}
+
+function answerOf(reply: ConversationMessage): AskResponse {
+  return { ...(reply.answer as AskResponse), result: reply.result ?? null };
+}
+
+/** The newest assistant reply of a conversation (the answer to the question just sent). */
+export function lastReply(detail: ConversationDetail): { question: ConversationMessage; reply: ConversationMessage | null } | null {
+  const messages = detail.messages ?? [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'USER') {
+      const reply = messages[i + 1]?.role === 'ASSISTANT' ? messages[i + 1] : null;
+      return { question: messages[i], reply };
+    }
+  }
+  return null;
+}

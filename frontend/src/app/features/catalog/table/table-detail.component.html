@@ -1,0 +1,226 @@
+<div class="eb-page">
+  @if (detail.error(); as error) {
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="table" title="Table not found" message="It may have been removed from the source database by the last metadata scan.">
+        <a routerLink="/catalog" class="eb-btn">Back to the catalog</a>
+      </eb-empty-state>
+    } @else {
+      <eb-error-state [error]="error" title="Could not load this table" (retry)="detail.reload()" />
+    }
+  } @else if (!detail.value()) {
+    <div class="head-skeleton">
+      <span class="eb-skeleton" style="width: 320px; height: 26px"></span>
+      <span class="eb-skeleton" style="width: 520px; height: 14px; margin-top: 10px"></span>
+    </div>
+    <eb-skeleton [rows]="10" />
+  } @else {
+    @let d = detail.value()!;
+    <header class="head">
+      <div class="title-block">
+        <div class="eyebrow">
+          <eb-icon [name]="typeIcon(d.table.objectType)" [size]="14" />
+          <span>{{ typeLabel(d.table.objectType) }} in</span>
+          @if (schemaLink(d); as link) {
+            <a [routerLink]="link">{{ d.table.schema }}</a>
+          } @else {
+            <span>{{ d.table.schema }}</span>
+          }
+          @if (d.status !== 'ACTIVE') {
+            <span class="eb-badge eb-badge--danger">{{ d.status | titlecase }}</span>
+          }
+        </div>
+        <h1 class="name">{{ d.table.name }}</h1>
+        <eb-description class="desc" [comment]="d.table.comment" [ai]="d.table.aiDescription" [status]="d.table.aiStatus ?? d.aiStatus" [showEmpty]="true" />
+      </div>
+      <dl class="facts">
+        <div><dt>Rows (estimate)</dt><dd class="eb-num">{{ d.table.rowEstimate | ebCount }}</dd></div>
+        <div><dt>Size</dt><dd class="eb-num">{{ d.sizeBytes | ebBytes }}</dd></div>
+        <div><dt>Columns</dt><dd class="eb-num">{{ d.columns.length | ebCount }}</dd></div>
+        <div><dt>Last scanned</dt><dd [title]="d.lastScannedAt | ebDateTime">{{ d.lastScannedAt | ebAgo }}</dd></div>
+      </dl>
+    </header>
+    <p class="canonical eb-subtle">
+      <span class="eb-mono">{{ d.canonicalId }}</span> · discovered {{ d.discoveredAt | ebDateTime }} · definition changed {{ d.updatedAt | ebAgo }}
+    </p>
+
+    @if (showAiAction()) {
+      <section class="ai-desc" aria-label="AI description">
+        <button type="button" class="eb-btn eb-btn--sm ai-toggle" [attr.aria-expanded]="showAi()" aria-controls="ai-desc-panel" (click)="showAi.set(!showAi())" data-test="ai-desc-toggle">
+          <eb-icon name="sparkles" [size]="14" /> {{ aiActionLabel() }}
+        </button>
+        @if (showAi()) {
+          <div id="ai-desc-panel" class="eb-card ai-panel">
+            @defer (on immediate) {
+              <eb-description-review [tableId]="d.table.id" [showTitle]="false" (reviewed)="detail.reload()" />
+            } @loading {
+              <eb-skeleton [rows]="3" />
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <eb-tabs [tabs]="tabs()" [selected]="activeTab()" (selectedChange)="selectTab($event)" label="Table details" idPrefix="table" />
+
+    <div class="panel" role="tabpanel" [id]="'table-panel-' + activeTab()" [attr.aria-labelledby]="'table-tab-' + activeTab()" tabindex="0">
+      @switch (activeTab()) {
+        @case ('columns') {
+          <div class="eb-table-wrap boxed">
+            <table class="eb-table">
+              <caption class="eb-visually-hidden">Columns of {{ d.table.name }}</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="is-num">#</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Data type</th>
+                  <th scope="col">Nullable</th>
+                  <th scope="col">Default</th>
+                  <th scope="col">Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of d.columns; track c.id) {
+                  <tr [attr.data-column]="c.name" [class.is-selected]="c.name === column()">
+                    <td class="is-num eb-subtle">{{ c.ordinal }}</td>
+                    <td>
+                      <span class="col-name">
+                        <span class="eb-mono strong">{{ c.name }}</span>
+                        @if (c.primaryKey) {
+                          <span class="eb-badge eb-badge--pk" title="Primary key"><eb-icon name="key" [size]="10" /> PK</span>
+                        }
+                        @if (c.foreignKey) {
+                          <span class="eb-badge eb-badge--fk" title="Foreign key"><eb-icon name="link" [size]="10" /> FK</span>
+                        }
+                      </span>
+                    </td>
+                    <td class="eb-mono type">{{ c.dataType }}</td>
+                    <td>
+                      @if (c.nullable) {
+                        <span class="eb-subtle">Yes</span>
+                      } @else {
+                        <span class="eb-badge eb-badge--outline">NOT NULL</span>
+                      }
+                    </td>
+                    <td class="eb-mono eb-subtle default" [title]="c.defaultValue ?? ''">{{ c.defaultValue ?? '' }}</td>
+                    <td class="is-wrap"><eb-description [comment]="c.comment" [ai]="c.aiDescription" [status]="c.aiStatus" /></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        @case ('keys') {
+          <section class="sub" aria-labelledby="constraints-heading">
+            <h2 id="constraints-heading">Keys and constraints</h2>
+            @if (keys().length) {
+              <div class="eb-table-wrap boxed">
+                <table class="eb-table">
+                  <thead>
+                    <tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Columns</th><th scope="col">Definition</th></tr>
+                  </thead>
+                  <tbody>
+                    @for (k of keys(); track k.name) {
+                      <tr>
+                        <td class="eb-mono">{{ k.name }}</td>
+                        <td><span class="eb-badge" [class.eb-badge--pk]="k.type === 'PRIMARY_KEY'">{{ constraintLabel(k.type) }}</span></td>
+                        <td class="eb-mono">{{ k.columns.join(', ') }}</td>
+                        <td class="eb-mono eb-subtle is-wrap">{{ k.definition }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <eb-empty-state [compact]="true" icon="key" title="No primary key, unique or check constraints" />
+            }
+          </section>
+          <section class="sub" aria-labelledby="indexes-heading">
+            <h2 id="indexes-heading">Indexes</h2>
+            @if (d.indexes.length) {
+              <div class="eb-table-wrap boxed">
+                <table class="eb-table">
+                  <thead>
+                    <tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Columns</th><th scope="col">Definition</th></tr>
+                  </thead>
+                  <tbody>
+                    @for (ix of d.indexes; track ix.name) {
+                      <tr>
+                        <td class="eb-mono">{{ ix.name }}</td>
+                        <td>
+                          @if (ix.primary) {
+                            <span class="eb-badge eb-badge--pk">Primary</span>
+                          } @else if (ix.unique) {
+                            <span class="eb-badge eb-badge--info">Unique</span>
+                          } @else {
+                            <span class="eb-badge">Index</span>
+                          }
+                        </td>
+                        <td class="eb-mono">{{ ix.columns.join(', ') }}</td>
+                        <td class="eb-mono eb-subtle is-wrap">{{ ix.definition }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <eb-empty-state [compact]="true" icon="hash" title="No indexes" />
+            }
+          </section>
+        }
+        @case ('relationships') {
+          <section class="sub" aria-labelledby="out-heading">
+            <h2 id="out-heading">References <span class="eb-subtle eb-num">({{ outgoing().length }})</span></h2>
+            <p class="eb-muted">Foreign keys in this table pointing at other tables.</p>
+            @if (outgoing().length) {
+              <ul role="list" class="rels">
+                @for (fk of outgoing(); track fk.name) {
+                  <li class="rel">
+                    <span class="eb-mono">{{ fk.columns.join(', ') }}</span>
+                    <eb-icon name="arrow-right" [size]="14" class="arrow" />
+                    @if (fk.refTableId) {
+                      <a [routerLink]="['/catalog/tables', fk.refTableId]" class="eb-mono strong">{{ refName(fk) }}</a>
+                    } @else {
+                      <span class="eb-mono strong">{{ refName(fk) }}</span>
+                      <span class="eb-badge" title="The referenced table is outside the scanned schemas">not in catalog</span>
+                    }
+                    <span class="eb-mono eb-subtle">({{ (fk.refColumns ?? []).join(', ') }})</span>
+                    <span class="eb-spacer"></span>
+                    <span class="eb-subtle eb-mono small">{{ fk.name }}</span>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <eb-empty-state [compact]="true" icon="link" title="This table references no other table" />
+            }
+          </section>
+          <section class="sub" aria-labelledby="in-heading">
+            <h2 id="in-heading">Referenced by <span class="eb-subtle eb-num">({{ d.referencedBy.length }})</span></h2>
+            <p class="eb-muted">Foreign keys in other tables pointing at this one.</p>
+            @if (d.referencedBy.length) {
+              <ul role="list" class="rels">
+                @for (r of d.referencedBy; track r.constraintName + r.tableId) {
+                  <li class="rel">
+                    <a [routerLink]="['/catalog/tables', r.tableId]" class="eb-mono strong">{{ r.schema }}.{{ r.table }}</a>
+                    <span class="eb-mono eb-subtle">({{ r.columns.join(', ') }})</span>
+                    <eb-icon name="arrow-right" [size]="14" class="arrow" />
+                    <span class="eb-mono">{{ d.table.name }}({{ r.refColumns.join(', ') }})</span>
+                    <span class="eb-spacer"></span>
+                    <span class="eb-subtle eb-mono small">{{ r.constraintName }}</span>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <eb-empty-state [compact]="true" icon="link" title="No other table references this one" />
+            }
+          </section>
+        }
+        @case ('definition') {
+          <pre class="eb-code">{{ d.viewDefinition }}</pre>
+        }
+        @case ('preview') {
+          <eb-preview-panel [tableId]="d.table.id" />
+        }
+      }
+    </div>
+  }
+</div>

@@ -1,0 +1,166 @@
+<form class="eb-dialog" [formGroup]="form" (ngSubmit)="save()" novalidate aria-labelledby="routine-dialog-title">
+  <div class="eb-dialog__header">
+    <h2 id="routine-dialog-title">{{ editing ? 'Edit routine' : 'New routine' }}</h2>
+  </div>
+
+  <div class="eb-dialog__body eb-stack body">
+    <div class="eb-field">
+      <label for="routine-name">Name</label>
+      <input id="routine-name" class="eb-input" formControlName="name" maxlength="200" autocomplete="off" [attr.aria-invalid]="invalid('name')" aria-describedby="routine-name-error" />
+      @if (invalid('name')) {
+        <span class="eb-field__error" id="routine-name-error">Give the routine a name.</span>
+      }
+    </div>
+
+    <div class="eb-field">
+      <label for="routine-report">Report</label>
+      @if (reports.error()) {
+        <p class="eb-field__error" role="alert">Could not load your reports. Close this and try again.</p>
+      } @else {
+        <select id="routine-report" class="eb-select" formControlName="reportId" [attr.aria-invalid]="invalid('reportId')" aria-describedby="routine-report-error">
+          <option [ngValue]="null" disabled>{{ reports.isLoading() ? 'Loading reports…' : 'Choose a report' }}</option>
+          @for (r of reports.value() ?? []; track r.id) {
+            <option [ngValue]="r.id">{{ r.name }} · {{ r.workspaceName }}</option>
+          }
+          @if (data.routine && !reports.isLoading() && !(reports.value() ?? []).some(isReport(data.routine.reportId))) {
+            <option [ngValue]="data.routine.reportId">{{ data.routine.reportName }}</option>
+          }
+        </select>
+        @if (invalid('reportId')) {
+          <span class="eb-field__error" id="routine-report-error">Choose the report to check.</span>
+        }
+      }
+    </div>
+
+    <fieldset class="group">
+      <legend>When it runs</legend>
+      <div class="row">
+        <div class="eb-field">
+          <label for="routine-frequency">Repeat</label>
+          <select id="routine-frequency" class="eb-select" formControlName="frequency">
+            @for (f of frequencies; track f.value) {
+              <option [ngValue]="f.value">{{ f.label }}</option>
+            }
+          </select>
+        </div>
+        @if (frequency() === 'WEEKLY') {
+          <div class="eb-field">
+            <label for="routine-day">On</label>
+            <select id="routine-day" class="eb-select" formControlName="dayOfWeek">
+              @for (d of days; track d.value) {
+                <option [ngValue]="d.value">{{ d.label }}</option>
+              }
+            </select>
+          </div>
+        }
+        @if (frequency() === 'HOURLY') {
+          <div class="eb-field">
+            <label for="routine-minute">Minutes past the hour</label>
+            <input id="routine-minute" class="eb-input" type="number" min="0" max="59" step="1" formControlName="minute" [attr.aria-invalid]="invalid('minute')" aria-describedby="routine-minute-error" />
+            @if (invalid('minute')) {
+              <span class="eb-field__error" id="routine-minute-error">Enter a minute from 0 to 59.</span>
+            }
+          </div>
+        } @else {
+          <div class="eb-field">
+            <label for="routine-time">At</label>
+            <input id="routine-time" class="eb-input" type="time" formControlName="time" [attr.aria-invalid]="invalid('time')" aria-describedby="routine-time-error" />
+            @if (invalid('time')) {
+              <span class="eb-field__error" id="routine-time-error">Enter a time as HH:mm, for example 09:00.</span>
+            }
+          </div>
+        }
+      </div>
+      <div class="eb-field">
+        <label for="routine-timezone">Time zone</label>
+        <input id="routine-timezone" class="eb-input" formControlName="timezone" list="routine-timezones" autocomplete="off" spellcheck="false" [attr.aria-invalid]="invalid('timezone')" aria-describedby="routine-timezone-error" />
+        <datalist id="routine-timezones">
+          @for (z of zones; track z) {
+            <option [value]="z"></option>
+          }
+        </datalist>
+        @if (invalid('timezone')) {
+          <span class="eb-field__error" id="routine-timezone-error">Enter a time zone, for example Europe/Berlin.</span>
+        }
+      </div>
+      <p class="preview" aria-live="polite" data-test="schedule-preview">{{ preview() }}</p>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Condition</legend>
+      <label class="eb-check">
+        <input type="checkbox" formControlName="hasCondition" />
+        Only alert me when a condition is met
+      </label>
+      @if (!hasCondition()) {
+        <p class="eb-field__hint hint">Without a condition, every run posts its result to your feed.</p>
+      } @else {
+        <div class="row">
+          <div class="eb-field grow">
+            <label for="routine-measure">Measure</label>
+            <select id="routine-measure" class="eb-select" formControlName="measure" [attr.aria-invalid]="invalid('measure')" aria-describedby="routine-measure-status">
+              <option value="" disabled>
+                @if (measures.isLoading()) {
+                  Loading measures…
+                } @else {
+                  Choose a measure
+                }
+              </option>
+              @for (m of measureOptions(); track m.name) {
+                <option [value]="m.name">{{ m.label }}</option>
+              }
+            </select>
+            <span id="routine-measure-status" class="status">
+              @if (measures.isLoading()) {
+                <span class="eb-field__hint"><eb-spinner [size]="10" /> Running the report to find its measures…</span>
+              } @else if (measures.error()) {
+                <span class="eb-field__error">The report could not run, so its measures are unknown.</span>
+              } @else if (reportPicked() && !(measures.value() ?? []).length) {
+                <span class="eb-field__error">This report has no measures to check. Pick another report or leave out the condition.</span>
+              } @else if (invalid('measure')) {
+                <span class="eb-field__error">Choose a measure.</span>
+              }
+            </span>
+          </div>
+          <div class="eb-field">
+            <label for="routine-operator">Alert when it</label>
+            <select id="routine-operator" class="eb-select" formControlName="operator">
+              @for (o of operators; track o.value) {
+                <option [ngValue]="o.value">{{ o.label }}</option>
+              }
+            </select>
+          </div>
+          <div class="eb-field">
+            <label for="routine-threshold">{{ isChange() ? 'Percent' : 'Value' }}</label>
+            <input id="routine-threshold" class="eb-input" type="number" step="any" formControlName="threshold" [attr.aria-invalid]="invalid('threshold')" aria-describedby="routine-threshold-error" />
+            @if (invalid('threshold')) {
+              <span class="eb-field__error" id="routine-threshold-error">Enter a number.</span>
+            }
+          </div>
+        </div>
+        @if (isChange()) {
+          <p class="eb-field__hint hint">Compared with the last successful run. For a drop of more than 10%, choose “change % is below” and enter -10.</p>
+        }
+      }
+    </fieldset>
+
+    <label class="eb-switch">
+      <input type="checkbox" role="switch" formControlName="enabled" />
+      Run on schedule
+    </label>
+
+    @if (error()) {
+      <p class="eb-banner eb-banner--danger form-error" role="alert">{{ error() }}</p>
+    }
+  </div>
+
+  <div class="eb-dialog__footer">
+    <button type="button" class="eb-btn" (click)="ref.close()">Cancel</button>
+    <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving()">
+      @if (saving()) {
+        <eb-spinner [size]="12" />
+      }
+      {{ editing ? 'Save changes' : 'Create routine' }}
+    </button>
+  </div>
+</form>

@@ -1,0 +1,376 @@
+# EasyBi backend
+
+Spring Boot 4.2 / Java 25. Build and test with `./mvnw -B verify` (needs Docker for Testcontainers).
+
+## AI assistant
+
+The AI features (table/column descriptions, "ask a question", "explain this result") are **off by default**.
+When off, every AI endpoint answers `503 AI assistant is not configured` and `GET /api/ai/status` returns
+`{"enabled": false, ...}`.
+
+Configure the assistant with environment variables only. Never put keys in property files or in the repository.
+The API key is never logged, never returned by any endpoint and never put in a URL.
+
+### Properties
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.ai.enabled` | `EASYBI_AI_ENABLED` | `false` | Master switch. When true, invalid settings stop startup with a clear message. |
+| `easybi.ai.provider` | `EASYBI_AI_PROVIDER` | `OPENAI_COMPATIBLE` | `OPENAI`, `GEMINI` or `OPENAI_COMPATIBLE`. |
+| `easybi.ai.base-url` | `EASYBI_AI_BASE_URL` | per provider | Always overrides the preset. Required for `OPENAI_COMPATIBLE`. |
+| `easybi.ai.api-key` | `EASYBI_AI_API_KEY` | none | Required for `OPENAI` and `GEMINI`, optional for `OPENAI_COMPATIBLE`. |
+| `easybi.ai.model` | `EASYBI_AI_MODEL` | none | Required. There is no default model. |
+| `easybi.ai.embedding-model` | `EASYBI_AI_EMBEDDING_MODEL` | none | Reserved; retrieval is lexical and works without it. |
+| `easybi.ai.timeout-seconds` | `EASYBI_AI_TIMEOUT_SECONDS` | `60` | Per-request timeout. A timeout returns 504. |
+| `easybi.ai.max-output-tokens` | `EASYBI_AI_MAX_OUTPUT_TOKENS` | `2048` | Output token limit sent to the provider. |
+| `easybi.ai.temperature` | `EASYBI_AI_TEMPERATURE` | per provider | A number 0–2, or `none` to leave it out. |
+| `easybi.ai.token-limit-param` | `EASYBI_AI_TOKEN_LIMIT_PARAM` | per provider | `MAX_TOKENS`, `MAX_COMPLETION_TOKENS` or `NONE` (OpenAI-style providers). |
+| `easybi.ai.response-format` | `EASYBI_AI_RESPONSE_FORMAT` | per provider | `JSON_OBJECT`, `JSON_SCHEMA` or `NONE`. |
+| `easybi.ai.rate-limit-per-minute` | `EASYBI_AI_RATE_LIMIT_PER_MINUTE` | `30` | AI requests per user per minute; more returns 429. |
+| `easybi.ai.gemini.api-version` | `EASYBI_AI_GEMINI_API_VERSION` | `v1` | Interactions API version path segment (for example `v1beta`). |
+| `easybi.ai.gemini.api-revision` | `EASYBI_AI_GEMINI_API_REVISION` | none | Sent as the `Api-Revision` header when set (for example `2026-05-20`). |
+| `easybi.ai.gemini.thinking-level` | `EASYBI_AI_GEMINI_THINKING_LEVEL` | none | `minimal`, `low`, `medium`, `high` or `xhigh`; left out when unset. |
+| `easybi.ai.descriptions.include-sample-values` | `EASYBI_AI_DESCRIPTIONS_SAMPLE_VALUES` | `false` | Send up to 3 short sample values per visible, unmasked column when describing a table. |
+| `easybi.ai.explain.send-result-data` | `EASYBI_AI_EXPLAIN_SEND_RESULT_DATA` | `true` | Send result rows (already secured for the user) when explaining a result. |
+| `easybi.ai.explain.max-rows` | `EASYBI_AI_EXPLAIN_MAX_ROWS` | `200` | Rows sent when explaining. |
+| `easybi.ai.explain.max-cell-length` | `EASYBI_AI_EXPLAIN_MAX_CELL_LENGTH` | `200` | Characters per cell sent when explaining. |
+| `easybi.ai.ask.max-candidate-tables` | `EASYBI_AI_ASK_MAX_TABLES` | `8` | Catalog tables offered when no dataset fits. |
+| `easybi.ai.ask.max-columns-per-table` | `EASYBI_AI_ASK_MAX_COLUMNS` | `40` | Columns per candidate table. |
+| `easybi.ai.ask.max-candidate-datasets` | `EASYBI_AI_ASK_MAX_DATASETS` | `5` | Datasets offered to the model. |
+| `easybi.ai.ask.repair-rounds` | `EASYBI_AI_ASK_REPAIR_ROUNDS` | `2` | Times the model may fix an answer EasyBi could not use. |
+
+Provider presets (any of them can be overridden by the properties above):
+
+| Provider | Base URL | Auth | Token limit | Temperature | JSON output |
+|---|---|---|---|---|---|
+| `OPENAI` | `https://api.openai.com/v1` | `Authorization: Bearer` | `max_completion_tokens` | left out | `response_format: json_object` |
+| `GEMINI` | `https://generativelanguage.googleapis.com` | `x-goog-api-key` header | `generation_config.max_output_tokens` | left out | `response_format` with JSON schema |
+| `OPENAI_COMPATIBLE` | must be set | Bearer if a key is set | `max_tokens` | `0.2` | `response_format: json_object` |
+
+### OpenAI
+
+```sh
+export EASYBI_AI_ENABLED=true
+export EASYBI_AI_PROVIDER=OPENAI
+export EASYBI_AI_API_KEY="$OPENAI_API_KEY"   # from your secret store
+export EASYBI_AI_MODEL=<an OpenAI chat model you have access to>
+```
+
+Requests go to `POST https://api.openai.com/v1/chat/completions`.
+
+### Google Gemini (Interactions API)
+
+EasyBi uses Gemini's native Interactions API (`POST {base}/{api-version}/interactions`), not the OpenAI
+compatibility layer. There is no default Gemini model; check Google's current model list and pick one.
+
+```sh
+export EASYBI_AI_ENABLED=true
+export EASYBI_AI_PROVIDER=GEMINI
+export EASYBI_AI_API_KEY="$GEMINI_API_KEY"   # sent only as the x-goog-api-key header
+export EASYBI_AI_MODEL=<a Gemini model from the current model list>
+# Optional:
+# export EASYBI_AI_GEMINI_API_VERSION=v1beta
+# export EASYBI_AI_GEMINI_API_REVISION=2026-05-20
+# export EASYBI_AI_GEMINI_THINKING_LEVEL=low
+```
+
+EasyBi sends `store: false`, so interactions are not kept by the provider for later turns.
+
+**API version.** Google documents the Interactions API as generally available on `v1`, but its REST examples use
+`/v1beta/interactions`. EasyBi keeps `v1` as the default. If Gemini answers `404 Not Found` before any call has
+succeeded with `v1`, EasyBi logs one warning suggesting `EASYBI_AI_GEMINI_API_VERSION=v1beta`. It does not switch
+versions by itself; the request fails with 502 `The AI provider rejected the request; check the configured model
+and AI settings`.
+
+**Failed interactions.** A response with `status: "failed"` carries `errors[]` of `{code, message}`. If any code
+looks like a safety block (contains `SAFETY`, `BLOCK`, `PROHIBIT`, `RECITATION`, `SPII` or `HARM`, any case),
+EasyBi answers 422 `The AI provider declined to answer`. Otherwise it answers 502 `The AI provider failed: <code>`,
+where `<code>` is the first error's code reduced to letters, digits, `_`, `.` and `-` (at most 64 characters).
+The error `message` is never returned; it is logged on one line, shortened, with the key removed. A `failed`
+response without errors, a `cancelled` one or one without text is reported as declined.
+
+### Self-hosted model (vLLM or another OpenAI-compatible server)
+
+```sh
+export EASYBI_AI_ENABLED=true
+export EASYBI_AI_PROVIDER=OPENAI_COMPATIBLE
+export EASYBI_AI_BASE_URL=http://vllm.internal:8000/v1
+export EASYBI_AI_MODEL=<the model name the server serves>
+# Only if the server requires a key:
+# export EASYBI_AI_API_KEY="$VLLM_API_KEY"
+```
+
+Requests go to `POST {base-url}/chat/completions`. If the server does not support `response_format`, set
+`EASYBI_AI_RESPONSE_FORMAT=NONE`. EasyBi still reads the first JSON object out of the answer.
+
+### Errors from the provider
+
+| Provider answer | EasyBi answer |
+|---|---|
+| 401 / 403 | 502 `AI provider rejected the credentials` |
+| 429 | 503 `AI provider is rate limiting, try again` |
+| timeout | 504 |
+| 404 (Gemini on `v1`, before any success) | 502, plus one log warning suggesting `v1beta` |
+| safety block, refusal or empty answer | 422 `The AI provider declined to answer` |
+| Gemini `failed` with non-safety error codes | 502 `The AI provider failed: <code>` |
+| output EasyBi cannot read after repairs | 502 |
+
+The provider's response body is never passed on to the caller.
+
+### Background description jobs
+
+Only one AI description job runs at a time. If the application stops while a job is `RUNNING` (restart, crash,
+killed process), the job is marked `FAILED` with `lastError` `Interrupted by restart` when the application is
+ready again. Its progress counters are kept. Start a new job to carry on: it skips tables that already have a
+description.
+
+### Ask and proposed datasets
+
+When no dataset fits a question, `POST /api/ai/ask` may return a `proposedDataset`. Every table alias and field
+name in it is filled in, and they are the names the returned `query` uses. Send the proposal unchanged to
+`POST /api/datasets`, set the new id as `query.datasetId`, and `POST /api/query` runs it.
+
+## Datasets
+
+`POST /api/datasets`, `PUT /api/datasets/{id}` and `POST /api/datasets/validate` take `tables` and an optional
+`fields` list.
+
+- Without `fields` (null), every column becomes a field.
+- In an explicit `fields` list, a field without a `name` gets one from its column, the same way.
+
+Field names must be unique. If a name is already taken, a joined table's field becomes `<alias>_<column>`, for
+example `procdef_name`. If that is taken too, `_2`, `_3` and so on are added. Names given explicitly are kept and
+reserved first, so a generated name never takes one.
+
+If two fields are given the same name explicitly, the request fails with 400. The message names both fields, for
+example `Two fields are named 'name': p.name (wf.procdef) and t.name (wf.task); give them different names`.
+
+## Home, conversations, library, spaces, feed and routines
+
+Added by migration `V10__home_library_feed_routines.sql`. Everything here works with the AI assistant off: asking
+in a conversation then answers `503`, and feed text is EasyBi's own.
+
+Lists that page take `page` (0-based, at most 10000) and `size` (1–100) and answer
+`{"items": [...], "page": 0, "size": 20, "total": 42}`. `q` searches case-insensitively (at most 200 characters).
+
+### Who can see what
+
+- **Conversations, favorites, recents, follows, feed items and routines are private** to the user who owns them.
+  Another user, platform administrators included, gets `404` for them.
+- The **Library** shows only items the caller may read right now: dashboards and reports at the version the caller
+  may open (drafts only for workspace contributors and administrators), published datasets for viewers, the
+  caller's own conversations, and spaces they belong to. Favorites and recents of items the caller can no longer
+  read are hidden, not deleted (they come back if access does).
+- **Routines**: any user who can read a report may create a routine on it. It always runs as its owner, with the
+  owner's row and column security; a routine whose owner lost access fails (and turns itself off after repeated
+  failures).
+- The **insight engine** runs every followed report as the follower. Feed text and numbers come only from that
+  user's own query result.
+- Conversations store questions and the assistant's drafts (query JSON, visual, explanation), never result rows.
+  Follow-up questions send earlier questions and their query JSON to the model, never rows.
+
+### Endpoints
+
+| Method and path | Body / parameters | Answer |
+|---|---|---|
+| `GET /api/home` | | `displayName`, `greeting` (Good morning/afternoon/evening in `easybi.timezone`), `aiEnabled`, `suggestedQuestions` (≤6, from readable datasets and visible fields), `recentConversations` (≤5), `favorites` (≤8), `recentItems` (≤8), `feedPreview` (≤5), `unreadFeedCount`, `spaces` (≤6, favorites first) |
+| `GET /api/conversations` | `q`, `archived` (false), `page`, `size` | page of conversation summaries, newest activity first |
+| `GET /api/conversations/{id}` | | conversation with messages |
+| `POST /api/conversations` | `{"workspaceId", "question", "datasetId"?, "run"?}` | `201` conversation; the title is the first question (one line, ≤80 characters) |
+| `POST /api/conversations/{id}/messages` | `{"question", "datasetId"?, "run"?}` | `200` conversation |
+| `PATCH /api/conversations/{id}` | `{"title"?, "archived"?}` | `200` conversation |
+| `DELETE /api/conversations/{id}` | | `204` |
+| `GET /api/library` | `tab` (`all`, `recent`, `favorites`, `shared`), `type`, `q`, `workspaceId`, `page`, `size` | page of library items |
+| `PUT` / `DELETE /api/favorites/{type}/{id}` | type `DASHBOARD`, `REPORT`, `DATASET`, `CONVERSATION`, `SPACE` | `204`; `404` if the item is not readable |
+| `GET /api/workspaces` | | adds `color`, `icon`, `memberCount`, `datasetCount`, `reportCount`, `dashboardCount` (counts of what the caller may read), `myRole`, `favorite`, `updatedAt` |
+| `GET /api/workspaces/appearance` | | `{"colors": [...], "icons": [...]}` |
+| `POST /api/workspaces` | adds optional `color`, `icon` | as before |
+| `PUT /api/workspaces/{id}` | `{"name", "description"?, "color"?, "icon"?}` | `204`; workspace administrators only |
+| `GET /api/follows` | | followed reports the caller can still read |
+| `PUT` / `DELETE /api/follows/reports/{id}` | | `204` |
+| `GET /api/feed` | `before` (item id), `limit` (20, ≤100), `unreadOnly` | `{"items": [...], "nextBefore"}` |
+| `GET /api/feed/unread-count` | | `{"count"}` |
+| `POST /api/feed/{id}/read` | | `204` |
+| `POST /api/feed/read-all` | | `{"updated"}` |
+| `POST /api/feed/refresh` | | `{"checked", "created"}`; `429` if refreshed less than the minimum interval ago |
+| `GET` / `POST /api/routines` | routine request | list / `201` routine |
+| `GET` / `PUT` / `DELETE /api/routines/{id}` | routine request | routine / routine / `204` |
+| `POST /api/routines/{id}/run` | | the run |
+| `GET /api/routines/{id}/runs` | `limit` (50, ≤100) | runs, newest first |
+
+Opening a dashboard, report or dataset (`GET /api/dashboards/{id}`, `/api/reports/{id}`, `/api/datasets/{id}`)
+records it in the caller's recents (the last 200 are kept).
+
+### Feed items
+
+- `METRIC_CHANGE`: for a report whose only dimension has a time grain, the last complete period is compared with
+  the one before; a change of at least `easybi.feed.change-threshold-pct` makes an item. Other reports are
+  compared with the value at the previous check.
+- `METRIC_RECORD`: the last complete period is the highest or lowest of at least four periods.
+- `ROUTINE_ALERT` (condition met, or routine turned off after failures) and `ROUTINE_DIGEST` (routine without a
+  condition).
+- `DAILY_BRIEFING`: at most one per user and day, listing that day's updates.
+
+The same finding never makes a second item. With the assistant on, the body is a short AI narrative
+(`aiGenerated: true`); if it is off or fails, EasyBi writes the facts itself.
+
+### Properties
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.timezone` | `EASYBI_TIMEZONE` | server zone | Zone for greetings, "today", daily jobs and routines without a timezone. |
+| `easybi.scheduler.enabled` | `EASYBI_SCHEDULER_ENABLED` | `true` | Turns off every background job (cleanup, insights, routines). |
+| `easybi.conversations.retention-days` | `EASYBI_CONVERSATION_RETENTION_DAYS` | `180` | Conversations without activity for longer are deleted. |
+| `easybi.conversations.cleanup-cron` | `EASYBI_CONVERSATION_CLEANUP_CRON` | `0 15 3 * * *` | When that cleanup runs. |
+| `easybi.feed.insights-cron` | `EASYBI_FEED_INSIGHTS_CRON` | `0 0 6 * * *` | When followed reports are checked. |
+| `easybi.feed.change-threshold-pct` | `EASYBI_FEED_CHANGE_THRESHOLD_PCT` | `10` | Smallest change, in percent, worth an item. |
+| `easybi.feed.refresh-min-interval-seconds` | `EASYBI_FEED_REFRESH_MIN_INTERVAL_SECONDS` | `300` | Minimum time between manual refreshes per user. |
+| `easybi.feed.max-follows-per-user` | `EASYBI_FEED_MAX_FOLLOWS_PER_USER` | `100` | More follows answer `409`. |
+| `easybi.feed.retention-days` | `EASYBI_FEED_RETENTION_DAYS` | `90` | Older feed items are deleted. |
+| `easybi.feed.cleanup-cron` | `EASYBI_FEED_CLEANUP_CRON` | `0 30 3 * * *` | When that cleanup runs. |
+| `easybi.routines.max-per-user` | `EASYBI_ROUTINES_MAX_PER_USER` | `20` | More routines answer `409`. |
+| `easybi.routines.max-consecutive-failures` | `EASYBI_ROUTINES_MAX_FAILURES` | `5` | A routine failing this many times in a row is turned off. |
+| `easybi.routines.poll-millis` | `EASYBI_ROUTINES_POLL_MILLIS` | `60000` | How often due routines are looked for. |
+| `easybi.routines.initial-delay-millis` | `EASYBI_ROUTINES_INITIAL_DELAY_MILLIS` | `60000` | Delay before the first look after startup. |
+
+Due routines are claimed with `FOR UPDATE SKIP LOCKED`, so several instances never run the same routine twice.
+The manual feed refresh limit is kept in memory per instance.
+
+## Data sources (connections)
+
+Every data source is a **connection** (`/api/connections`, platform and data administrators only). Its `key`
+(`[a-z][a-z0-9_]{0,39}`, derived from the name when not given) is the first segment of every canonical id
+(`key/schema/table/column`). The source configured with `easybi.source.*` is registered at startup as the
+connection with key `easybi.source.id` (origin `PROPERTIES`: only its name and status can change through the API;
+its catalog is kept as it was). Without `easybi.source.url` the application starts without it.
+
+| Type | Category | Capabilities | How data is read |
+|---|---|---|---|
+| `POSTGRESQL` | DATABASE | LIVE_QUERY | Live queries on a small read-only pool |
+| `MYSQL` (also MariaDB, `serverFlavor`) | DATABASE | LIVE_QUERY | Live queries, MySQL Connector/J |
+| `SQLSERVER` (also Azure SQL) | DATABASE | LIVE_QUERY | Live queries, Microsoft JDBC driver |
+| `CSV` | FILE | IMPORT | Uploaded, loaded into the managed data store |
+| `EXCEL` (.xlsx) | FILE | IMPORT | Uploaded, loaded into the managed data store |
+| `REST_API` (JSON) | ONLINE | IMPORT, REFRESH_SCHEDULE | Fetched, loaded into the managed data store |
+
+`GET /api/connections/types` describes each type's settings (`fields`) and the per-table settings of imports
+(`tableFields`) as `{name, label, kind, required, defaultValue, help, options, secret, showWhen, advanced, min,
+max}`; `kind` is `text`, `textarea`, `number`, `password`, `select`, `boolean`, `list`, `keyvalue` or `file`.
+
+### Settings per type
+
+- **POSTGRESQL**: `host`, `port` (5432), `database`, `username`, `password` (secret), `sslMode`
+  (`disable` .. `verify-full`, default `prefer`).
+- **MYSQL**: `serverFlavor` (`MYSQL`/`MARIADB`), `host`, `port` (3306), `database` (also the only schema scanned
+  unless `includeSchemas` is set), `username`, `password`, `sslMode` (`DISABLED`, `PREFERRED`, `REQUIRED`,
+  `VERIFY_CA`, `VERIFY_IDENTITY`), `allowPublicKeyRetrieval`. `LOAD DATA LOCAL` and multi-statements are off.
+- **SQLSERVER**: `host`, `port` (1433), `database`, `username`, `password`, `encrypt` (`true`/`false`/`strict`),
+  `trustServerCertificate`. Sessions use `applicationIntent=ReadOnly`.
+- Every database also has `includeSchemas`, `excludeSchemas` (SQL LIKE patterns), `maxConnections` (4, 1–32) and
+  `statementTimeoutSeconds` (120, 1–3600).
+- **CSV** tables: `delimiter` (`auto`, `,`, `;`, tab, `|`), `hasHeader`, `encoding` (UTF-8, UTF-16,
+  ISO-8859-1, windows-1252, windows-1251; a BOM wins), `quoteChar`, `decimalSeparator` (`.`/`,`), `dateFormats`
+  (Java patterns tried in order), `skipRows`, `invalidValues` (`FAIL` or `NULL`).
+- **EXCEL** tables: `sheet` (default: first), `hasHeader`, `range` (`B3:H200`, `B3:H`, `B3`), `dateFormats`,
+  `invalidValues`. Only `.xlsx` (Excel 2007+) is supported; an `.xls` upload is refused with a message to save it
+  as `.xlsx` or `.csv`. Workbooks are read with POI's streaming reader and zip-bomb limits (inflate ratio ≥ 1 %,
+  entries ≤ 1 GB).
+- **REST_API** connection: `baseUrl`, `authType` (`NONE`, `BEARER` + `token`, `BASIC` + `username`/`password`,
+  `API_KEY` + `apiKeyName`/`apiKeyPlacement` `HEADER`|`QUERY`/`apiKey`), `headers`, `timeoutSeconds` (30),
+  `maxPages` (100). Tables: `path`, `method` (`GET`/`POST` + JSON `body`), `queryParams`, `recordsPath`
+  (JSONPath, default `$`), `pagination` (`NONE`, `PAGE_NUMBER` with `pageParam`/`startPage`/`pageSizeParam`,
+  `OFFSET_LIMIT` with `offsetParam`/`limitParam`/`pageSize`, `CURSOR` with `cursorPath`/`cursorParam`,
+  `LINK_HEADER`). Nested objects are flattened (`customer.name` → column `customer_name`); arrays are stored as
+  JSON text. Columns are inferred from the first page; later new keys are ignored.
+
+### Secrets
+
+Passwords, tokens and API keys are encrypted with AES-256-GCM (random IV, the connection key as associated data)
+using `EASYBI_SECRET_KEY` (base64 of 32 bytes: `openssl rand -base64 32`). Each stored value records the key id
+(first 16 hex characters of the key's SHA-256), so a rotation can re-encrypt later. Startup fails with a clear
+message when connections have secrets and no key, or a different key, is configured. Secrets are write-only: no
+API returns them (responses show `secretsSet: {"password": true}`), they are never logged, and audit events list
+only the names of changed secrets. On update, leave a secret out to keep it, or list it in `clearSecrets`.
+
+### Live databases
+
+Each connection gets its own lazy Hikari pool (read-only sessions, statement timeout, `maxConnections`), closed
+when the connection is updated, disabled or deleted. Queries are generated per SQL dialect (quoting, `LIMIT` or
+`TOP`, case-insensitive `CONTAINS`/`STARTS_WITH` with escaped wildcards, time grains with Monday weeks, relative
+dates, masking, boolean literals, emulated `NULLS LAST`, typed parameters). Row and column security is applied
+the same way on every engine. All tables of a dataset must come from one connection (400 otherwise).
+
+Tests: PostgreSQL, MySQL 8.4 and MariaDB 11 run in Testcontainers on every `verify`. The SQL Server image is
+x86-64 only, so `SqlServerConnectorIT` runs only with `-Deasybi.it.sqlserver=true` (on x86-64 CI); the SQL it
+generates is unit-tested (`DialectSqlTest`) on every build.
+
+### Imported sources and the managed data store
+
+CSV, Excel and API data is loaded into the **managed data store**, a PostgreSQL database EasyBi owns
+(`easybi.datastore.url`), one schema `conn_<key>` per connection. A load streams rows with `COPY` into a new
+table and swaps it in within one transaction, so readers see the old or the new data and a failed load changes
+nothing. Queries on imported data use a separate read-only pool (optionally a separate account,
+`easybi.datastore.read-username`, granted `SELECT` after each load). After a successful load the connection's
+catalog is rescanned. Uploaded files live in `easybi.connectors.files.temp-dir` only until imported (or
+`upload-ttl-minutes`); originals are never kept and leftovers are deleted at startup.
+
+Upload flow: `POST /api/connections/{id}/files` (multipart part `file`) → `{uploadId, fileName, sizeBytes, sheets,
+preview: {columns: [{name, sourceName, type, format, nullable}], rows, detected}, previewError}` →
+optionally `POST .../files/{uploadId}/preview {options}` → `POST .../files/{uploadId}/import {tableName,
+options, columns: [{sourceName, name, type, format, skip}]}` → `202` run. Column types: `INTEGER`, `NUMBER`,
+`DATE`, `TIMESTAMP`, `BOOLEAN`, `TEXT`. Uploading again under the same `tableName` replaces the table.
+
+APIs: `POST /{id}/api-preview {request}` and `POST /{id}/api-import {tableName, request, columns, schedule}`.
+Refresh schedules (`GET`/`PUT /{id}/tables/{table}/schedule` with `{frequency: MANUAL|HOURLY|DAILY|WEEKLY, time:
+"HH:mm", day: "MONDAY"}`, in `easybi.timezone`) apply to API tables. Due refreshes are claimed with
+`FOR UPDATE SKIP LOCKED`, every load is recorded (`GET /{id}/runs`, `GET /{id}/runs/{runId}`), and a failed
+refresh adds a `DATA_REFRESH_FAILED` item to the table owner's feed. `POST /{id}/tables/{table}/refresh` reloads
+an API table now; `DELETE /{id}/tables/{table}[?force=true]` drops it (409 while datasets use it).
+
+### SSRF protection
+
+API requests may only use `http`/`https`, no credentials in the URL, and never reach loopback, link-local
+(including `169.254.169.254`), private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7), multicast or reserved
+addresses, unless the host is listed in `easybi.connectors.api.allowed-hosts` (`api.corp.example`,
+`*.corp.example`) or `easybi.connectors.api.allow-private-networks=true`. Redirects are followed manually (at most
+`max-redirects`), each target is checked again, and credentials are never sent to another host. Responses are
+capped at `max-response-mb`. Limitation: the check resolves the host before the request, so a DNS name that
+changes its answer between the check and the connection (DNS rebinding) is not caught; use `allowed-hosts`
+style egress rules in the network for strict environments.
+
+### Properties
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.secrets.key` | `EASYBI_SECRET_KEY` | none | Base64 32-byte key for connection secrets. |
+| `easybi.datastore.url` | `EASYBI_DATASTORE_URL` | none | PostgreSQL JDBC URL of the managed data store; blank disables file and API connections. |
+| `easybi.datastore.username` / `password` | `EASYBI_DATASTORE_USERNAME` / `_PASSWORD` | none | Owner account (creates schemas and tables). |
+| `easybi.datastore.read-username` / `read-password` | `EASYBI_DATASTORE_READ_USERNAME` / `_PASSWORD` | none | Optional query account. |
+| `easybi.datastore.max-pool-size` | `EASYBI_DATASTORE_MAX_POOL` | `4` | Read pool size. |
+| `easybi.datastore.statement-timeout-seconds` | `EASYBI_DATASTORE_STATEMENT_TIMEOUT` | `120` | Query timeout on imported data. |
+| `spring.servlet.multipart.max-file-size`, `easybi.connectors.files.max-upload-mb` | `EASYBI_UPLOAD_MAX_MB` | `100` | Upload limit (413 above it). |
+| `easybi.connectors.files.temp-dir` | `EASYBI_UPLOAD_TEMP_DIR` | `<java.io.tmpdir>/easybi-uploads` | Where uploads wait. |
+| `easybi.connectors.files.upload-ttl-minutes` | `EASYBI_UPLOAD_TTL_MINUTES` | `60` | Unimported uploads are deleted after this. |
+| `easybi.connectors.imports.max-rows` | `EASYBI_IMPORT_MAX_ROWS` | `5000000` | Rows per load; more fails the load. |
+| `easybi.connectors.imports.max-columns` | `EASYBI_IMPORT_MAX_COLUMNS` | `1000` | Columns per table. |
+| `easybi.connectors.imports.sample-rows` | `EASYBI_IMPORT_SAMPLE_ROWS` | `1000` | Rows read to infer types. |
+| `easybi.connectors.imports.preview-rows` | `EASYBI_IMPORT_PREVIEW_ROWS` | `50` | Rows in a preview. |
+| `easybi.connectors.api.allowed-hosts` | `EASYBI_API_ALLOWED_HOSTS` | none | Comma-separated hosts allowed even on private networks. |
+| `easybi.connectors.api.allow-private-networks` | `EASYBI_API_ALLOW_PRIVATE_NETWORKS` | `false` | Turns the private-network check off. |
+| `easybi.connectors.api.max-response-mb` | `EASYBI_API_MAX_RESPONSE_MB` | `20` | Per response. |
+| `easybi.connectors.api.max-pages` | `EASYBI_API_MAX_PAGES` | `1000` | Server-wide page cap (the connection's `maxPages` applies too). |
+| `easybi.connectors.api.max-redirects` | `EASYBI_API_MAX_REDIRECTS` | `5` | Redirects followed. |
+| `easybi.connectors.refresh.poll-millis` | `EASYBI_REFRESH_POLL_MILLIS` | `60000` | How often due refreshes are looked for. |
+
+### Development setup
+
+Create the managed data store database next to the platform database (LOCAL ONLY values, see
+`application-dev.properties`):
+
+```sh
+psql "postgresql://easybi:easybi-local@localhost:55532/easybi" -c "create database easybi_data"
+```
+
+The dev profile sets `EASYBI_DATASTORE_URL=jdbc:postgresql://localhost:55532/easybi_data` and a LOCAL ONLY
+`EASYBI_SECRET_KEY`. In any other environment generate a key with `openssl rand -base64 32` and keep it in your
+secret store; losing it means re-entering every connection secret.

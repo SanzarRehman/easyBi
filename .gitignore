@@ -1,0 +1,11 @@
+# OS / editors
+.DS_Store
+.specstory/
+.idea/
+
+# Server-only deploy state (secrets!)
+deploy/.env
+deploy/.deployed-commit
+backups/
+
+*.log

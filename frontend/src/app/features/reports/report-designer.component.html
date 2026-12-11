@@ -1,0 +1,198 @@
+@if (report.error() || dataset.error(); as error) {
+  <div class="eb-page">
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="report" title="Not found" message="The report or its dataset does not exist, or you have no access to it.">
+        <a routerLink="/reports" class="eb-btn">All reports</a>
+      </eb-empty-state>
+    } @else {
+      <eb-error-state [error]="error" title="Could not open the designer" (retry)="report.reload(); dataset.reload()" />
+    }
+  </div>
+} @else if (!reportId() && !datasetId()) {
+  <div class="eb-page">
+    <eb-empty-state icon="layers" title="Choose a dataset first" message="Reports are built on a dataset. Open one from the Reports or Datasets page.">
+      <a routerLink="/reports" class="eb-btn eb-btn--primary">Reports</a>
+      <a routerLink="/datasets" class="eb-btn">Datasets</a>
+    </eb-empty-state>
+  </div>
+} @else if (!draft() || !dataset.value()) {
+  <div class="eb-page"><eb-skeleton [rows]="8" /></div>
+} @else {
+  @let d = draft()!;
+  @let ds = dataset.value()!;
+  <div class="designer" cdkDropListGroup>
+    <header class="bar">
+      <a class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [routerLink]="reportId() ? ['/reports', reportId()] : '/reports'" aria-label="Back">
+        <eb-icon name="arrow-left" [size]="16" />
+      </a>
+      <label for="report-name" class="eb-visually-hidden">Report name</label>
+      <input id="report-name" class="eb-input name" [value]="d.name" (input)="setName($any($event.target).value)" [readOnly]="!canEdit()" maxlength="200" />
+      <span class="eb-subtle ds eb-truncate" [title]="ds.name"><eb-icon name="layers" [size]="12" /> {{ ds.name }}</span>
+      @if (report.value(); as r) {
+        @if (r.publishedVersionNo) {
+          <span class="eb-badge eb-badge--success">Published v{{ r.publishedVersionNo }}</span>
+        } @else {
+          <span class="eb-badge">Draft</span>
+        }
+        <span class="eb-subtle eb-num">v{{ r.latestVersionNo }}</span>
+      }
+      @if (dirty()) {
+        <span class="eb-badge eb-badge--warning" data-test="unsaved">Unsaved changes</span>
+      }
+      <span class="eb-spacer"></span>
+      <eb-ai-slot [ask]="askContext()" [explain]="explainTarget()" />
+      @if (reportId()) {
+        <button type="button" class="eb-btn eb-btn--sm" (click)="versions()"><eb-icon name="history" [size]="14" /> Versions</button>
+        @if (canEdit()) {
+          <button type="button" class="eb-btn eb-btn--sm" (click)="duplicate()"><eb-icon name="copy" [size]="14" /> Duplicate</button>
+        }
+      }
+      @if (canEdit()) {
+        <button type="button" class="eb-btn eb-btn--sm" [class.eb-btn--primary]="!canAdmin()" (click)="save()" [disabled]="saving() || (!dirty() && !!reportId()) || !d.name.trim()">
+          @if (saving()) {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="save" [size]="14" />
+          }
+          Save
+        </button>
+        @if (canAdmin()) {
+          <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" (click)="publish()" [disabled]="saving() || !d.name.trim()">
+            <eb-icon name="upload" [size]="14" /> {{ dirty() || !reportId() ? 'Save and publish' : 'Publish' }}
+          </button>
+        }
+      }
+    </header>
+
+    @if (fromAi()) {
+      <div class="eb-banner eb-banner--ai readonly" role="status" data-test="ai-draft-banner">
+        <eb-icon name="sparkles" />
+        <div class="eb-banner__body"><strong>AI-generated draft.</strong> Check the fields, filters and visual before you save. Nothing is saved yet.</div>
+      </div>
+    }
+    @if (!canEdit()) {
+      <div class="eb-banner readonly" role="status">
+        <eb-icon name="lock" />
+        <div class="eb-banner__body">You can view this report. Editing needs the Contributor or Admin role in its workspace.</div>
+      </div>
+    }
+
+    <div class="panes">
+      <aside class="pane left" aria-label="Fields">
+        <h2 class="pane__title">Fields</h2>
+        <eb-field-list [dataset]="ds" [wells]="specs()" (pick)="pickField($event)" />
+      </aside>
+
+      <section class="canvas" aria-label="Visual">
+        <div class="eb-card visual-card">
+          @if (chartTitle(); as title) {
+            <h2 class="chart-title">{{ title }}</h2>
+          }
+          <div class="chart-area" [attr.aria-busy]="run().running">
+            @if (run().error; as err) {
+              <eb-error-state [error]="err" title="The query failed" [retryable]="false" />
+            } @else {
+              <eb-chart [visual]="visual()" [result]="query() ? run().result : null" [loading]="run().running" [placeholder]="placeholder()" />
+            }
+          </div>
+        </div>
+        @if (problems().length) {
+          <div class="eb-banner eb-banner--danger" role="alert">
+            <eb-icon name="alert" />
+            <div class="eb-banner__body">
+              @for (p of problems(); track p) {
+                <div>{{ p }}</div>
+              }
+            </div>
+          </div>
+        }
+        @if (query() && run().result) {
+          <eb-result-notes [result]="run().result" />
+        }
+      </section>
+
+      <aside class="pane right" aria-label="Visual settings">
+        <eb-tabs [tabs]="tabs" [(selected)]="tab" label="Visual settings" idPrefix="designer" />
+        @if (tab() === 'build') {
+          <div class="pane__body" role="tabpanel" id="designer-panel-build" aria-labelledby="designer-tab-build">
+            <h3 class="sub" id="visual-type-label">Visual</h3>
+            <div class="types" role="radiogroup" aria-labelledby="visual-type-label">
+              @for (t of visualTypes; track t) {
+                <button
+                  type="button"
+                  role="radio"
+                  class="type"
+                  [attr.aria-checked]="t === d.type"
+                  [attr.aria-label]="visualLabels[t]"
+                  [title]="visualLabels[t]"
+                  [disabled]="!canEdit()"
+                  (click)="setType(t)"
+                >
+                  <eb-icon [name]="visualIcons[t]" [size]="18" />
+                </button>
+              }
+            </div>
+
+            @for (spec of specs(); track spec.id) {
+              <eb-well
+                [spec]="spec"
+                [items]="d.options.wells[spec.id]"
+                [fields]="ds.fields"
+                (dropped)="drop($event)"
+                (changed)="changeItem(spec.id, $event)"
+                (remove)="removeItem(spec.id, $event)"
+                (move)="moveItem(spec.id, $event)"
+              />
+            }
+
+            <h3 class="sub">Filters <span class="eb-subtle eb-num">{{ d.filters.length }}</span></h3>
+            <div class="filters">
+              @for (f of d.filters; track $index; let i = $index) {
+                <div class="filter-card">
+                  <eb-filter-editor [fields]="filterFields()" [filter]="f" (filterChange)="setFilter(i, $event)" (remove)="removeFilter(i)" [datasetId]="ds.id" [fieldLocked]="true" />
+                </div>
+              }
+              <label for="add-filter" class="eb-visually-hidden">Add a filter on a field</label>
+              <select id="add-filter" class="eb-select eb-input--sm" (change)="addFilter($any($event.target).value); $any($event.target).value = ''" [disabled]="!canEdit()">
+                <option value="" selected>+ Add a filter…</option>
+                @for (f of filterFields(); track f.name) {
+                  <option [value]="f.name">{{ f.label }}</option>
+                }
+              </select>
+            </div>
+
+            <h3 class="sub">Sort and limit</h3>
+            <div class="sorts">
+              @for (s of d.sort; track $index; let i = $index) {
+                <div class="sort-row">
+                  <label class="eb-visually-hidden" [for]="'sort-' + i">Sort by</label>
+                  <select class="eb-select eb-input--sm" [id]="'sort-' + i" [value]="s.field" (change)="setSort(i, { field: $any($event.target).value })">
+                    @for (c of sortChoices(); track c.value) {
+                      <option [value]="c.value" [selected]="c.value === s.field">{{ c.label }}</option>
+                    }
+                  </select>
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--icon" (click)="setSort(i, { direction: s.direction === 'DESC' ? 'ASC' : 'DESC' })"
+                    [attr.aria-label]="s.direction === 'DESC' ? 'Descending, switch to ascending' : 'Ascending, switch to descending'">
+                    <eb-icon [name]="s.direction === 'DESC' ? 'sort-desc' : 'sort-asc'" [size]="14" />
+                  </button>
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="removeSort(i)" aria-label="Remove sort"><eb-icon name="x" [size]="14" /></button>
+                </div>
+              }
+              @if (sortChoices().length > d.sort.length && canEdit()) {
+                <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="addSort()"><eb-icon name="plus" [size]="14" /> Add sort</button>
+              }
+              <div class="eb-field">
+                <label for="row-limit">Row limit</label>
+                <input id="row-limit" class="eb-input eb-input--sm" type="number" min="1" [max]="maxLimit" [placeholder]="'' + defaultLimit" [value]="d.limit ?? ''" (change)="setLimit($any($event.target).value)" [readOnly]="!canEdit()" />
+              </div>
+            </div>
+          </div>
+        } @else {
+          <div class="pane__body" role="tabpanel" id="designer-panel-format" aria-labelledby="designer-tab-format">
+            <eb-format-panel [type]="d.type" [options]="d.options" [series]="series()" [palette]="palette()" (optionsChange)="setOptions($event)" />
+          </div>
+        }
+      </aside>
+    </div>
+  </div>
+}

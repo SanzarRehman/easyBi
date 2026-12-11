@@ -1,0 +1,69 @@
+<div class="eb-page">
+  <eb-page-header title="Dashboards" subtitle="Report tiles, text and shared filters on one page.">
+    @if (creatable().length) {
+      <button actions type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New dashboard</button>
+    }
+  </eb-page-header>
+
+  <div class="toolbar">
+    <eb-workspace-switcher inputId="dash-ws-switcher" (loaded)="workspaces.set($event)" />
+    <div class="search">
+      <label for="dash-search" class="eb-visually-hidden">Search dashboards</label>
+      <eb-icon name="search" class="lead" />
+      <input id="dash-search" class="eb-input" type="search" placeholder="Search dashboards" [value]="search()" (input)="search.set($any($event.target).value)" />
+    </div>
+  </div>
+
+  <div class="eb-card eb-card--flush">
+    <div class="eb-card__body">
+      @if (dashboards.error()) {
+        <div class="pad"><eb-error-state [error]="dashboards.error()" title="Could not load dashboards" (retry)="dashboards.reload()" /></div>
+      } @else if (!dashboards.value()) {
+        <div class="pad"><eb-skeleton [rows]="5" /></div>
+      } @else if (!dashboards.value()!.length) {
+        <eb-empty-state icon="dashboard" [title]="search() ? 'No dashboards match' : 'No dashboards yet'"
+          [message]="creatable().length ? 'Create one and add report tiles to it.' : 'Published dashboards of your workspaces appear here.'">
+          @if (creatable().length && !search()) {
+            <button type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New dashboard</button>
+          }
+        </eb-empty-state>
+      } @else {
+        <div class="eb-table-wrap">
+          <table class="eb-table">
+            <caption class="eb-visually-hidden">Dashboards</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Workspace</th>
+                <th scope="col" class="is-num">Tiles</th>
+                <th scope="col">Status</th>
+                <th scope="col">Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (d of dashboards.value(); track d.id) {
+                <tr>
+                  <td>
+                    <a class="name" [routerLink]="['/dashboards', d.id]"><eb-icon name="dashboard" [size]="14" />{{ d.name }}</a>
+                    @if (d.description) {
+                      <div class="eb-subtle desc" [title]="d.description">{{ d.description }}</div>
+                    }
+                  </td>
+                  <td>{{ d.workspaceName }}</td>
+                  <td class="is-num">{{ d.tileCount }}</td>
+                  <td>
+                    <span class="eb-badge" [class.eb-badge--success]="d.publishedVersionNo !== null">{{ status(d) }}</span>
+                    @if (d.publishedVersionNo !== null && d.unpublishedChanges) {
+                      <span class="eb-badge eb-badge--warning">Unpublished changes</span>
+                    }
+                  </td>
+                  <td [title]="d.updatedAt | ebDateTime">{{ d.updatedAt | ebAgo }} by {{ d.updatedBy }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</div>

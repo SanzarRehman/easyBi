@@ -1,0 +1,214 @@
+{
+  "realm": "easybi",
+  "enabled": true,
+  "displayName": "EasyBi (local development)",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "PLATFORM_ADMIN",
+        "description": "EasyBi PLATFORM_ADMIN"
+      },
+      {
+        "name": "DATA_ADMIN",
+        "description": "EasyBi DATA_ADMIN"
+      },
+      {
+        "name": "DATA_STEWARD",
+        "description": "EasyBi DATA_STEWARD"
+      },
+      {
+        "name": "BI_DEVELOPER",
+        "description": "EasyBi BI_DEVELOPER"
+      },
+      {
+        "name": "ANALYST",
+        "description": "EasyBi ANALYST"
+      },
+      {
+        "name": "VIEWER",
+        "description": "EasyBi VIEWER"
+      },
+      {
+        "name": "AUDITOR",
+        "description": "EasyBi AUDITOR"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "regions",
+      "subGroups": [
+        {
+          "name": "NORTH"
+        },
+        {
+          "name": "SOUTH"
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "easybi-web",
+      "name": "EasyBi",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "easybi-dev-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:8090/login/oauth2/code/keycloak",
+        "http://localhost:4200/login/oauth2/code/keycloak"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*##http://localhost:8090/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "claim.name": "groups",
+            "full.path": "true"
+          }
+        },
+        {
+          "name": "branch",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "user.attribute": "branch",
+            "claim.name": "branch",
+            "multivalued": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "bi.admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "bi.admin@easybi.local",
+      "firstName": "Bina",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Password-123!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "PLATFORM_ADMIN",
+        "DATA_ADMIN"
+      ],
+      "groups": []
+    },
+    {
+      "username": "north.analyst",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "north.analyst@easybi.local",
+      "firstName": "Nora",
+      "lastName": "North",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Password-123!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ANALYST"
+      ],
+      "groups": [
+        "/regions/NORTH"
+      ],
+      "attributes": {
+        "branch": [
+          "B001",
+          "B002"
+        ]
+      }
+    },
+    {
+      "username": "south.viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "south.viewer@easybi.local",
+      "firstName": "Sam",
+      "lastName": "South",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Password-123!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "VIEWER"
+      ],
+      "groups": [
+        "/regions/SOUTH"
+      ],
+      "attributes": {
+        "branch": [
+          "B101"
+        ]
+      }
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"branch\", \"displayName\": \"Branch\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": true}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

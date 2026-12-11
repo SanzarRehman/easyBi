@@ -1,0 +1,8 @@
+// Global styles: font, CDK structural styles, then the EasyBi token and component layers.
+@use '@angular/cdk' as cdk;
+@use './styles/tokens';
+@use './styles/base';
+@use './styles/components';
+
+@include cdk.overlay();
+@include cdk.a11y-visually-hidden();

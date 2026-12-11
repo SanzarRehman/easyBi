@@ -1,0 +1,83 @@
+<div class="eb-page">
+  <eb-page-header title="Datasets" subtitle="Business-friendly views of the source data: joined tables, named fields, measures. Reports are built on them.">
+    @if (canCreate()) {
+      <a actions class="eb-btn eb-btn--primary" routerLink="/datasets/new" [queryParams]="{ workspaceId: context.current() }">
+        <eb-icon name="plus" [size]="14" /> New dataset
+      </a>
+    }
+  </eb-page-header>
+
+  <div class="eb-card eb-card--flush">
+    <div class="toolbar">
+      <eb-workspace-switcher inputId="ds-workspace" (loaded)="workspaces.set($event)" />
+      <label for="ds-search" class="eb-visually-hidden">Search datasets</label>
+      <input id="ds-search" class="eb-input search" type="search" placeholder="Search datasets…" (input)="onSearch($any($event.target).value)" />
+    </div>
+    <div class="eb-card__body">
+      @if (datasets.error()) {
+        <div class="pad"><eb-error-state [error]="datasets.error()" title="Could not load datasets" (retry)="datasets.reload()" /></div>
+      } @else if (!datasets.value()) {
+        <div class="pad"><eb-skeleton [rows]="5" /></div>
+      } @else if (!datasets.value()!.length) {
+        <eb-empty-state
+          icon="layers"
+          [title]="query() ? 'No datasets match “' + query() + '”' : 'No datasets yet'"
+          [message]="canCreate() ? 'A dataset joins catalog tables and names their fields so anyone can build reports.' : 'Published datasets of your workspaces appear here.'"
+        >
+          @if (canCreate() && !query()) {
+            <a class="eb-btn eb-btn--primary" routerLink="/datasets/new" [queryParams]="{ workspaceId: context.current() }">
+              <eb-icon name="plus" [size]="14" /> New dataset
+            </a>
+          }
+        </eb-empty-state>
+      } @else {
+        <div class="eb-table-wrap">
+          <table class="eb-table">
+            <caption class="eb-visually-hidden">Datasets</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Workspace</th>
+                <th scope="col">Status</th>
+                @if (isCatalogReader()) {
+                  <th scope="col">Base table</th>
+                }
+                <th scope="col" class="is-num">Tables</th>
+                <th scope="col" class="is-num">Fields</th>
+                <th scope="col">Updated</th>
+                <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (ds of datasets.value(); track ds.id) {
+                <tr>
+                  <td>
+                    <a class="name" [routerLink]="['/datasets', ds.id]"><eb-icon name="layers" [size]="14" />{{ ds.name }}</a>
+                    @if (ds.description) {
+                      <span class="desc eb-subtle" [title]="ds.description">{{ ds.description }}</span>
+                    }
+                  </td>
+                  <td>{{ ds.workspaceName }}</td>
+                  <td><eb-dataset-status [status]="ds.status" /></td>
+                  @if (isCatalogReader()) {
+                    <td class="eb-mono">{{ ds.baseTable }}</td>
+                  }
+                  <td class="is-num">{{ ds.tableCount }}</td>
+                  <td class="is-num">{{ ds.fieldCount }}</td>
+                  <td [title]="ds.updatedAt | ebDateTime">{{ ds.updatedAt | ebAgo }} by {{ ds.updatedBy }}</td>
+                  <td class="actions">
+                    @if (canReport(ds.workspaceId)) {
+                      <a class="eb-btn eb-btn--ghost eb-btn--sm" routerLink="/reports/new" [queryParams]="{ datasetId: ds.id }" [attr.aria-label]="'New report from ' + ds.name">
+                        <eb-icon name="chart" [size]="14" /> New report
+                      </a>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</div>

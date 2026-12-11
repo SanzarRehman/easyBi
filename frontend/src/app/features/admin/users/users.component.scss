@@ -1,0 +1,48 @@
+.banner {
+  margin-bottom: var(--eb-space-4);
+}
+
+.filter {
+  position: relative;
+  width: 260px;
+
+  .eb-input {
+    padding-left: 28px;
+  }
+
+  .lead {
+    position: absolute;
+    left: 9px;
+    top: 6px;
+    color: var(--eb-text-3);
+  }
+}
+
+.pad {
+  padding: var(--eb-space-4);
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+}
+
+.strong {
+  font-weight: var(--eb-fw-medium);
+}
+
+.roles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.disabled-row td {
+  color: var(--eb-text-3);
+}
+
+.actions {
+  width: 1%;
+  text-align: right;
+}

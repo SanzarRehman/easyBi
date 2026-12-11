@@ -1,0 +1,338 @@
+package com.easybi.dataset;
+
+import com.easybi.common.ApiException;
+import com.easybi.dataset.CatalogLookup.ColumnInfo;
+import com.easybi.dataset.CatalogLookup.Relationship;
+import com.easybi.dataset.CatalogLookup.TableInfo;
+import com.easybi.dataset.DatasetApi.DatasetRequest;
+import com.easybi.dataset.DatasetApi.FieldRequest;
+import com.easybi.dataset.DatasetApi.TableRequest;
+import com.easybi.dataset.DatasetModel.Aggregation;
+import com.easybi.dataset.DatasetModel.Cardinality;
+import com.easybi.dataset.DatasetModel.DataKind;
+import com.easybi.dataset.DatasetModel.DatasetField;
+import com.easybi.dataset.DatasetModel.DatasetTable;
+import com.easybi.dataset.DatasetModel.FieldRole;
+import com.easybi.dataset.DatasetModel.JoinColumn;
+import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.FieldSuggester.Suggestion;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+
+/**
+ * Checks a dataset request against the catalog and resolves it into the model the query engine trusts: tables
+ * exist and are active, joins form a tree rooted at the base table and follow a foreign key unless the author
+ * declared them explicitly, columns exist, names are unique, and aggregations fit the column types.
+ */
+@Component
+public class DatasetResolver {
+
+    static final int MAX_TABLES = 30;
+    static final int MAX_FIELDS = 1000;
+    private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]{0,39}");
+
+    public record Resolved(List<DatasetTable> tables, List<DatasetField> fields, List<String> warnings) {
+    }
+
+    private final CatalogLookup catalog;
+
+    public DatasetResolver(CatalogLookup catalog) {
+        this.catalog = catalog;
+    }
+
+    public Resolved resolve(DatasetRequest request) {
+        validateText(request);
+        List<TableRequest> tableRequests = request.tables() == null ? List.of() : request.tables();
+        if (tableRequests.isEmpty()) {
+            throw bad("Choose the base table of the dataset");
+        }
+        if (tableRequests.size() > MAX_TABLES) {
+            throw bad("A dataset can join at most " + MAX_TABLES + " tables");
+        }
+        Map<String, TableInfo> infos = new LinkedHashMap<>();
+        List<DatasetTable> tables = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        for (int i = 0; i < tableRequests.size(); i++) {
+            TableRequest t = tableRequests.get(i);
+            if (t == null || t.tableId() == null) {
+                throw bad("Every dataset table needs a tableId");
+            }
+            TableInfo info = catalog.table(t.tableId()).filter(TableInfo::active)
+                    .orElseThrow(() -> bad("Table " + t.tableId() + " does not exist in the source catalog"));
+            String alias = alias(t.alias(), info.name(), infos.keySet());
+            boolean base = i == 0;
+            if (!base) {
+                TableInfo first = infos.values().iterator().next();
+                if (!first.sourceId().equals(info.sourceId())) {
+                    throw bad("All tables of a dataset must come from the same data source: " + qualified(first)
+                            + " is in '" + first.sourceId() + "', " + qualified(info) + " in '" + info.sourceId()
+                            + "'");
+                }
+            }
+            if (base && t.parentAlias() != null) {
+                throw bad("The first table is the base table and cannot join to another table");
+            }
+            if (!base && (t.parentAlias() == null || !infos.containsKey(t.parentAlias()))) {
+                throw bad("Table '" + alias + "' must join to a table listed before it (parentAlias)");
+            }
+            infos.put(alias, info);
+            tables.add(base ? new DatasetTable(alias, info.id(), info.schema(), info.name(), true, null, null, null,
+                    null, null, List.of())
+                    : join(t, alias, infos.get(t.parentAlias()), info, warnings));
+        }
+        List<DatasetField> fields = request.fields() == null ? defaultFields(tables, infos)
+                : fields(request.fields(), infos);
+        return new Resolved(tables, fields, warnings);
+    }
+
+    private DatasetTable join(TableRequest t, String alias, TableInfo parent, TableInfo child, List<String> warnings) {
+        List<Relationship> candidates = catalog.relationships(parent.id()).stream()
+                .filter(r -> r.otherTableId() == child.id()).toList();
+        List<JoinColumn> columns = t.joinColumns() == null ? List.of() : t.joinColumns();
+        Relationship fk;
+        if (columns.isEmpty()) {
+            if (candidates.isEmpty()) {
+                throw bad("No foreign key links " + qualified(parent) + " and " + qualified(child)
+                        + ". Give the join columns, join type and cardinality to join them explicitly.");
+            }
+            if (candidates.size() > 1) {
+                throw bad(qualified(parent) + " and " + qualified(child) + " are linked by more than one foreign key ("
+                        + String.join(", ", candidates.stream().map(Relationship::constraintName).toList())
+                        + "); choose the join columns");
+            }
+            fk = candidates.getFirst();
+            columns = fk.joinColumns();
+        } else {
+            List<JoinColumn> requested = columns;
+            fk = candidates.stream().filter(r -> r.joinColumns().equals(requested)).findFirst().orElse(null);
+        }
+        for (JoinColumn c : columns) {
+            if (c == null || c.parentColumn() == null || c.childColumn() == null) {
+                throw bad("Join columns need both a parentColumn and a childColumn");
+            }
+            ColumnInfo p = parent.column(c.parentColumn()).orElseThrow(() ->
+                    bad(qualified(parent) + " has no column '" + c.parentColumn() + "'"));
+            ColumnInfo ch = child.column(c.childColumn()).orElseThrow(() ->
+                    bad(qualified(child) + " has no column '" + c.childColumn() + "'"));
+            if (DataKind.of(p.dataType()) != DataKind.of(ch.dataType())) {
+                throw bad("Cannot join " + p.name() + " (" + p.dataType() + ") to " + ch.name() + " ("
+                        + ch.dataType() + "): the types differ");
+            }
+        }
+        if (fk == null) {
+            if (t.cardinality() == null || t.joinType() == null) {
+                throw bad("The join of '" + alias + "' follows no foreign key; declare its join type and cardinality");
+            }
+            warnings.add("The join of '" + alias + "' was declared by hand (no foreign key). Check that its columns "
+                    + "really match and that the cardinality " + t.cardinality() + " is right.");
+            return new DatasetTable(alias, child.id(), child.schema(), child.name(), true, t.parentAlias(),
+                    t.joinType(), t.cardinality(), DatasetModel.Relationship.MANUAL, null, columns);
+        }
+        Cardinality cardinality = t.cardinality() == null ? fk.cardinality() : t.cardinality();
+        if (cardinality == Cardinality.ONE_TO_MANY) {
+            warnings.add("'" + alias + "' joins one-to-many: when its fields are used, measures from '"
+                    + t.parentAlias() + "' repeat once per '" + alias + "' row. EasyBi warns on such queries.");
+        }
+        return new DatasetTable(alias, child.id(), child.schema(), child.name(), true, t.parentAlias(),
+                t.joinType() == null ? JoinType.LEFT : t.joinType(), cardinality,
+                DatasetModel.Relationship.FOREIGN_KEY, fk.constraintName(), columns);
+    }
+
+    private List<DatasetField> fields(List<FieldRequest> requests, Map<String, TableInfo> infos) {
+        if (requests.isEmpty()) {
+            throw bad("A dataset needs at least one field");
+        }
+        if (requests.size() > MAX_FIELDS) {
+            throw bad("A dataset can have at most " + MAX_FIELDS + " fields");
+        }
+        // First pass: check every field and reserve the names the author gave, so a derived name never takes one.
+        List<ColumnInfo> columns = new ArrayList<>();
+        Map<String, FieldRequest> named = new HashMap<>();
+        for (FieldRequest f : requests) {
+            if (f == null || f.tableAlias() == null || f.column() == null) {
+                throw bad("Every field needs a tableAlias and a column");
+            }
+            TableInfo info = infos.get(f.tableAlias());
+            if (info == null) {
+                throw bad("Field on unknown table alias '" + shorten(f.tableAlias()) + "'");
+            }
+            columns.add(info.column(f.column()).orElseThrow(() ->
+                    bad(qualified(info) + " has no column '" + shorten(f.column()) + "'")));
+            if (!given(f)) {
+                continue;
+            }
+            if (!FieldSuggester.FIELD_NAME.matcher(f.name()).matches()) {
+                throw bad("Field name '" + shorten(f.name()) + "' must start with a letter and use only a-z, 0-9 "
+                        + "and _ (max 63)");
+            }
+            FieldRequest first = named.putIfAbsent(f.name(), f);
+            if (first != null) {
+                throw bad("Two fields are named '" + f.name() + "': " + source(first, infos) + " and "
+                        + source(f, infos) + "; give them different names");
+            }
+        }
+        // Second pass: fields without a name get one from their column, made unique as for default fields.
+        String baseAlias = infos.keySet().iterator().next();
+        Set<String> taken = new HashSet<>(named.keySet());
+        List<DatasetField> fields = new ArrayList<>();
+        for (int i = 0; i < requests.size(); i++) {
+            FieldRequest f = requests.get(i);
+            ColumnInfo column = columns.get(i);
+            boolean base = f.tableAlias().equals(baseAlias);
+            String name = given(f) ? f.name()
+                    : uniqueName(FieldSuggester.fieldName(column.name()), f.tableAlias(), base, taken);
+            fields.add(field(name, f, column, infos.get(f.tableAlias()),
+                    defaultLabel(column.name(), name, f.tableAlias(), base)));
+        }
+        return fields;
+    }
+
+    /** The column as words; prefixed with the table alias when a joined table's field had to be renamed. */
+    private static String defaultLabel(String column, String name, String alias, boolean base) {
+        String label = FieldSuggester.label(column);
+        return base || name.equals(FieldSuggester.fieldName(column)) ? label : FieldSuggester.label(alias) + " " + label;
+    }
+
+    private static boolean given(FieldRequest f) {
+        return f.name() != null && !f.name().isBlank();
+    }
+
+    /** {@code alias.column (schema.table)}, to tell the author which fields clash. */
+    private static String source(FieldRequest f, Map<String, TableInfo> infos) {
+        return f.tableAlias() + "." + shorten(f.column()) + " (" + qualified(infos.get(f.tableAlias())) + ")";
+    }
+
+    private static DatasetField field(String name, FieldRequest f, ColumnInfo column, TableInfo info,
+                                      String defaultLabel) {
+        Suggestion s = FieldSuggester.suggest(column.name(), column.dataType(), info.keyColumns());
+        FieldRole role = f.role() == null ? s.role() : f.role();
+        Aggregation aggregation = f.aggregation() != null ? f.aggregation()
+                : role == s.role() ? s.aggregation() : role == FieldRole.MEASURE ? Aggregation.COUNT : Aggregation.NONE;
+        DataKind kind = DataKind.of(column.dataType());
+        if (role == FieldRole.DIMENSION && aggregation != Aggregation.NONE) {
+            throw bad("Field '" + name + "' is a dimension, so its default aggregation must be NONE");
+        }
+        if (role == FieldRole.MEASURE) {
+            if (aggregation == Aggregation.NONE) {
+                throw bad("Measure '" + name + "' needs a default aggregation");
+            }
+            checkAggregation(name, aggregation, kind);
+        }
+        String label = f.label() == null || f.label().isBlank() ? defaultLabel : f.label().trim();
+        if (label.length() > 200 || f.description() != null && f.description().length() > 2000) {
+            throw bad("The label or description of field '" + name + "' is too long");
+        }
+        return new DatasetField(name, f.tableAlias(), column.name(), label, blankToNull(f.description()), role,
+                aggregation, f.format() == null ? s.format() : f.format(), column.dataType());
+    }
+
+    /** SUM and AVG need numbers; MIN and MAX anything ordered; COUNT and COUNT_DISTINCT work on every type. */
+    public static void checkAggregation(String field, Aggregation aggregation, DataKind kind) {
+        boolean ok = switch (aggregation) {
+            case SUM, AVG -> kind == DataKind.NUMBER;
+            case MIN, MAX -> kind != DataKind.BOOLEAN;
+            case COUNT, COUNT_DISTINCT -> true;
+            case NONE -> false;
+        };
+        if (!ok) {
+            throw bad(aggregation + " cannot be applied to field '" + field + "' (" + kind.name().toLowerCase()
+                    + ")");
+        }
+    }
+
+    /** Every column of every table, except a joined table's own join columns (they repeat the parent's key). */
+    private static List<DatasetField> defaultFields(List<DatasetTable> tables, Map<String, TableInfo> infos) {
+        List<DatasetField> fields = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (DatasetTable table : tables) {
+            TableInfo info = infos.get(table.alias());
+            Set<String> skip = new HashSet<>();
+            table.joinColumns().forEach(c -> skip.add(c.childColumn()));
+            for (ColumnInfo column : info.columns()) {
+                if (skip.contains(column.name()) || fields.size() >= MAX_FIELDS) {
+                    continue;
+                }
+                String name = uniqueName(FieldSuggester.fieldName(column.name()), table.alias(), table.base(), names);
+                Suggestion s = FieldSuggester.suggest(column.name(), column.dataType(), info.keyColumns());
+                String label = defaultLabel(column.name(), name, table.alias(), table.base());
+                fields.add(new DatasetField(name, table.alias(), column.name(), label, null, s.role(),
+                        s.aggregation(), s.format(), column.dataType()));
+            }
+        }
+        if (fields.isEmpty()) {
+            throw bad("The chosen tables have no columns to expose");
+        }
+        return fields;
+    }
+
+    /**
+     * {@code name}, or for a joined table {@code alias_name}, then with {@code _2}, {@code _3}... until it is free;
+     * the result is added to {@code taken}.
+     */
+    private static String uniqueName(String name, String alias, boolean base, Set<String> taken) {
+        String candidate = name;
+        if (taken.contains(candidate) && !base) {
+            candidate = FieldSuggester.fieldName(alias + "_" + name);
+        }
+        int n = 2;
+        String stem = candidate.length() > 58 ? candidate.substring(0, 58) : candidate;
+        while (taken.contains(candidate)) {
+            candidate = stem + "_" + n++;
+        }
+        taken.add(candidate);
+        return candidate;
+    }
+
+    private static String alias(String requested, String tableName, Set<String> taken) {
+        if (requested != null && !requested.isBlank()) {
+            if (!ALIAS.matcher(requested).matches()) {
+                throw bad("Table alias '" + shorten(requested) + "' must start with a letter and use only a-z, 0-9 "
+                        + "and _ (max 40)");
+            }
+            if (taken.contains(requested)) {
+                throw bad("Two tables use the alias '" + requested + "'");
+            }
+            return requested;
+        }
+        String alias = FieldSuggester.alias(tableName);
+        String stem = alias.length() > 36 ? alias.substring(0, 36) : alias;
+        int n = 2;
+        while (taken.contains(alias)) {
+            alias = stem + "_" + n++;
+        }
+        return alias;
+    }
+
+    private static void validateText(DatasetRequest request) {
+        if (request.name() == null || request.name().isBlank() || request.name().trim().length() > 120) {
+            throw bad("A dataset needs a name of at most 120 characters");
+        }
+        if (request.description() != null && request.description().length() > 2000) {
+            throw bad("The description is too long (max 2000 characters)");
+        }
+    }
+
+    private static String qualified(TableInfo info) {
+        return info.schema() + "." + info.name();
+    }
+
+    public static String shorten(String value) {
+        return value.length() > 80 ? value.substring(0, 80) + "…" : value;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static ApiException bad(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, message);
+    }
+}

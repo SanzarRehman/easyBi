@@ -1,0 +1,112 @@
+<p class="eb-visually-hidden" aria-live="polite" role="status">{{ busy() === 'generate' ? 'Generating a description…' : message() }}</p>
+@if (source.error() && !view()) {
+  <eb-error-state [error]="source.error()" title="Could not load the AI description" (retry)="source.reload()" />
+} @else if (!view()) {
+  <eb-skeleton [rows]="4" />
+} @else {
+  @let v = view()!;
+  <div class="review" [attr.data-test]="'review-' + v.tableId">
+    <div class="top">
+      @if (showTitle()) {
+        <h3 class="name"><span class="eb-subtle">{{ v.schema }}.</span>{{ v.table }}</h3>
+      }
+      <span class="eb-badge" [class.eb-badge--ai]="v.aiStatus === 'SUGGESTED'" [class.eb-badge--success]="v.aiStatus === 'APPROVED'">{{ statusLabel(v.aiStatus) }}</span>
+      @if (v.aiModel && v.generatedAt) {
+        <span class="eb-subtle meta">by {{ v.aiModel }}, <span [title]="v.generatedAt | ebDateTime">{{ v.generatedAt | ebAgo }}</span></span>
+      }
+      @if (v.reviewedBy && v.reviewedAt) {
+        <span class="eb-subtle meta">· reviewed by {{ v.reviewedBy }} {{ v.reviewedAt | ebAgo }}</span>
+      }
+      <span class="eb-spacer"></span>
+      @if (ai.canDescribe()) {
+        <button type="button" class="eb-btn eb-btn--sm ai-btn" (click)="generate()" [disabled]="!!busy()">
+          @if (busy() === 'generate') {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="sparkles" [size]="14" />
+          }
+          {{ v.aiStatus === 'NONE' || v.aiStatus === 'REJECTED' ? 'Generate description' : 'Regenerate' }}
+        </button>
+      }
+    </div>
+
+    @if (error()) {
+      <div class="eb-banner eb-banner--danger" role="alert"><eb-icon name="alert" /><div class="eb-banner__body">{{ error() }}</div></div>
+    }
+
+    <div class="table-desc">
+      <div class="col">
+        <span class="label">Database comment</span>
+        <p [class.eb-subtle]="!v.comment">{{ v.comment || 'None' }}</p>
+      </div>
+      <div class="col">
+        <label class="label" [for]="'ai-table-' + v.tableId">AI description <span class="eb-badge eb-badge--ai"><eb-icon name="sparkles" [size]="10" /> AI</span></label>
+        @if (v.aiStatus === 'SUGGESTED' || v.aiStatus === 'APPROVED') {
+          <textarea class="eb-textarea" rows="3" [id]="'ai-table-' + v.tableId" [value]="tableText()" (input)="tableText.set($any($event.target).value)" maxlength="2000"></textarea>
+          <div class="btns">
+            <button type="button" class="eb-btn eb-btn--sm" (click)="reviewTable('APPROVED')" [disabled]="!!busy() || !tableText().trim()">
+              <eb-icon name="check" [size]="14" /> {{ v.aiStatus === 'APPROVED' ? 'Save' : 'Approve' }}
+            </button>
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="reviewTable('REJECTED')" [disabled]="!!busy()"><eb-icon name="x" [size]="14" /> Reject</button>
+          </div>
+        } @else {
+          <p class="eb-subtle" [id]="'ai-table-' + v.tableId">{{ v.aiStatus === 'REJECTED' ? 'The last suggestion was rejected.' : 'No AI description yet.' }}</p>
+        }
+      </div>
+    </div>
+
+    @if (v.columns.length) {
+      <div class="eb-table-wrap boxed">
+        <table class="eb-table eb-table--compact">
+          <caption class="eb-visually-hidden">Column descriptions of {{ v.table }}</caption>
+          <thead>
+            <tr><th scope="col">Column</th><th scope="col">Database comment</th><th scope="col">AI description</th><th scope="col"><span class="eb-visually-hidden">Review</span></th></tr>
+          </thead>
+          <tbody>
+            @for (c of v.columns; track c.name) {
+              <tr [class.pending]="c.aiStatus === 'SUGGESTED'">
+                <td><span class="eb-mono">{{ c.name }}</span> <span class="eb-subtle type">{{ c.dataType }}</span></td>
+                <td [class.eb-subtle]="!c.comment">{{ c.comment || '—' }}</td>
+                <td class="ai-cell">
+                  @if (c.aiStatus === 'SUGGESTED' || c.aiStatus === 'APPROVED') {
+                    <label class="eb-visually-hidden" [for]="'ai-col-' + v.tableId + '-' + c.name">AI description of {{ c.name }}</label>
+                    <input class="eb-input eb-input--sm" [id]="'ai-col-' + v.tableId + '-' + c.name" maxlength="500" [value]="(columnTexts()[c.name] || '')" (input)="setColumnText(c.name, $any($event.target).value)" />
+                    @if (c.aiStatus === 'APPROVED') {
+                      <span class="eb-badge eb-badge--success">Approved</span>
+                    }
+                  } @else {
+                    <span class="eb-subtle">{{ c.aiStatus === 'REJECTED' ? 'Rejected' : '—' }}</span>
+                  }
+                </td>
+                <td class="col-btns">
+                  @if (c.aiStatus === 'SUGGESTED' || c.aiStatus === 'APPROVED') {
+                    <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="reviewColumn(c.name, 'APPROVED')" [disabled]="!!busy() || !((columnTexts()[c.name] || '')).trim()" [attr.aria-label]="'Approve description of ' + c.name" title="Approve">
+                      <eb-icon name="check" [size]="14" />
+                    </button>
+                    <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="reviewColumn(c.name, 'REJECTED')" [disabled]="!!busy()" [attr.aria-label]="'Reject description of ' + c.name" title="Reject">
+                      <eb-icon name="x" [size]="14" />
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (pending()) {
+      <div class="all">
+        <span class="eb-subtle">{{ pending() }} {{ pending() === 1 ? 'suggestion' : 'suggestions' }} awaiting review</span>
+        <span class="eb-spacer"></span>
+        <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="reviewEverything('REJECTED')" [disabled]="!!busy()">Reject all</button>
+        <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" (click)="reviewEverything('APPROVED')" [disabled]="!!busy()">
+          @if (busy() === 'all') {
+            <eb-spinner [size]="12" />
+          }
+          Approve all
+        </button>
+      </div>
+    }
+  </div>
+}

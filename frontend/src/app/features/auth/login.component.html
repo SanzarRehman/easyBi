@@ -1,0 +1,156 @@
+<div class="page">
+  <main class="pane" aria-labelledby="login-title">
+    <eb-logo class="pane-logo" variant="wordmark" [size]="34" />
+    <div class="pane-inner">
+      <div class="intro">
+        <h1 id="login-title">Welcome to EasyBI</h1>
+        <p class="lede">Sign in to ask questions about your data, build reports and share dashboards with your team.</p>
+      </div>
+
+      @if (error()) {
+        <div class="eb-banner eb-banner--danger" role="alert">
+          <eb-icon name="alert" />
+          <div class="eb-banner__body">
+            <div class="eb-banner__title">Sign-in was not completed</div>
+            <div>{{ error() }}</div>
+          </div>
+        </div>
+      } @else if (reason() === 'expired') {
+        <div class="eb-banner" role="status">
+          <eb-icon name="clock" />
+          <div class="eb-banner__body">Your session has ended. Sign in again to continue.</div>
+        </div>
+      }
+
+      @switch (auth.status()) {
+        @case ('unavailable') {
+          <div class="eb-banner eb-banner--warning" role="alert">
+            <eb-icon name="server" />
+            <div class="eb-banner__body">
+              <div class="eb-banner__title">Cannot reach the EasyBI server</div>
+              <div>The service may be starting or down. Try again in a moment.</div>
+            </div>
+          </div>
+          <button type="button" class="eb-btn eb-btn--primary eb-btn--block big" (click)="retry()" [disabled]="retrying()">
+            @if (retrying()) {
+              <eb-spinner [size]="14" />
+            } @else {
+              <eb-icon name="refresh" [size]="16" />
+            }
+            Try again
+          </button>
+        }
+        @case ('loading') {
+          <div class="center"><eb-spinner [size]="20" label="Loading" /></div>
+        }
+        @default {
+          @if (mode() === 'OIDC') {
+            <button type="button" class="eb-btn eb-btn--primary eb-btn--block big" (click)="signInWithProvider()" [disabled]="busy()">
+              @if (busy()) {
+                <eb-spinner [size]="14" />
+              } @else {
+                <eb-icon name="log-in" [size]="16" />
+              }
+              Continue with single sign-on
+            </button>
+            <p class="hint">You'll sign in on your organisation's sign-in page (Keycloak) and come straight back here.</p>
+            @if (formError()) {
+              <p class="eb-field__error" role="alert">{{ formError() }}</p>
+            }
+          } @else {
+            <form [formGroup]="form" (ngSubmit)="signInLocal()" novalidate class="form">
+              <div class="eb-field">
+                <label for="login-username">Username</label>
+                <input id="login-username" class="eb-input big-input" formControlName="username" autocomplete="username" autofocus
+                  [attr.aria-invalid]="form.controls.username.touched && form.controls.username.invalid" />
+                @if (form.controls.username.touched && form.controls.username.invalid) {
+                  <span class="eb-field__error">Enter your username.</span>
+                }
+              </div>
+              <div class="eb-field">
+                <label for="login-password">Password</label>
+                <input id="login-password" class="eb-input big-input" type="password" formControlName="password" autocomplete="current-password"
+                  [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid" />
+                @if (form.controls.password.touched && form.controls.password.invalid) {
+                  <span class="eb-field__error">Enter your password.</span>
+                }
+              </div>
+              @if (formError()) {
+                <div class="eb-banner eb-banner--danger" role="alert">
+                  <eb-icon name="alert" />
+                  <div class="eb-banner__body">{{ formError() }}</div>
+                </div>
+              }
+              <button type="submit" class="eb-btn eb-btn--primary eb-btn--block big" [disabled]="busy()">
+                @if (busy()) {
+                  <eb-spinner [size]="14" />
+                }
+                Sign in
+              </button>
+            </form>
+          }
+        }
+      }
+    </div>
+    <p class="foot">Self-hosted business intelligence. Your data stays on your servers.</p>
+  </main>
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <h2 id="hero-title">From question to dashboard.</h2>
+      <p>Ask in plain language, see the chart and the query behind it, then pin it where your team will find it.</p>
+    </div>
+
+    <div class="stage" aria-hidden="true">
+      <div class="float card kpi" style="--r: -4deg; --d: 0s">
+        <span class="card-label">Open tasks</span>
+        <span class="kpi-row">
+          <span class="kpi-value">45</span>
+          <span class="delta up">▲ 18%</span>
+        </span>
+        <svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none">
+          <path d="M0 26 L15 22 L30 24 L45 17 L60 19 L75 12 L90 14 L105 7 L120 4" />
+        </svg>
+        <span class="card-foot">vs. last week</span>
+      </div>
+
+      <div class="float card bars" style="--r: 3deg; --d: -2.5s">
+        <span class="card-label">Tasks created per month</span>
+        <span class="bar-row">
+          @for (h of bars; track $index; let last = $last) {
+            <span class="bar" [class.is-last]="last" [style.height.%]="h"></span>
+          }
+        </span>
+        <span class="axis"><span>Jan</span><span>Aug</span></span>
+      </div>
+
+      <div class="float card ask" style="--r: -2deg; --d: -5s">
+        <span class="q">Which process has the most overdue tasks?</span>
+        <span class="a">
+          <span class="spark-mark">✦</span>
+          <span><strong>Invoice approval</strong>, with 12 overdue. Most are waiting on the finance team.</span>
+        </span>
+        <span class="chips">
+          <span class="chip">Compare with last month</span>
+          <span class="chip">Break down by branch</span>
+        </span>
+      </div>
+
+      <div class="float card trend" style="--r: 5deg; --d: -7s">
+        <span class="card-label">Avg. completion time</span>
+        <span class="kpi-row">
+          <span class="kpi-value small">2.4 d</span>
+          <span class="delta down">▼ 6%</span>
+        </span>
+        <svg class="spark alt" viewBox="0 0 120 32" preserveAspectRatio="none">
+          <path d="M0 8 L20 10 L40 9 L60 15 L80 14 L100 20 L120 22" />
+        </svg>
+      </div>
+
+      <div class="float card routine" style="--r: -3deg; --d: -3.5s">
+        <span class="routine-icon">↻</span>
+        <span><strong>Weekly summary</strong><br />Sent Monday, 08:00</span>
+      </div>
+    </div>
+  </section>
+</div>

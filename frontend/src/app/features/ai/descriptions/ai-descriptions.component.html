@@ -1,0 +1,198 @@
+<div class="eb-page">
+  <eb-page-header title="AI descriptions" subtitle="Let the AI suggest descriptions for catalog tables and columns, then review them before anyone relies on them.">
+    <span eyebrow class="eb-badge eb-badge--ai eyebrow"><eb-icon name="sparkles" [size]="11" /> AI assistant</span>
+  </eb-page-header>
+
+  @let s = ai.status();
+  @if (ai.loaded() && !ai.enabled()) {
+    <div class="eb-banner eb-banner--ai" role="note" data-test="ai-off-hint">
+      <eb-icon name="info" />
+      <div class="eb-banner__body">
+        <div class="eb-banner__title">The AI assistant is turned off</div>
+        <p>
+          Generating descriptions needs an AI provider. An administrator of the EasyBI server sets these environment variables and
+          restarts the API (see <span class="eb-mono">backend/README.md</span>, “AI assistant”). Keys never go into files or the browser.
+        </p>
+        <dl class="env">
+          @for (v of envVars; track v.name) {
+            <div><dt class="eb-mono">{{ v.name }}</dt><dd>{{ v.text }}</dd></div>
+          }
+        </dl>
+        <p class="eb-subtle">Suggestions that already exist can still be reviewed below.</p>
+      </div>
+    </div>
+  } @else if (s) {
+    <p class="eb-subtle provider">
+      <eb-icon name="check-circle" [size]="12" /> Using {{ s.provider }}@if (s.model) { · <span class="eb-mono">{{ s.model }}</span> }
+    </p>
+  }
+
+  <section class="eb-card" aria-labelledby="gen-heading">
+    <div class="eb-card__header">
+      <eb-icon name="sparkles" />
+      <h2 id="gen-heading">Generate descriptions</h2>
+    </div>
+    <div class="eb-card__body eb-stack">
+      @if (running(); as job) {
+        <div class="job" data-test="job-progress">
+          <div class="job__line">
+            <eb-status-pill status="RUNNING" />
+            <span>{{ scopeLabel(job) }}{{ job.onlyWithoutComment ? ', tables without a comment' : '' }}</span>
+            <span class="eb-spacer"></span>
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="cancel(job)" [disabled]="job.cancelRequested || cancelling() === job.id">
+              {{ job.cancelRequested || cancelling() === job.id ? 'Cancelling…' : 'Cancel' }}
+            </button>
+          </div>
+          <div
+            class="bar"
+            role="progressbar"
+            aria-label="Description job progress"
+            [attr.aria-valuenow]="job.processed"
+            aria-valuemin="0"
+            [attr.aria-valuemax]="job.totalTables"
+            [attr.aria-valuetext]="job.processed + ' of ' + job.totalTables + ' tables'"
+          >
+            <span class="bar__fill" [style.width.%]="percent(job)"></span>
+          </div>
+          <p class="eb-subtle eb-num" aria-live="polite">
+            {{ job.processed | ebCount }} of {{ job.totalTables | ebCount }} tables · {{ job.described | ebCount }} described · {{ job.failed | ebCount }} failed
+          </p>
+        </div>
+      } @else {
+        <form class="start" (submit)="$event.preventDefault(); start()">
+          <div class="eb-field">
+            <label for="ai-scope">Tables to describe</label>
+            <select id="ai-scope" class="eb-select" (change)="scope.set($any($event.target).value ? +$any($event.target).value : null)">
+              <option value="" [selected]="scope() === null">Whole catalog</option>
+              @for (s of schemas.value() ?? []; track s.id) {
+                <option [value]="s.id" [selected]="scope() === s.id">Schema {{ s.name }} ({{ s.tables + s.views }})</option>
+              }
+            </select>
+          </div>
+          <label class="eb-check">
+            <input type="checkbox" [checked]="onlyWithoutComment()" (change)="onlyWithoutComment.set($any($event.target).checked)" />
+            Only tables without a database comment
+          </label>
+          <button type="submit" class="eb-btn eb-btn--primary" [disabled]="starting() || !ai.canDescribe()">
+            @if (starting()) {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="play" [size]="14" />
+            }
+            Start job
+          </button>
+        </form>
+        @if (!ai.canDescribe()) {
+          <p class="eb-subtle">Turn the AI assistant on to start a job.</p>
+        }
+        @if (startError()) {
+          <div class="eb-banner eb-banner--danger" role="alert"><eb-icon name="alert" /><div class="eb-banner__body">{{ startError() }}</div></div>
+        }
+      }
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="queue-heading">
+    <div class="section-head">
+      <h2 id="queue-heading">Review queue @if (queue.value(); as q) { <span class="eb-subtle eb-num">{{ q.total }}</span> }</h2>
+      <span class="eb-spacer"></span>
+      <label for="queue-schema" class="eb-visually-hidden">Schema</label>
+      <select id="queue-schema" class="eb-select eb-input--sm" (change)="setQueueSchema($any($event.target).value)">
+        <option value="">All schemas</option>
+        @for (s of schemas.value() ?? []; track s.id) {
+          <option [value]="s.id">{{ s.name }}</option>
+        }
+      </select>
+      <button type="button" class="eb-btn eb-btn--sm" (click)="queue.reload()" aria-label="Refresh the queue"><eb-icon name="refresh" [size]="14" /></button>
+    </div>
+    @if (queue.error()) {
+      <eb-error-state [error]="queue.error()" title="Could not load the review queue" (retry)="queue.reload()" />
+    } @else if (queue.isLoading() && !queue.value()) {
+      <eb-skeleton [rows]="4" />
+    } @else {
+      @let q = queue.value();
+      @if (!q?.items?.length) {
+        <eb-empty-state icon="check" [compact]="true" title="Nothing to review" message="New AI suggestions appear here until someone approves or rejects them." />
+      } @else {
+        <ul role="list" class="queue">
+          @for (t of q!.items; track t.id) {
+            <li class="eb-card item" [class.is-open]="open() === t.id">
+              <div class="item__head">
+                <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm toggle" [attr.aria-expanded]="open() === t.id" [attr.aria-controls]="'review-panel-' + t.id" (click)="toggle(t.id)">
+                  <eb-icon [name]="open() === t.id ? 'chevron-down' : 'chevron-right'" [size]="14" />
+                  <span class="eb-mono"><span class="eb-subtle">{{ t.schema }}.</span>{{ t.name }}</span>
+                </button>
+                <span class="eb-truncate ai-text">{{ t.aiDescription }}</span>
+                <span class="eb-spacer"></span>
+                <a class="eb-btn eb-btn--ghost eb-btn--sm" [routerLink]="['/catalog/tables', t.id]">Open table</a>
+              </div>
+              @if (open() === t.id) {
+                <div class="item__body" [id]="'review-panel-' + t.id">
+                  <eb-description-review [tableId]="t.id" [showTitle]="false" (reviewed)="reviewed($event)" />
+                </div>
+              }
+            </li>
+          }
+        </ul>
+        @if (pages() > 1) {
+          <nav class="pager" aria-label="Review queue pages">
+            <button type="button" class="eb-btn eb-btn--sm" (click)="goTo(page() - 1)" [disabled]="page() === 0">Previous</button>
+            <span class="eb-subtle eb-num">Page {{ page() + 1 }} of {{ pages() }}</span>
+            <button type="button" class="eb-btn eb-btn--sm" (click)="goTo(page() + 1)" [disabled]="page() >= pages() - 1">Next</button>
+          </nav>
+        }
+      }
+    }
+  </section>
+
+  <section class="block" aria-labelledby="history-heading">
+    <div class="section-head"><h2 id="history-heading">Job history</h2></div>
+    @if (jobs.error()) {
+      <eb-error-state [error]="jobs.error()" title="Could not load the jobs" (retry)="jobs.reload()" />
+    } @else if (!jobs.value()) {
+      <eb-skeleton [rows]="3" />
+    } @else if (!jobs.value()!.length) {
+      <p class="eb-muted">No description job has run yet.</p>
+    } @else {
+      <div class="eb-table-wrap boxed">
+        <table class="eb-table">
+          <caption class="eb-visually-hidden">Description jobs</caption>
+          <thead>
+            <tr>
+              <th scope="col">Status</th>
+              <th scope="col">Scope</th>
+              <th scope="col" class="is-num">Tables</th>
+              <th scope="col" class="is-num">Described</th>
+              <th scope="col" class="is-num">Failed</th>
+              <th scope="col">Started</th>
+              <th scope="col">Took</th>
+              <th scope="col">By</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (j of jobs.value(); track j.id) {
+              <tr>
+                <td><eb-status-pill [status]="j.status" /></td>
+                <td>
+                  {{ scopeLabel(j) }}
+                  @if (j.onlyWithoutComment) {
+                    <span class="eb-subtle">· without comment</span>
+                  }
+                  @if (j.lastError) {
+                    <div class="eb-field__error">{{ j.lastError }}</div>
+                  }
+                </td>
+                <td class="is-num">{{ j.processed | ebCount }} / {{ j.totalTables | ebCount }}</td>
+                <td class="is-num">{{ j.described | ebCount }}</td>
+                <td class="is-num">{{ j.failed | ebCount }}</td>
+                <td [title]="j.startedAt | ebDateTime">{{ j.startedAt | ebAgo }}</td>
+                <td>{{ j.startedAt | ebDuration: j.finishedAt }}</td>
+                <td>{{ j.triggeredBy }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</div>

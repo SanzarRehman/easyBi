@@ -1,0 +1,404 @@
+:host {
+  display: block;
+  min-height: 100vh;
+}
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(420px, 5fr) 7fr;
+  min-height: 100vh;
+  background: var(--eb-surface);
+}
+
+// ---- Left: the form ---------------------------------------------------------------------------------------------
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding: var(--eb-space-8) clamp(var(--eb-space-6), 6vw, 88px) var(--eb-space-6);
+}
+
+.pane-logo {
+  align-self: flex-start;
+}
+
+.pane-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-5);
+  width: min(400px, 100%);
+  margin: auto 0;
+  padding: var(--eb-space-8) 0;
+}
+
+.intro {
+  h1 {
+    font-size: var(--eb-fs-3xl);
+    font-weight: var(--eb-fw-display);
+    letter-spacing: -0.028em;
+  }
+}
+
+.lede {
+  margin: var(--eb-space-2) 0 0;
+  color: var(--eb-text-2);
+  font-size: var(--eb-fs-md);
+  line-height: 1.55;
+}
+
+.big {
+  height: 44px;
+  font-size: var(--eb-fs-md);
+  border-radius: var(--eb-radius-lg);
+  gap: var(--eb-space-2);
+}
+
+.big-input {
+  height: 40px;
+  font-size: var(--eb-fs-md);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-3);
+}
+
+.hint {
+  margin: calc(var(--eb-space-2) * -1) 0 0;
+  color: var(--eb-text-3);
+  font-size: var(--eb-fs-sm);
+  line-height: 1.5;
+}
+
+.center {
+  display: flex;
+  justify-content: center;
+  padding: var(--eb-space-4);
+  color: var(--eb-text-3);
+}
+
+.foot {
+  margin: var(--eb-space-8) 0 0;
+  color: var(--eb-text-3);
+  font-size: var(--eb-fs-sm);
+}
+
+// ---- Right: brand hero with floating product cards --------------------------------------------------------------
+.hero {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: calc(100vh - 2 * var(--eb-space-3));
+  min-height: 640px;
+  position: sticky;
+  top: var(--eb-space-3);
+  margin: var(--eb-space-3);
+  padding: clamp(var(--eb-space-8), 5vw, 72px);
+  border-radius: 28px;
+  background:
+    radial-gradient(60% 50% at 85% 15%, rgba(219, 39, 119, 0.16), transparent 70%),
+    radial-gradient(55% 55% at 10% 90%, rgba(79, 70, 229, 0.16), transparent 70%),
+    var(--eb-brand-gradient-soft);
+  isolation: isolate;
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 600px;
+
+  h2 {
+    max-width: 13ch;
+    font-size: clamp(36px, 3.6vw, var(--eb-fs-5xl));
+    font-weight: var(--eb-fw-display);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+  }
+
+  p {
+    margin: var(--eb-space-4) 0 0;
+    max-width: 44ch;
+    color: var(--eb-text-2);
+    font-size: var(--eb-fs-lg);
+    line-height: 1.5;
+  }
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+  margin-top: var(--eb-space-6);
+}
+
+.card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--eb-surface) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--eb-border) 70%, transparent);
+  box-shadow: var(--eb-shadow-lg);
+  backdrop-filter: blur(6px);
+  color: var(--eb-text);
+  font-size: var(--eb-fs-sm);
+  transform: rotate(var(--r));
+}
+
+.float {
+  animation: eb-float 9s ease-in-out infinite;
+  animation-delay: var(--d);
+}
+
+@keyframes eb-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--r));
+  }
+
+  50% {
+    transform: translateY(-10px) rotate(calc(var(--r) * 0.6));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float {
+    animation: none;
+  }
+}
+
+.card-label {
+  color: var(--eb-text-2);
+  font-weight: var(--eb-fw-medium);
+}
+
+.card-foot {
+  color: var(--eb-text-3);
+  font-size: var(--eb-fs-xs);
+}
+
+.kpi-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.kpi-value {
+  font-size: 40px;
+  font-weight: var(--eb-fw-display);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+
+  &.small {
+    font-size: 28px;
+  }
+}
+
+.delta {
+  padding: 2px 8px;
+  border-radius: var(--eb-radius-pill);
+  font-size: var(--eb-fs-xs);
+  font-weight: var(--eb-fw-semibold);
+
+  &.up {
+    background: var(--eb-success-bg);
+    color: var(--eb-success);
+  }
+
+  &.down {
+    background: var(--eb-accent-subtle);
+    color: var(--eb-accent-text);
+  }
+}
+
+.spark {
+  width: 100%;
+  height: 32px;
+
+  path {
+    fill: none;
+    stroke: var(--eb-chart-1);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  &.alt path {
+    stroke: var(--eb-chart-5);
+  }
+}
+
+.kpi {
+  top: 2%;
+  left: 2%;
+  width: 230px;
+}
+
+.bars {
+  top: 0;
+  right: 4%;
+  width: 280px;
+}
+
+.bar-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  height: 92px;
+  margin-top: 6px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--eb-border);
+}
+
+.bar {
+  flex: 1;
+  border-radius: 5px 5px 2px 2px;
+  background: var(--eb-chart-seq-3);
+
+  &.is-last {
+    background: var(--eb-chart-1);
+  }
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--eb-text-3);
+  font-size: var(--eb-fs-2xs);
+}
+
+.ask {
+  top: 40%;
+  left: 14%;
+  width: 340px;
+  gap: 10px;
+}
+
+.q {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--eb-accent);
+  color: var(--eb-on-accent);
+  font-weight: var(--eb-fw-medium);
+}
+
+.a {
+  display: flex;
+  gap: 8px;
+  color: var(--eb-text);
+  line-height: 1.45;
+}
+
+.spark-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--eb-ai-gradient);
+  color: #fff;
+  font-size: 11px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  padding: 4px 10px;
+  border: 1px solid var(--eb-ai-border);
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-ai-bg);
+  color: var(--eb-ai);
+  font-size: var(--eb-fs-xs);
+  font-weight: var(--eb-fw-medium);
+}
+
+.trend {
+  right: 6%;
+  bottom: 8%;
+  width: 220px;
+}
+
+.routine {
+  left: 4%;
+  bottom: 4%;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  color: var(--eb-text-2);
+  line-height: 1.35;
+
+  strong {
+    color: var(--eb-text);
+  }
+}
+
+.routine-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--eb-accent-subtle-2);
+  color: var(--eb-accent-text);
+  font-size: 16px;
+  font-weight: var(--eb-fw-bold);
+}
+
+// ---- Narrow screens: the form alone on a soft wash ---------------------------------------------------------------
+@media (max-width: 1100px) {
+  .page {
+    grid-template-columns: minmax(380px, 1fr) 1fr;
+  }
+
+  .ask {
+    left: 4%;
+  }
+
+  .bars {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .page {
+    grid-template-columns: 1fr;
+    background: var(--eb-brand-gradient-soft);
+  }
+
+  .hero {
+    display: none;
+  }
+
+  .pane {
+    align-items: center;
+  }
+
+  .pane-logo {
+    align-self: center;
+  }
+
+  .pane-inner {
+    margin: auto;
+    padding: var(--eb-space-8) var(--eb-space-6);
+    border-radius: var(--eb-radius-xl);
+    background: var(--eb-surface);
+    box-shadow: var(--eb-shadow-md);
+  }
+
+  .foot {
+    text-align: center;
+  }
+}

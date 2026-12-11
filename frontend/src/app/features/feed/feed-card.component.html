@@ -1,0 +1,93 @@
+@let it = item();
+<article
+  class="card"
+  [class.unread]="!it.read"
+  [class.briefing]="briefing()"
+  [attr.data-type]="it.type"
+  [attr.data-tone]="tone()"
+  [attr.aria-labelledby]="titleId()"
+  data-test="feed-item"
+  (click)="onClick()"
+>
+  <span class="icon-tile" [attr.data-tone]="tone()" aria-hidden="true"><eb-icon [name]="icon()" [size]="18" /></span>
+  <div class="main">
+    <div class="top">
+      <span class="type">{{ typeLabels[it.type] }}</span>
+      @if (it.severity === 'WARNING' || it.severity === 'CRITICAL') {
+        <span class="eb-badge" [class.eb-badge--warning]="it.severity === 'WARNING'" [class.eb-badge--danger]="it.severity === 'CRITICAL'">
+          <eb-icon name="alert" [size]="11" [stroke]="2.2" /> {{ severityLabel() }}
+        </span>
+      }
+      @if (it.aiGenerated) {
+        <span class="eb-badge eb-badge--ai" title="Written by AI"><eb-icon name="sparkles" [size]="11" /> AI</span>
+      }
+      <span class="spacer"></span>
+      <time class="when" [attr.datetime]="it.createdAt" [title]="it.createdAt | ebDateTime">{{ it.createdAt | ebAgo }}</time>
+      @if (!it.read) {
+        <span class="dot" aria-hidden="true" data-test="unread-dot"></span>
+      }
+    </div>
+
+    <h3 class="title" [id]="titleId()">
+      @if (!it.read) {
+        <span class="eb-visually-hidden">Unread: </span>
+      }
+      {{ it.title }}
+    </h3>
+
+    @if (briefing() && lines().length) {
+      <ul class="lines">
+        @for (line of lines(); track $index) {
+          <li>{{ line }}</li>
+        }
+      </ul>
+    } @else if (it.body) {
+      <p class="body">{{ it.body }}</p>
+    }
+
+    @if (metric(); as m) {
+      <div class="metric" data-test="feed-metric">
+        <span class="metric-label">{{ m.label }}</span>
+        <div class="metric-row">
+          <span class="value eb-num">{{ m.current }}</span>
+          @if (m.change) {
+            <span class="delta" [attr.data-tone]="tone()">
+              <span aria-hidden="true">{{ m.change }}</span>
+              <span class="eb-visually-hidden">{{ m.changeWords }}, {{ severityLabel() }}</span>
+            </span>
+          }
+        </div>
+        @if (m.previous !== null || m.period) {
+          <p class="metric-meta">
+            @if (m.previous !== null) {
+              <span>Previously {{ m.previous }}</span>
+            }
+            @if (m.period) {
+              <span>{{ m.period }}</span>
+            }
+          </p>
+        }
+      </div>
+    }
+
+    @if (it.routineId || it.reportId || it.dashboardId || !it.read) {
+      <div class="footer">
+        @if (it.reportId) {
+          <a class="link" [routerLink]="['/reports', it.reportId]"><eb-icon name="report" [size]="14" /> Open report</a>
+        }
+        @if (it.dashboardId) {
+          <a class="link" [routerLink]="['/dashboards', it.dashboardId]"><eb-icon name="dashboard" [size]="14" /> Open dashboard</a>
+        }
+        @if (it.routineId) {
+          <a class="link" routerLink="/routines" [queryParams]="{ open: it.routineId }"><eb-icon name="repeat" [size]="14" /> View routine</a>
+        }
+        <span class="spacer"></span>
+        @if (!it.read) {
+          <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" data-test="mark-read" (click)="$event.stopPropagation(); onClick()">
+            <eb-icon name="check" [size]="14" /> Mark as read
+          </button>
+        }
+      </div>
+    }
+  </div>
+</article>

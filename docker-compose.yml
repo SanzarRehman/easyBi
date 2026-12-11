@@ -1,0 +1,30 @@
+# EasyBi local development stack (compose project "easybi").
+# LOCAL DEVELOPMENT ONLY: the credentials below are throw-away values for these containers.
+#
+# The source database (the ~4,000-table enterprise DB) is NOT started here. In local development it is the
+# bpa-smoke Postgres (localhost:55432), which EasyBi only ever reads through a read-only connection.
+name: easybi
+services:
+  platform-db:
+    image: pgvector/pgvector:pg17
+    environment: { POSTGRES_DB: easybi, POSTGRES_USER: easybi, POSTGRES_PASSWORD: easybi-local }
+    ports: ["55532:5432"]
+    volumes: [platform-pg:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U easybi -d easybi"], interval: 3s, retries: 30 }
+
+  # Dev identity provider. In other environments EasyBi points at the organization's Keycloak instead
+  # (EASYBI_OIDC_ISSUER_URI); nothing in the application depends on this container.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm", "--http-port=8080", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: keycloak-local
+    ports: ["58180:8080"]
+    volumes: ["./dev/keycloak:/opt/keycloak/data/import:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      retries: 40
+volumes:
+  platform-pg: {}

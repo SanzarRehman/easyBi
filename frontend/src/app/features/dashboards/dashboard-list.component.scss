@@ -1,0 +1,47 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-2);
+  margin-bottom: var(--eb-space-3);
+}
+
+.search {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+  max-width: 420px;
+
+  .lead {
+    position: absolute;
+    left: var(--eb-space-2);
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--eb-text-3);
+  }
+  input {
+    width: 100%;
+    padding-left: var(--eb-space-8);
+  }
+}
+
+.pad {
+  padding: var(--eb-space-4);
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  font-weight: var(--eb-fw-medium);
+}
+
+.desc {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+td .eb-badge + .eb-badge {
+  margin-left: var(--eb-space-1);
+}

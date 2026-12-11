@@ -1,0 +1,57 @@
+<div class="picker eb-field">
+  <label for="uv-user">User</label>
+  <eb-user-picker inputId="uv-user" [value]="user()" (valueChange)="selectUser($event)" />
+</div>
+
+@if (user() === null) {
+  <eb-empty-state icon="user" title="Choose a user" message="See the values each attribute resolves to for them, and edit values that are set in EasyBI." />
+} @else if (data.error()) {
+  <eb-error-state [error]="data.error()" title="Could not load the user's values" (retry)="data.reload()" />
+} @else if (!data.value()) {
+  <eb-skeleton [rows]="4" />
+} @else if (!rows().length) {
+  <eb-empty-state icon="user" title="No attributes defined" message="Create attributes first under “User attributes”." />
+} @else {
+  <p class="eb-muted lead-text">Values of <strong>{{ data.value()!.values.username }}</strong>. A user with no value for an attribute that a row policy requires sees no rows of that table.</p>
+  <div class="cards">
+    @for (row of rows(); track row.attribute.id) {
+      <section class="eb-card" [attr.aria-labelledby]="'uv-attr-' + row.attribute.id">
+        <div class="eb-card__header">
+          <h3 [id]="'uv-attr-' + row.attribute.id" class="eb-mono">{{ row.attribute.name }}</h3>
+          @if (row.attribute.sourceType === 'CLAIM') {
+            <span class="eb-badge eb-badge--info">From claim <code>{{ row.attribute.claimPath }}</code></span>
+          } @else {
+            <span class="eb-badge">Set in EasyBI</span>
+          }
+        </div>
+        <div class="eb-card__body">
+          @if (row.attribute.sourceType === 'CLAIM') {
+            @if (row.values.length) {
+              <ul role="list" class="chips" [attr.aria-label]="row.attribute.name + ' values'">
+                @for (v of row.values; track v) {
+                  <li class="eb-badge eb-badge--outline eb-mono">{{ v }}</li>
+                }
+              </ul>
+            } @else {
+              <p class="none"><eb-icon name="alert" [size]="14" /> No value. The user has not signed in yet, or the claim is missing.</p>
+            }
+            <p class="eb-subtle small">Read from the identity provider at the user's last sign-in; change it in Keycloak.</p>
+          } @else {
+            <label class="eb-field__label" [for]="'uv-text-' + row.attribute.id">Values (one per line)</label>
+            <textarea class="eb-textarea eb-mono" rows="4" [id]="'uv-text-' + row.attribute.id"
+              [value]="draft(row.attribute, row.values)" (input)="setDraft(row.attribute, $any($event.target).value)"></textarea>
+            <div class="row-actions">
+              <span class="eb-subtle small">{{ row.values.length }} saved value{{ row.values.length === 1 ? '' : 's' }}</span>
+              <button type="button" class="eb-btn eb-btn--primary eb-btn--sm" [disabled]="!isDirty(row.attribute, row.values) || saving() === row.attribute.id" (click)="save(row.attribute)">
+                @if (saving() === row.attribute.id) {
+                  <eb-spinner [size]="12" />
+                }
+                Save values
+              </button>
+            </div>
+          }
+        </div>
+      </section>
+    }
+  </div>
+}

@@ -1,0 +1,783 @@
+// Global component classes (the "small component set"). Plain CSS classes for things that need no behaviour;
+// Angular components in src/app/shared/components wrap the ones that do.
+
+// ---- Page containers ------------------------------------------------------------------------------------------
+.eb-page {
+  max-width: var(--eb-content-max);
+  margin: 0 auto;
+  padding: var(--eb-space-5) var(--eb-space-6) var(--eb-space-8);
+}
+
+// Full-bleed pages (report canvas, dashboards): no max width, no padding; the page owns its layout.
+.eb-page--full {
+  max-width: none;
+  padding: 0;
+  height: 100%;
+}
+
+.eb-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-4);
+}
+
+.eb-row {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+}
+
+.eb-spacer {
+  flex: 1 1 auto;
+}
+
+.eb-grid {
+  display: grid;
+  gap: var(--eb-space-4);
+}
+
+// ---- Text helpers ---------------------------------------------------------------------------------------------
+.eb-muted {
+  color: var(--eb-text-2);
+}
+
+.eb-subtle {
+  color: var(--eb-text-3);
+}
+
+.eb-mono {
+  font-family: var(--eb-font-mono);
+  font-size: var(--eb-fs-sm);
+}
+
+.eb-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.eb-truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.eb-label {
+  font-size: var(--eb-fs-sm);
+  font-weight: var(--eb-fw-semibold);
+  color: var(--eb-text-3);
+}
+
+.eb-kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--eb-border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--eb-radius-sm);
+  font-family: var(--eb-font-mono);
+  font-size: var(--eb-fs-2xs);
+  line-height: 16px;
+  text-align: center;
+  color: var(--eb-text-3);
+  background: var(--eb-surface);
+}
+
+.eb-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  padding: 0;
+  margin: -1px;
+}
+
+// ---- Buttons --------------------------------------------------------------------------------------------------
+.eb-btn {
+  --_bg: var(--eb-surface);
+  --_fg: var(--eb-text);
+  --_border: var(--eb-border);
+  --_bg-hover: var(--eb-surface-3);
+  --_border-hover: var(--eb-border-strong);
+  --_shadow: var(--eb-shadow-sm);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--eb-space-1);
+  height: var(--eb-control-h);
+  padding: 0 var(--eb-space-3);
+  border: 1px solid var(--_border);
+  border-radius: var(--eb-radius);
+  background: var(--_bg);
+  color: var(--_fg);
+  box-shadow: var(--_shadow);
+  font-size: var(--eb-fs-base);
+  font-weight: var(--eb-fw-medium);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background var(--eb-duration) var(--eb-ease), border-color var(--eb-duration) var(--eb-ease);
+  user-select: none;
+
+  &:hover:not(:disabled) {
+    background: var(--_bg-hover);
+    border-color: var(--_border-hover);
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    box-shadow: var(--eb-focus-ring);
+    border-radius: var(--eb-radius);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+  }
+
+  &--primary {
+    --_bg: var(--eb-accent);
+    --_fg: var(--eb-on-accent);
+    --_border: var(--eb-accent);
+    --_bg-hover: var(--eb-accent-hover);
+    --_border-hover: var(--eb-accent-hover);
+    --_shadow: 0 1px 2px rgba(60, 30, 180, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  &--danger {
+    --_bg: var(--eb-danger);
+    --_fg: var(--eb-on-danger);
+    --_border: var(--eb-danger);
+    --_bg-hover: var(--eb-danger-hover);
+    --_border-hover: var(--eb-danger-hover);
+  }
+
+  &--ghost {
+    --_bg: transparent;
+    --_border: transparent;
+    --_fg: var(--eb-text-2);
+    --_bg-hover: var(--eb-surface-3);
+    --_border-hover: transparent;
+    --_shadow: none;
+  }
+
+  &--danger-ghost {
+    --_bg: transparent;
+    --_border: transparent;
+    --_fg: var(--eb-danger);
+    --_bg-hover: var(--eb-danger-bg);
+    --_border-hover: transparent;
+    --_shadow: none;
+  }
+
+  &--sm {
+    height: var(--eb-control-h-sm);
+    padding: 0 var(--eb-space-2);
+    font-size: var(--eb-fs-sm);
+  }
+
+  &--icon {
+    width: var(--eb-control-h);
+    padding: 0;
+  }
+
+  &--sm.eb-btn--icon {
+    width: var(--eb-control-h-sm);
+  }
+
+  &--block {
+    width: 100%;
+  }
+}
+
+// ---- Form controls --------------------------------------------------------------------------------------------
+.eb-input,
+.eb-select,
+.eb-textarea {
+  width: 100%;
+  height: var(--eb-control-h);
+  padding: 0 var(--eb-space-2);
+  border: 1px solid var(--eb-border-strong);
+  border-radius: var(--eb-radius);
+  background: var(--eb-surface);
+  color: var(--eb-text);
+  font-size: var(--eb-fs-base);
+  transition: border-color var(--eb-duration) var(--eb-ease);
+
+  &::placeholder {
+    color: var(--eb-text-3);
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--eb-text-3);
+  }
+
+  &:focus-visible,
+  &:focus {
+    border-color: var(--eb-focus);
+    box-shadow: 0 0 0 3px var(--eb-accent-subtle-2);
+    border-radius: var(--eb-radius);
+  }
+
+  &:disabled {
+    background: var(--eb-surface-2);
+    color: var(--eb-text-disabled);
+  }
+
+  &[aria-invalid='true'],
+  &.ng-invalid.ng-touched {
+    border-color: var(--eb-danger);
+  }
+
+  &--sm {
+    height: var(--eb-control-h-sm);
+    font-size: var(--eb-fs-sm);
+  }
+}
+
+.eb-select {
+  padding-right: var(--eb-space-6);
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2366728a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
+.eb-textarea {
+  height: auto;
+  min-height: 72px;
+  padding: var(--eb-space-2);
+  resize: vertical;
+  line-height: var(--eb-lh);
+}
+
+.eb-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-1);
+  min-width: 0;
+
+  > label,
+  &__label {
+    font-size: var(--eb-fs-sm);
+    font-weight: var(--eb-fw-medium);
+    color: var(--eb-text-2);
+  }
+
+  &__hint {
+    font-size: var(--eb-fs-xs);
+    color: var(--eb-text-3);
+  }
+
+  &__error {
+    font-size: var(--eb-fs-xs);
+    color: var(--eb-danger);
+  }
+}
+
+.eb-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--eb-space-3) var(--eb-space-4);
+}
+
+.eb-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  font-size: var(--eb-fs-base);
+  cursor: pointer;
+
+  input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--eb-accent);
+    cursor: inherit;
+  }
+}
+
+// Toggle switch built on a native checkbox: <label class="eb-switch"><input type="checkbox" role="switch">…</label>
+.eb-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  cursor: pointer;
+
+  input {
+    appearance: none;
+    position: relative;
+    width: 30px;
+    height: 18px;
+    margin: 0;
+    border-radius: var(--eb-radius-pill);
+    background: var(--eb-border-strong);
+    transition: background var(--eb-duration) var(--eb-ease);
+    cursor: inherit;
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: var(--eb-shadow-1);
+      transition: transform var(--eb-duration) var(--eb-ease);
+    }
+
+    &:checked {
+      background: var(--eb-accent);
+
+      &::after {
+        transform: translateX(12px);
+      }
+    }
+
+    &:focus-visible {
+      box-shadow: var(--eb-focus-ring);
+      border-radius: var(--eb-radius-pill);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+}
+
+// ---- Cards ----------------------------------------------------------------------------------------------------
+.eb-card {
+  background: var(--eb-surface);
+  border: 1px solid var(--eb-border-subtle);
+  border-radius: var(--eb-radius-lg);
+  box-shadow: var(--eb-shadow-sm);
+  min-width: 0;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+    min-height: 44px;
+    padding: var(--eb-space-2) var(--eb-space-4);
+    border-bottom: 1px solid var(--eb-border-subtle);
+
+    h2,
+    h3 {
+      font-size: var(--eb-fs-md);
+    }
+  }
+
+  &__body {
+    padding: var(--eb-space-4);
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+    padding: var(--eb-space-2) var(--eb-space-4);
+    border-top: 1px solid var(--eb-border-subtle);
+  }
+
+  &--flush &__body {
+    padding: 0;
+  }
+}
+
+// ---- Badges ---------------------------------------------------------------------------------------------------
+.eb-badge {
+  --_bg: var(--eb-surface-3);
+  --_fg: var(--eb-text-2);
+  --_border: transparent;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--_border);
+  border-radius: var(--eb-radius-sm);
+  background: var(--_bg);
+  color: var(--_fg);
+  font-size: var(--eb-fs-xs);
+  font-weight: var(--eb-fw-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+
+  &--accent,
+  &--info {
+    --_bg: var(--eb-accent-subtle);
+    --_fg: var(--eb-accent-text);
+  }
+
+  &--success {
+    --_bg: var(--eb-success-bg);
+    --_fg: var(--eb-success);
+  }
+
+  &--warning,
+  &--masked {
+    --_bg: var(--eb-warning-bg);
+    --_fg: var(--eb-warning);
+  }
+
+  &--danger {
+    --_bg: var(--eb-danger-bg);
+    --_fg: var(--eb-danger);
+  }
+
+  &--ai {
+    --_bg: var(--eb-ai-bg);
+    --_fg: var(--eb-ai);
+    --_border: var(--eb-ai-border);
+  }
+
+  &--pk {
+    --_bg: var(--eb-warning-bg);
+    --_fg: var(--eb-warning);
+    font-family: var(--eb-font-mono);
+  }
+
+  &--fk {
+    --_bg: var(--eb-accent-subtle);
+    --_fg: var(--eb-accent-text);
+    font-family: var(--eb-font-mono);
+  }
+
+  &--outline {
+    --_bg: transparent;
+    --_border: var(--eb-border-strong);
+  }
+}
+
+// ---- Banners (inline messages) -------------------------------------------------------------------------------
+.eb-banner {
+  --_bg: var(--eb-info-bg);
+  --_fg: var(--eb-text);
+  --_border: var(--eb-info-border);
+  --_icon: var(--eb-accent-text);
+
+  display: flex;
+  align-items: flex-start;
+  gap: var(--eb-space-3);
+  padding: var(--eb-space-3) var(--eb-space-4);
+  border: 1px solid var(--_border);
+  border-radius: var(--eb-radius);
+  background: var(--_bg);
+  color: var(--_fg);
+  font-size: var(--eb-fs-base);
+
+  > eb-icon:first-child {
+    color: var(--_icon);
+    margin-top: 1px;
+    flex: none;
+  }
+
+  &__title {
+    font-weight: var(--eb-fw-semibold);
+    margin-bottom: 2px;
+  }
+
+  &__body {
+    flex: 1;
+    min-width: 0;
+
+    ul {
+      margin: var(--eb-space-1) 0 0;
+      padding-left: var(--eb-space-4);
+    }
+  }
+
+  &--warning {
+    --_bg: var(--eb-warning-bg);
+    --_border: var(--eb-warning-border);
+    --_icon: var(--eb-warning);
+  }
+
+  &--danger {
+    --_bg: var(--eb-danger-bg);
+    --_border: var(--eb-danger-border);
+    --_icon: var(--eb-danger);
+  }
+
+  &--success {
+    --_bg: var(--eb-success-bg);
+    --_border: var(--eb-success-border);
+    --_icon: var(--eb-success);
+  }
+
+  &--ai {
+    --_bg: var(--eb-ai-bg);
+    --_border: var(--eb-ai-border);
+    --_icon: var(--eb-ai);
+  }
+}
+
+// ---- Dense data table -----------------------------------------------------------------------------------------
+.eb-table-wrap {
+  overflow: auto;
+  max-width: 100%;
+}
+
+.eb-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--eb-fs-base);
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    height: var(--eb-row-h);
+    padding: 0 var(--eb-space-3);
+    border-bottom: 1px solid var(--eb-border-subtle);
+    text-align: left;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  td {
+    color: var(--eb-text);
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: var(--eb-z-sticky);
+    height: 30px;
+    background: var(--eb-surface-2);
+    color: var(--eb-text-2);
+    font-size: var(--eb-fs-sm);
+    font-weight: var(--eb-fw-semibold);
+    border-bottom-color: var(--eb-border);
+  }
+
+  tbody tr:hover td {
+    background: var(--eb-surface-2);
+  }
+
+  tbody tr.is-selected td {
+    background: var(--eb-accent-subtle);
+  }
+
+  .is-num {
+    text-align: right;
+  }
+
+  .is-wrap {
+    white-space: normal;
+    min-width: 200px;
+  }
+
+  td.is-null {
+    color: var(--eb-text-3);
+    font-style: italic;
+  }
+
+  &--compact th,
+  &--compact td {
+    height: var(--eb-row-h-compact);
+    padding: 0 var(--eb-space-2);
+  }
+}
+
+// ---- Tab bar (eb-tabs component and routed tab links share this) ---------------------------------------------
+.eb-tabs {
+  display: flex;
+  gap: var(--eb-space-1);
+  border-bottom: 1px solid var(--eb-border);
+  overflow-x: auto;
+
+  &__tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--eb-space-1);
+    height: 36px;
+    padding: 0 var(--eb-space-3);
+    border: 0;
+    background: none;
+    color: var(--eb-text-2);
+    font-size: var(--eb-fs-base);
+    font-weight: var(--eb-fw-medium);
+    white-space: nowrap;
+    text-decoration: none;
+
+    &:hover {
+      color: var(--eb-text);
+      text-decoration: none;
+    }
+
+    &[aria-selected='true'],
+    &.is-active {
+      color: var(--eb-accent-text);
+
+      &::after {
+        content: '';
+        position: absolute;
+        left: var(--eb-space-2);
+        right: var(--eb-space-2);
+        bottom: -1px;
+        height: 2px;
+        border-radius: 2px 2px 0 0;
+        background: var(--eb-accent);
+      }
+    }
+  }
+
+  &__count {
+    padding: 0 5px;
+    border-radius: var(--eb-radius-pill);
+    background: var(--eb-surface-3);
+    color: var(--eb-text-2);
+    font-size: var(--eb-fs-xs);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// ---- Key / value list ----------------------------------------------------------------------------------------
+.eb-dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--eb-space-1) var(--eb-space-4);
+  margin: 0;
+  font-size: var(--eb-fs-base);
+
+  dt {
+    color: var(--eb-text-3);
+  }
+
+  dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+// ---- Code block -----------------------------------------------------------------------------------------------
+.eb-code {
+  margin: 0;
+  padding: var(--eb-space-3) var(--eb-space-4);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius);
+  background: var(--eb-surface-2);
+  font-family: var(--eb-font-mono);
+  font-size: var(--eb-fs-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+// ---- Skeleton shimmer ----------------------------------------------------------------------------------------
+.eb-skeleton {
+  display: block;
+  border-radius: var(--eb-radius-sm);
+  background: linear-gradient(90deg, var(--eb-surface-3) 0%, var(--eb-surface-2) 50%, var(--eb-surface-3) 100%);
+  background-size: 200% 100%;
+  animation: eb-shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes eb-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+// ---- Dialogs (CDK Dialog panel) ------------------------------------------------------------------------------
+.eb-dialog-backdrop {
+  background: var(--eb-scrim);
+}
+
+.eb-dialog-panel {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 64px);
+  display: flex;
+}
+
+.eb-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100vh - 64px);
+  background: var(--eb-surface);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius-xl);
+  box-shadow: var(--eb-shadow-lg);
+  overflow: hidden;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+    padding: var(--eb-space-5) var(--eb-space-6) var(--eb-space-2);
+
+    h2 {
+      font-size: var(--eb-fs-lg);
+      letter-spacing: -0.012em;
+    }
+  }
+
+  &__body {
+    padding: var(--eb-space-2) var(--eb-space-6) var(--eb-space-5);
+    overflow: auto;
+  }
+
+  &__footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--eb-space-2);
+    padding: var(--eb-space-3) var(--eb-space-6);
+    border-top: 1px solid var(--eb-border-subtle);
+    background: var(--eb-surface-2);
+  }
+}
+
+// ---- Popover menu (CDK menu / overlays) ----------------------------------------------------------------------
+.eb-menu {
+  min-width: 200px;
+  padding: 5px;
+  background: var(--eb-surface);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius-lg);
+  box-shadow: var(--eb-shadow-lg);
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+    width: 100%;
+    height: 32px;
+    padding: 0 var(--eb-space-2);
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--eb-text);
+    font-size: var(--eb-fs-base);
+    text-align: left;
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible,
+    &.cdk-menu-item:focus {
+      background: var(--eb-surface-3);
+      text-decoration: none;
+      box-shadow: none;
+    }
+  }
+
+  &__sep {
+    height: 1px;
+    margin: var(--eb-space-1) 0;
+    background: var(--eb-border-subtle);
+  }
+}

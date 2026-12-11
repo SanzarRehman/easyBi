@@ -1,0 +1,260 @@
+// EasyBI design tokens. Every colour, size and duration in the app comes from these custom properties.
+// Light is the default; [data-theme='dark'] on <html> switches the whole app (ThemeService sets it).
+// Chart colours (--eb-chart-*) are reserved for data marks: never use them for UI chrome, and never use
+// UI semantic colours (--eb-success etc.) as series colours. The brand gradients are for brand moments only
+// (logo, sign-in hero, the Home composer ring, AI accents), never behind data.
+// Text / accent pairs are checked for WCAG AA in src/app/core/theme/contrast.spec.ts (both themes).
+
+:root {
+  color-scheme: light;
+
+  // ---- Typography -------------------------------------------------------------------------------------------
+  --eb-font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --eb-font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --eb-fs-2xs: 10px;
+  --eb-fs-xs: 11px; // rail labels, badges
+  --eb-fs-sm: 12px;
+  --eb-fs-base: 13px; // data views, tables, forms
+  --eb-fs-md: 14px; // body copy, inputs on non-dense screens
+  --eb-fs-lg: 16px;
+  --eb-fs-xl: 20px; // page titles
+  --eb-fs-2xl: 24px;
+  --eb-fs-3xl: 30px; // stat tiles
+  --eb-fs-4xl: 38px; // Home greeting
+  --eb-fs-5xl: 50px; // sign-in headline
+  --eb-fw-regular: 400;
+  --eb-fw-medium: 500;
+  --eb-fw-semibold: 600;
+  --eb-fw-bold: 700;
+  --eb-fw-display: 720; // Inter Variable: display headlines and the wordmark
+  --eb-lh-tight: 1.25;
+  --eb-lh: 1.45;
+  --eb-tracking-tight: -0.022em;
+
+  // ---- Spacing (4px grid) -----------------------------------------------------------------------------------
+  --eb-space-0: 2px;
+  --eb-space-1: 4px;
+  --eb-space-2: 8px;
+  --eb-space-3: 12px;
+  --eb-space-4: 16px;
+  --eb-space-5: 20px;
+  --eb-space-6: 24px;
+  --eb-space-8: 32px;
+  --eb-space-10: 40px;
+  --eb-space-12: 48px;
+  --eb-space-16: 64px;
+
+  // ---- Shape (radius grows with the size of the thing) -------------------------------------------------------
+  --eb-radius-sm: 5px; // badges, small chips inside controls
+  --eb-radius: 8px; // buttons, inputs, menu items
+  --eb-radius-lg: 12px; // cards, panels, menus
+  --eb-radius-xl: 16px; // dialogs, hero surfaces
+  --eb-radius-pill: 999px;
+
+  // ---- Layout -----------------------------------------------------------------------------------------------
+  --eb-topbar-h: 52px;
+  --eb-rail-w: 76px; // left navigation rail (icon + label)
+  --eb-flyout-w: 240px; // section panel next to the rail
+  --eb-tabbar-h: 62px; // mobile bottom tab bar
+  --eb-sidenav-w: var(--eb-rail-w); // legacy alias
+  --eb-sidenav-w-collapsed: var(--eb-rail-w); // legacy alias
+  --eb-panel-w: 360px; // right-hand side panels (properties, AI chat)
+  --eb-content-max: 1440px; // readable pages; canvases opt out with .eb-page--full
+  --eb-row-h: 32px; // dense table / list row
+  --eb-row-h-compact: 28px;
+  --eb-control-h: 32px; // buttons, inputs
+  --eb-control-h-sm: 26px;
+
+  // ---- Motion -----------------------------------------------------------------------------------------------
+  --eb-duration-fast: 80ms;
+  --eb-duration: 140ms;
+  --eb-duration-slow: 220ms;
+  --eb-ease: cubic-bezier(0.2, 0, 0, 1);
+  --eb-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  // ---- Layers -----------------------------------------------------------------------------------------------
+  --eb-z-sticky: 5;
+  --eb-z-nav: 20;
+  --eb-z-dropdown: 900;
+  --eb-z-overlay: 1000; // CDK overlay container
+  --eb-z-toast: 1100;
+
+  // ---- Brand ------------------------------------------------------------------------------------------------
+  --eb-brand-indigo: #4f46e5;
+  --eb-brand-violet: #7c3aed;
+  --eb-brand-magenta: #db2777;
+  --eb-brand-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%);
+  // Lavender -> pink wash for hero and Home backgrounds.
+  --eb-brand-gradient-soft: linear-gradient(135deg, #f3f0ff 0%, #f7f1ff 45%, #fdf2f8 100%);
+  --eb-ai-gradient: linear-gradient(120deg, #6d4aff 0%, #a43ee0 55%, #db2777 100%);
+  --eb-wordmark-gradient: linear-gradient(100deg, #6d28d9 0%, #c026d3 100%);
+
+  // ---- Neutral surfaces (cool, faintly violet) ---------------------------------------------------------------
+  --eb-bg: #f7f7fb; // app background behind cards
+  --eb-surface: #ffffff; // cards, panels, tables
+  --eb-surface-2: #fafafd; // table headers, subtle fills
+  --eb-surface-3: #f1f0f7; // hover, sunken wells
+  --eb-surface-inverse: #1e1b3a; // tooltips
+  --eb-nav-bg: #ffffff; // rail
+  --eb-flyout-bg: #fbfbfe; // section panel
+  --eb-border: #e4e3ee;
+  --eb-border-subtle: #edecf4;
+  --eb-border-strong: #cbc9db;
+  --eb-text: #16142b;
+  --eb-text-2: #4a4766;
+  --eb-text-3: #646180; // tertiary / placeholders
+  --eb-text-inverse: #ffffff;
+  --eb-text-disabled: #a4a2b9;
+
+  // ---- Accent (brand violet) --------------------------------------------------------------------------------
+  --eb-accent: #6d4aff;
+  --eb-accent-hover: #5f3bf2;
+  --eb-accent-active: #512fd8;
+  --eb-accent-subtle: #f2eeff; // selected rows, active nav pill
+  --eb-accent-subtle-2: #e5ddff;
+  --eb-accent-text: #5530e0; // accent-coloured text on surface / subtle bg
+  --eb-on-accent: #ffffff;
+  --eb-focus: #6d4aff;
+  --eb-focus-ring: 0 0 0 2px var(--eb-surface), 0 0 0 4px var(--eb-focus);
+
+  // ---- Semantic ---------------------------------------------------------------------------------------------
+  --eb-success: #1f7a3a;
+  --eb-success-bg: #e8f7ed;
+  --eb-success-border: #b4e2c2;
+  --eb-warning: #8a4f00;
+  --eb-warning-bg: #fff4dd;
+  --eb-warning-border: #f5d49a;
+  --eb-danger: #c4222f;
+  --eb-danger-bg: #fdeef0;
+  --eb-danger-border: #f4bcc3;
+  --eb-danger-hover: #a71b27;
+  --eb-on-danger: #ffffff;
+  --eb-info: var(--eb-accent-text);
+  --eb-info-bg: var(--eb-accent-subtle);
+  --eb-info-border: #d8ceff;
+  // AI-generated content (descriptions, suggestions, chat) is always marked with this orchid, distinct from the
+  // violet UI accent.
+  --eb-ai: #a01fb0;
+  --eb-ai-bg: #fcf0fe;
+  --eb-ai-border: #efc8f5;
+  // Data-governance markers (masked / hidden columns, row filters).
+  --eb-masked: #8a4f00;
+  --eb-masked-bg: #fff4dd;
+
+  // ---- Elevation (soft, slightly violet-tinted) ---------------------------------------------------------------
+  --eb-shadow-sm: 0 1px 2px rgba(30, 27, 58, 0.05), 0 1px 1px rgba(30, 27, 58, 0.03);
+  --eb-shadow-md: 0 8px 20px -6px rgba(30, 27, 58, 0.12), 0 2px 5px rgba(30, 27, 58, 0.05);
+  --eb-shadow-lg: 0 28px 56px -16px rgba(30, 27, 58, 0.26), 0 6px 14px rgba(30, 27, 58, 0.07);
+  --eb-shadow-1: var(--eb-shadow-sm);
+  --eb-shadow-2: var(--eb-shadow-md);
+  --eb-shadow-3: var(--eb-shadow-lg);
+  --eb-scrim: rgba(22, 20, 43, 0.42);
+
+  // ---- Charts (categorical: brand-led order, CVD-checked; validated in both themes) --------------------------
+  --eb-chart-1: #6d4aff; // violet
+  --eb-chart-2: #0b98e0; // sky
+  --eb-chart-3: #0fa893; // teal
+  --eb-chart-4: #f0a202; // amber
+  --eb-chart-5: #e2479a; // pink
+  --eb-chart-6: #3f9a2c; // green
+  --eb-chart-7: #3346c4; // indigo
+  --eb-chart-8: #e5484d; // red
+  // Sequential (violet, light -> dark) and diverging (red <-> violet, neutral midpoint).
+  --eb-chart-seq-1: #ebe6ff;
+  --eb-chart-seq-2: #d0c5ff;
+  --eb-chart-seq-3: #b19fff;
+  --eb-chart-seq-4: #8e74ff;
+  --eb-chart-seq-5: #6d4aff;
+  --eb-chart-seq-6: #5230d6;
+  --eb-chart-seq-7: #3a1ea3;
+  --eb-chart-div-neg: #e5484d;
+  --eb-chart-div-mid: #eeedf4;
+  --eb-chart-div-pos: #6d4aff;
+  // Chart chrome.
+  --eb-chart-surface: #ffffff;
+  --eb-chart-ink: #1e1b3a;
+  --eb-chart-ink-2: #646180; // axis labels, legend
+  --eb-chart-grid: #ecebf3;
+  --eb-chart-axis: #cbc9db;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --eb-brand-gradient-soft: linear-gradient(135deg, #1a1638 0%, #1c1535 45%, #26132a 100%);
+  --eb-ai-gradient: linear-gradient(120deg, #8b7bff 0%, #c26ef0 55%, #f472b6 100%);
+  --eb-wordmark-gradient: linear-gradient(100deg, #a78bfa 0%, #f472b6 100%);
+
+  --eb-bg: #0f1020;
+  --eb-surface: #17182c;
+  --eb-surface-2: #1b1c32;
+  --eb-surface-3: #24253e;
+  --eb-surface-inverse: #ecebf7;
+  --eb-nav-bg: #131427;
+  --eb-flyout-bg: #15162a;
+  --eb-border: #2c2d48;
+  --eb-border-subtle: #22233b;
+  --eb-border-strong: #3e3f60;
+  --eb-text: #ecebf7;
+  --eb-text-2: #bdbbd6;
+  --eb-text-3: #9391b0;
+  --eb-text-inverse: #13142a;
+  --eb-text-disabled: #5f5d7b;
+
+  --eb-accent: #8b7bff;
+  --eb-accent-hover: #9d8fff;
+  --eb-accent-active: #b0a5ff;
+  --eb-accent-subtle: #221e47;
+  --eb-accent-subtle-2: #2e285f;
+  --eb-accent-text: #b8adff;
+  --eb-on-accent: #100e26;
+  --eb-focus: #a99dff;
+
+  --eb-success: #6ad08a;
+  --eb-success-bg: #12291c;
+  --eb-success-border: #245034;
+  --eb-warning: #f2b552;
+  --eb-warning-bg: #2d2210;
+  --eb-warning-border: #5a4419;
+  --eb-danger: #ff8a93;
+  --eb-danger-bg: #331620;
+  --eb-danger-border: #66283a;
+  --eb-danger-hover: #ffa6ad;
+  --eb-on-danger: #1d0a0e;
+  --eb-info-border: #3a3275;
+  --eb-ai: #f0a8fb;
+  --eb-ai-bg: #2a1734;
+  --eb-ai-border: #4f2a5e;
+  --eb-masked: #f2b552;
+  --eb-masked-bg: #2d2210;
+
+  --eb-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --eb-shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.55), 0 2px 5px rgba(0, 0, 0, 0.35);
+  --eb-shadow-lg: 0 28px 56px -16px rgba(0, 0, 0, 0.7), 0 6px 14px rgba(0, 0, 0, 0.4);
+  --eb-scrim: rgba(4, 4, 12, 0.64);
+
+  --eb-chart-1: #9b8aff;
+  --eb-chart-2: #34b2f2;
+  --eb-chart-3: #22c2ac;
+  --eb-chart-4: #f2b230;
+  --eb-chart-5: #f06aae;
+  --eb-chart-6: #5dbf4d;
+  --eb-chart-7: #6f80f2;
+  --eb-chart-8: #f06c70;
+  --eb-chart-seq-1: #2a2556;
+  --eb-chart-seq-2: #3b3289;
+  --eb-chart-seq-3: #5243c0;
+  --eb-chart-seq-4: #6d5aee;
+  --eb-chart-seq-5: #8b7bff;
+  --eb-chart-seq-6: #afa3ff;
+  --eb-chart-seq-7: #d6cfff;
+  --eb-chart-div-neg: #f06c70;
+  --eb-chart-div-mid: #34354f;
+  --eb-chart-div-pos: #9b8aff;
+  --eb-chart-surface: #17182c;
+  --eb-chart-ink: #ecebf7;
+  --eb-chart-ink-2: #a3a1bd;
+  --eb-chart-grid: #2a2b45;
+  --eb-chart-axis: #45466a;
+}

@@ -1,0 +1,60 @@
+.intro {
+  max-width: 760px;
+}
+
+.pickers {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 420px);
+  gap: var(--eb-space-4);
+  margin-bottom: var(--eb-space-5);
+
+  @media (max-width: 800px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-3);
+
+  h2 {
+    font-size: var(--eb-fs-lg);
+    font-weight: var(--eb-fw-regular);
+  }
+
+  .eb-badge {
+    margin-right: 4px;
+  }
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-3);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  padding: var(--eb-space-2) var(--eb-space-3);
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius);
+  background: var(--eb-surface);
+
+  strong {
+    font-size: var(--eb-fs-lg);
+  }
+}
+
+.boxed {
+  border: 1px solid var(--eb-border);
+  border-radius: var(--eb-radius-lg);
+  background: var(--eb-surface);
+  max-height: 520px;
+}
+
+.hidden-col td {
+  color: var(--eb-text-3);
+}

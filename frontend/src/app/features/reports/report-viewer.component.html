@@ -1,0 +1,110 @@
+<div class="eb-page">
+  @if (report.error(); as error) {
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="report" title="Report not found" message="It may have been deleted or not published yet, or you have no access to its workspace.">
+        <a routerLink="/reports" class="eb-btn">All reports</a>
+      </eb-empty-state>
+    } @else {
+      <eb-error-state [error]="error" title="Could not load this report" (retry)="report.reload()" />
+    }
+  } @else if (!report.value()) {
+    <eb-skeleton [rows]="8" />
+  } @else {
+    @let r = report.value()!;
+    <header class="head">
+      <div class="titles">
+        <h1>{{ r.version.name }}</h1>
+        @if (r.version.description) {
+          <p class="eb-muted">{{ r.version.description }}</p>
+        }
+        <p class="eb-subtle meta">
+          {{ visualLabels[r.version.visual.type] }} ·
+          @if (r.version.published) {
+            <span class="eb-badge eb-badge--success">Published v{{ r.version.versionNo }}</span>
+          } @else {
+            <span class="eb-badge">Draft v{{ r.version.versionNo }}</span>
+          }
+          · updated <span [title]="r.updatedAt | ebDateTime">{{ r.updatedAt | ebAgo }}</span> by {{ r.updatedBy }}
+        </p>
+      </div>
+      <div class="actions">
+        <eb-ai-slot [ask]="askContext()" [explain]="explainTarget()" />
+        @if (showFollow && followKnown()) {
+          <button
+            type="button"
+            class="eb-btn eb-btn--sm follow"
+            [attr.aria-pressed]="following()"
+            [disabled]="followBusy()"
+            [title]="following() ? 'Stop seeing changes to this report in your feed' : 'See changes to this report in your feed'"
+            (click)="toggleFollow()"
+            data-test="follow-report"
+          >
+            <eb-icon [name]="following() ? 'bell' : 'bell-plus'" [size]="14" /> {{ following() ? 'Following' : 'Follow' }}
+          </button>
+        }
+        @if (showsDraftToggle()) {
+          <div class="seg" role="radiogroup" aria-label="Version shown">
+            <button type="button" role="radio" class="eb-btn eb-btn--sm" [attr.aria-checked]="version() === 'PUBLISHED'" (click)="setVersion('PUBLISHED')">Published</button>
+            <button type="button" role="radio" class="eb-btn eb-btn--sm" [attr.aria-checked]="version() === 'LATEST'" (click)="setVersion('LATEST')">Latest draft</button>
+          </div>
+        }
+        <button type="button" class="eb-btn eb-btn--sm" (click)="refresh()"><eb-icon name="refresh" [size]="14" /> Refresh</button>
+        <button type="button" class="eb-btn eb-btn--sm" (click)="exportCsv()" [disabled]="!run().result?.rows?.length"><eb-icon name="download" [size]="14" /> Export CSV</button>
+        @if (canEdit()) {
+          <button type="button" class="eb-btn eb-btn--sm" (click)="versions()"><eb-icon name="history" [size]="14" /> Versions</button>
+          <button type="button" class="eb-btn eb-btn--sm" (click)="duplicate()"><eb-icon name="copy" [size]="14" /> Duplicate</button>
+        }
+        @if (canAdmin()) {
+          @if (r.publishedVersionNo) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="unpublish()">Unpublish</button>
+          }
+          @if (r.publishedVersionNo !== r.latestVersionNo) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="publish()"><eb-icon name="upload" [size]="14" /> Publish latest</button>
+          }
+          <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="remove()"><eb-icon name="trash" [size]="14" /> Delete</button>
+        }
+        @if (canEdit()) {
+          <a class="eb-btn eb-btn--sm eb-btn--primary" [routerLink]="['/reports', r.id, 'edit']"><eb-icon name="edit" [size]="14" /> Edit</a>
+        }
+      </div>
+    </header>
+
+    <section class="filters" aria-label="Filters">
+      @if (savedFilters().length) {
+        <p class="eb-subtle saved"><eb-icon name="filter" [size]="12" /> Report filters: {{ savedFilters().join(' · ') }}</p>
+      }
+      @if (filterFields().length) {
+        <div class="filter-row">
+          @for (f of filters(); track $index; let i = $index) {
+            <div class="filter-card">
+              <eb-filter-editor [fields]="filterFields()" [filter]="f" (filterChange)="setFilter(i, $event)" (remove)="removeFilter(i)" [datasetId]="r.version.datasetId" [fieldLocked]="true" />
+            </div>
+          }
+          <div>
+            <label for="viewer-add-filter" class="eb-visually-hidden">Add a filter</label>
+            <select id="viewer-add-filter" class="eb-select eb-input--sm" (change)="addFilter($any($event.target).value); $any($event.target).value = ''">
+              <option value="" selected>+ Add a filter…</option>
+              @for (f of filterFields(); track f.name) {
+                <option [value]="f.name">{{ f.label }}</option>
+              }
+            </select>
+          </div>
+        </div>
+      }
+    </section>
+
+    <div class="eb-card visual-card">
+      @if (title(); as t) {
+        <h2 class="chart-title">{{ t }}</h2>
+      }
+      <div class="chart-area" [attr.aria-busy]="run().running">
+        @if (run().error; as err) {
+          <eb-error-state [error]="err" title="The report could not run" (retry)="refresh()" />
+        } @else {
+          <eb-chart [visual]="visual()" [result]="run().result" [loading]="run().running" placeholder="Loading…" />
+        }
+      </div>
+    </div>
+    <eb-result-notes [result]="run().result" />
+  }
+</div>

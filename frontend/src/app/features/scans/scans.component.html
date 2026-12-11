@@ -1,0 +1,169 @@
+<div class="eb-page">
+  <eb-page-header title="Metadata scans" subtitle="EasyBI reads the structure of the source database (schemas, tables, columns, keys) into the catalog. It never changes the source." />
+
+  <div class="top">
+    <section class="eb-card" aria-labelledby="source-heading">
+      <div class="eb-card__header">
+        <eb-icon name="server" />
+        <h2 id="source-heading">Source connection</h2>
+        <span class="eb-spacer"></span>
+        <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="source.reload()" [disabled]="source.isLoading()" aria-label="Check the connection again">
+          @if (source.isLoading()) {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="refresh" [size]="14" />
+          }
+          Check
+        </button>
+      </div>
+      <div class="eb-card__body">
+        @if (source.error()) {
+          <eb-error-state [error]="source.error()" title="Could not read the source status" (retry)="source.reload()" />
+        } @else if (!source.value()) {
+          <eb-skeleton [rows]="4" [rowHeight]="24" />
+        } @else {
+          @let s = source.value()!;
+          <div class="health" [class.ok]="s.health.reachable" [class.bad]="!s.health.reachable" role="status">
+            <eb-icon [name]="s.health.reachable ? 'check-circle' : 'x-circle'" [size]="18" />
+            <strong>{{ s.health.reachable ? 'Connected' : 'Not reachable' }}</strong>
+            @if (s.health.reachable) {
+              <span class="eb-muted eb-num">in {{ s.health.responseMillis }} ms</span>
+            }
+          </div>
+          @if (s.health.error) {
+            <p class="eb-field__error">{{ s.health.error }}</p>
+          }
+          <dl class="eb-dl facts">
+            <dt>Source id</dt>
+            <dd class="eb-mono">{{ s.health.sourceId }}</dd>
+            <dt>Access</dt>
+            <dd>
+              @if (s.health.readOnly) {
+                <span class="eb-badge eb-badge--success"><eb-icon name="lock" [size]="11" /> Read-only session</span>
+              } @else {
+                <span class="eb-badge eb-badge--danger"><eb-icon name="alert" [size]="11" /> Not read-only</span>
+              }
+            </dd>
+            <dt>Database</dt>
+            <dd class="eb-truncate" [title]="s.health.version ?? ''">{{ s.health.version ?? '—' }}</dd>
+            <dt>Schemas</dt>
+            <dd>
+              @if (s.includeSchemas.length) {
+                only {{ s.includeSchemas.join(', ') }}
+              } @else {
+                all
+              }
+              @if (s.excludeSchemas.length) {
+                <span class="eb-muted">, except {{ s.excludeSchemas.join(', ') }}</span>
+              }
+            </dd>
+            <dt>Limits</dt>
+            <dd class="eb-num">{{ s.maxPoolSize }} connections · {{ s.statementTimeoutSeconds }} s statement timeout</dd>
+          </dl>
+        }
+      </div>
+    </section>
+
+    <section class="eb-card" aria-labelledby="start-heading">
+      <div class="eb-card__header">
+        <eb-icon name="scan" />
+        <h2 id="start-heading">Run a scan</h2>
+      </div>
+      <div class="eb-card__body start">
+        @if (running(); as job) {
+          <div class="running" role="status" aria-live="polite">
+            <eb-spinner [size]="18" />
+            <div>
+              <strong>{{ job.type === 'FULL' ? 'Full' : 'Incremental' }} scan #{{ job.id }} is running</strong>
+              <div class="eb-muted">Started {{ job.startedAt | ebAgo }} by {{ job.triggeredBy }} · {{ job.startedAt | ebDuration: null }} so far</div>
+            </div>
+          </div>
+        } @else {
+          <div class="options">
+            <div class="option">
+              <button type="button" class="eb-btn eb-btn--primary" (click)="start('INCREMENTAL')" [disabled]="busy()">
+                @if (starting() === 'INCREMENTAL') {
+                  <eb-spinner [size]="12" />
+                } @else {
+                  <eb-icon name="play" [size]="13" />
+                }
+                Incremental scan
+              </button>
+              <p class="eb-muted">Re-reads the structure and records only what was added, changed or removed. Use this normally.</p>
+            </div>
+            <div class="option">
+              <button type="button" class="eb-btn" (click)="start('FULL')" [disabled]="busy()">
+                @if (starting() === 'FULL') {
+                  <eb-spinner [size]="12" />
+                } @else {
+                  <eb-icon name="refresh" [size]="13" />
+                }
+                Full scan
+              </button>
+              <p class="eb-muted">Rewrites every table's metadata and statistics. Slower; use after large source changes.</p>
+            </div>
+          </div>
+        }
+        @if (startError()) {
+          <div class="eb-banner eb-banner--danger" role="alert">
+            <eb-icon name="alert" />
+            <div class="eb-banner__body">{{ startError() }}</div>
+          </div>
+        }
+      </div>
+    </section>
+  </div>
+
+  <section class="eb-card eb-card--flush history" aria-labelledby="history-heading">
+    <div class="eb-card__header">
+      <h2 id="history-heading">History</h2>
+      <span class="eb-spacer"></span>
+      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="history.reload()" [disabled]="history.isLoading()">
+        <eb-icon name="refresh" [size]="14" /> Refresh
+      </button>
+    </div>
+    <div class="eb-card__body">
+      @if (history.error()) {
+        <div class="pad"><eb-error-state [error]="history.error()" title="Could not load scan history" (retry)="history.reload()" /></div>
+      } @else if (!history.value()) {
+        <div class="pad"><eb-skeleton [rows]="5" /></div>
+      } @else if (!history.value()!.length) {
+        <eb-empty-state icon="scan" title="No scans yet" message="Run an incremental scan to fill the catalog." [compact]="true" />
+      } @else {
+        <div class="eb-table-wrap">
+          <table class="eb-table">
+            <caption class="eb-visually-hidden">Recent metadata scans</caption>
+            <thead>
+              <tr>
+                <th scope="col">Scan</th>
+                <th scope="col">Status</th>
+                <th scope="col">Started</th>
+                <th scope="col" class="is-num">Duration</th>
+                <th scope="col">By</th>
+                <th scope="col" class="is-num">Tables</th>
+                <th scope="col" class="is-num">Added</th>
+                <th scope="col" class="is-num">Changed</th>
+                <th scope="col" class="is-num">Removed</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (job of history.value(); track job.id) {
+                <tr>
+                  <td><a [routerLink]="['/scans', job.id]">#{{ job.id }} {{ job.type === 'FULL' ? 'Full' : 'Incremental' }}</a></td>
+                  <td><eb-status-pill [status]="job.status" /></td>
+                  <td [title]="job.startedAt | ebDateTime">{{ job.startedAt | ebAgo }}</td>
+                  <td class="is-num">{{ job.startedAt | ebDuration: job.finishedAt }}</td>
+                  <td>{{ job.triggeredBy }}</td>
+                  <td class="is-num">{{ job.tables | ebCount }}</td>
+                  <td class="is-num">{{ job.added | ebCount }}</td>
+                  <td class="is-num">{{ job.changed | ebCount }}</td>
+                  <td class="is-num">{{ job.removed | ebCount }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </section>
+</div>

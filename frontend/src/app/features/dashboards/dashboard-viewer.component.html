@@ -1,0 +1,99 @@
+<div class="eb-page dash">
+  @if (dashboard.error(); as error) {
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="dashboard" title="Dashboard not found" message="It may have been deleted, not published yet, or you are not a member of its workspace.">
+        <a routerLink="/dashboards" class="eb-btn">All dashboards</a>
+      </eb-empty-state>
+    } @else {
+      <eb-error-state [error]="error" title="Could not load this dashboard" (retry)="dashboard.reload()" />
+    }
+  } @else if (!dashboard.value()) {
+    <eb-skeleton [rows]="6" />
+  } @else {
+    @let d = dashboard.value()!;
+    <header class="head">
+      <div class="titles">
+        <h1>{{ d.version.name }}</h1>
+        @if (d.version.description) {
+          <p class="eb-muted">{{ d.version.description }}</p>
+        }
+        <p class="eb-subtle meta">
+          <span class="eb-badge" [class.eb-badge--success]="d.publishedVersionNo !== null">{{ status(d) }}</span>
+          Version {{ d.version.versionNo }}{{ d.version.published ? '' : ' (draft)' }} · updated
+          <span [title]="d.updatedAt | ebDateTime">{{ d.updatedAt | ebAgo }}</span> by {{ d.updatedBy }}
+        </p>
+      </div>
+      <div class="actions">
+        @if (showVersionToggle()) {
+          <div class="seg" role="radiogroup" aria-label="Version to show">
+            <button type="button" role="radio" class="eb-btn eb-btn--sm" [attr.aria-checked]="mode() === 'PUBLISHED'" [class.on]="mode() === 'PUBLISHED'" (click)="setMode('PUBLISHED')">Published</button>
+            <button type="button" role="radio" class="eb-btn eb-btn--sm" [attr.aria-checked]="mode() === 'LATEST'" [class.on]="mode() === 'LATEST'" (click)="setMode('LATEST')">Latest draft</button>
+          </div>
+        }
+        <eb-ai-slot [ask]="askContext()" />
+        <button type="button" class="eb-btn eb-btn--sm" (click)="refreshAll()" [disabled]="running()" aria-label="Refresh all tiles">
+          @if (running()) {
+            <eb-spinner [size]="12" />
+          } @else {
+            <eb-icon name="refresh" [size]="14" />
+          }
+          Refresh
+        </button>
+        @if (canEdit()) {
+          <a class="eb-btn eb-btn--sm eb-btn--primary" [routerLink]="['/dashboards', d.id, 'edit']"><eb-icon name="edit" [size]="14" /> Edit</a>
+          <button type="button" class="eb-btn eb-btn--sm" (click)="versions(d)"><eb-icon name="history" [size]="14" /> Versions</button>
+          <button type="button" class="eb-btn eb-btn--sm" (click)="duplicate(d)" [disabled]="busy() === 'duplicate'"><eb-icon name="copy" [size]="14" /> Duplicate</button>
+        }
+        @if (canAdmin()) {
+          @if (d.publishedVersionNo === null || d.publishedVersionNo !== d.latestVersionNo) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="publish(d)" [disabled]="busy() === 'publish'"><eb-icon name="upload" [size]="14" /> Publish</button>
+          }
+          @if (d.publishedVersionNo !== null) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="unpublish(d)" [disabled]="busy() === 'unpublish'">Unpublish</button>
+          }
+          <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="remove(d)" [disabled]="busy() === 'delete'"><eb-icon name="trash" [size]="14" /> Delete</button>
+        }
+      </div>
+    </header>
+
+    @if (filterViews().length) {
+      <section class="filters" aria-label="Dashboard filters">
+        @for (v of filterViews(); track v.filter.id) {
+          <div class="filter">
+            <eb-filter-editor [fields]="[v.field]" [filter]="v.query" (filterChange)="changeFilter(v.filter.id, $event)" (remove)="clearFilter(v.filter.id)" [datasetId]="v.datasetId" [fieldLocked]="true" [emptyMeansAll]="true" removeLabel="Clear filter on" />
+          </div>
+        }
+        <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost reset" (click)="resetFilters()"><eb-icon name="refresh" [size]="14" /> Reset filters</button>
+      </section>
+    }
+
+    @if (runError()) {
+      <eb-error-state [error]="runError()" title="Could not run the dashboard" (retry)="refreshAll()" />
+    }
+
+    @if (!tiles().length) {
+      <eb-empty-state icon="dashboard" title="This dashboard is empty" [message]="canEdit() ? 'Edit it to add report and text tiles.' : 'Nothing has been added yet.'">
+        @if (canEdit()) {
+          <a class="eb-btn eb-btn--primary" [routerLink]="['/dashboards', d.id, 'edit']"><eb-icon name="edit" [size]="14" /> Edit dashboard</a>
+        }
+      </eb-empty-state>
+    } @else {
+      <div class="grid" role="list" aria-label="Dashboard tiles" [attr.aria-busy]="running()">
+        @for (t of tiles(); track t.id; let i = $index) {
+          <div class="cell" role="listitem" [class.cell--text]="t.type === 'TEXT'" [style.--gc]="t.x + 1 + ' / span ' + t.w" [style.--gr]="t.y + 1 + ' / span ' + t.h" [style.--rows]="t.h">
+            <eb-dashboard-tile
+              [tile]="t"
+              [report]="reportsById().get(t.reportId ?? -1) ?? null"
+              [result]="result(t)"
+              [loading]="running() && (refreshingTile() === null || refreshingTile() === t.id)"
+              (refresh)="refreshTile(t)"
+              (fullscreen)="fullscreen(t)"
+              [explainable]="canExplain()"
+              (explain)="explain(t)"
+            />
+          </div>
+        }
+      </div>
+    }
+  }
+</div>

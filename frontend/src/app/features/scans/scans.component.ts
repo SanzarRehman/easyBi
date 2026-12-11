@@ -1,0 +1,116 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { CatalogApi } from '@core/api/catalog-api.service';
+import { ScanJob, ScanType } from '@core/api/models';
+import { errorMessage } from '@core/http/api-error';
+import { ToastService } from '@core/notify/toast.service';
+import { IconComponent } from '@shared/components/icon/icon.component';
+import { PageHeaderComponent } from '@shared/components/page-header/page-header.component';
+import { EmptyStateComponent } from '@shared/components/states/empty-state.component';
+import { ErrorStateComponent } from '@shared/components/states/error-state.component';
+import { SkeletonComponent } from '@shared/components/states/skeleton.component';
+import { SpinnerComponent } from '@shared/components/states/spinner.component';
+import { StatusPillComponent } from '@shared/components/status-pill/status-pill.component';
+import { AgoPipe, CountPipe, DateTimePipe, DurationPipe } from '@shared/pipes/format.pipes';
+import { Subscription } from 'rxjs';
+import { SchemaCache } from '../catalog/schema-cache.service';
+import { pollScan } from './scan-poller';
+
+/** Source connection status, starting scans with live progress, and scan history. */
+@Component({
+  selector: 'eb-scans',
+  imports: [
+    RouterLink,
+    IconComponent,
+    PageHeaderComponent,
+    EmptyStateComponent,
+    ErrorStateComponent,
+    SkeletonComponent,
+    SpinnerComponent,
+    StatusPillComponent,
+    AgoPipe,
+    CountPipe,
+    DateTimePipe,
+    DurationPipe,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './scans.component.html',
+  styleUrl: './scans.component.scss',
+})
+export class ScansComponent {
+  private readonly api = inject(CatalogApi);
+  private readonly toast = inject(ToastService);
+  private readonly schemaCache = inject(SchemaCache);
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly source = rxResource({ loader: () => this.api.source() });
+  protected readonly history = rxResource({ loader: () => this.api.scans(30) });
+  protected readonly running = signal<ScanJob | null>(null);
+  protected readonly starting = signal<ScanType | null>(null);
+  protected readonly startError = signal<string | null>(null);
+  protected readonly busy = computed(() => this.starting() !== null || this.running() !== null);
+  private poll: Subscription | null = null;
+
+  constructor() {
+    // A scan started elsewhere (or before a reload) is picked up and followed.
+    effect(() => {
+      const latest = this.history.value()?.[0];
+      if (latest?.status === 'RUNNING') {
+        untracked(() => {
+          if (this.running()?.id !== latest.id) this.follow(latest.id);
+        });
+      }
+    });
+    this.destroyRef.onDestroy(() => this.poll?.unsubscribe());
+  }
+
+  start(type: ScanType): void {
+    this.starting.set(type);
+    this.startError.set(null);
+    this.api
+      .startScan(type, { silent: true })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (id) => {
+          this.starting.set(null);
+          this.follow(id);
+        },
+        error: (e: unknown) => {
+          this.starting.set(null);
+          this.startError.set(errorMessage(e));
+          this.history.reload();
+        },
+      });
+  }
+
+  private follow(id: number): void {
+    this.poll?.unsubscribe();
+    this.poll = pollScan((jobId) => this.api.scan(jobId), id).subscribe({
+      next: (job) => {
+        this.running.set(job.status === 'RUNNING' ? job : null);
+        if (job.status !== 'RUNNING') {
+          this.finished(job);
+        }
+      },
+      error: (e: unknown) => {
+        this.running.set(null);
+        this.toast.error(errorMessage(e), 'Lost track of the scan');
+        this.history.reload();
+      },
+    });
+  }
+
+  private finished(job: ScanJob): void {
+    this.schemaCache.invalidate();
+    this.history.reload();
+    if (job.status === 'SUCCEEDED') {
+      this.toast.success(
+        `${job.added ?? 0} added, ${job.changed ?? 0} changed, ${job.removed ?? 0} removed.`,
+        `${job.type === 'FULL' ? 'Full' : 'Incremental'} scan finished`,
+      );
+    } else {
+      this.toast.error(job.error ?? 'The scan failed.', 'Scan failed');
+    }
+  }
+}

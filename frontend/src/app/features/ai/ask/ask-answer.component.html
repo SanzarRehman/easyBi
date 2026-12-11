@@ -1,0 +1,115 @@
+@let t = turn();
+@let a = answer();
+<article class="turn" [attr.aria-labelledby]="headingId()" [attr.data-test]="'ask-turn-' + t.id">
+  <p class="question"><eb-icon name="message" [size]="14" /> <span>{{ t.question }}</span></p>
+
+  @if (t.state === 'asking') {
+    <div class="answer pending"><eb-spinner [size]="14" /> Thinking about your question…</div>
+  } @else if (t.state === 'failed') {
+    <div class="answer failed">
+      <eb-icon name="alert" [size]="16" />
+      <div class="grow">
+        <p>{{ t.error?.message }}</p>
+        @if (t.error?.retryable) {
+          <button type="button" class="eb-btn eb-btn--sm" (click)="retry.emit()"><eb-icon name="refresh" [size]="14" /> Try again</button>
+        }
+      </div>
+    </div>
+  } @else if (a) {
+    <div class="answer">
+      <div class="answer__head">
+        <span class="eb-badge eb-badge--ai"><eb-icon name="sparkles" [size]="11" /> AI-generated draft</span>
+        <span class="eb-subtle">{{ visualLabel() }}</span>
+      </div>
+      <h3 class="title" [id]="headingId()">{{ a.title || 'Untitled answer' }}</h3>
+      <p class="source eb-subtle">
+        <eb-icon name="layers" [size]="12" />
+        @if (proposed()) {
+          New dataset proposed: <strong>{{ a.proposedDataset?.name }}</strong>
+        } @else {
+          {{ t.createdDataset ? 'New dataset' : 'Dataset' }}: <strong>{{ a.datasetName }}</strong>
+        }
+      </p>
+      @if (a.explanation) {
+        <p class="explanation">{{ a.explanation }}</p>
+      }
+
+      <div class="preview" [attr.aria-busy]="t.busy === 'rerun'">
+        @if (visual(); as v) {
+          <eb-chart
+            [visual]="v"
+            [result]="a.result"
+            [loading]="t.busy === 'rerun'"
+            [placeholder]="proposed() ? 'Create the dataset to see a preview.' : 'No preview: the query was not run.'"
+          />
+        }
+      </div>
+      @if (a.result?.truncated) {
+        <p class="eb-subtle note">Preview limited to the first {{ a.result?.rowCount }} rows.</p>
+      }
+
+      @if (a.assumptions?.length) {
+        <div class="block">
+          <h4>Assumptions</h4>
+          <ul>
+            @for (x of a.assumptions; track $index) {
+              <li>{{ x }}</li>
+            }
+          </ul>
+        </div>
+      }
+      @if (a.warnings?.length) {
+        <div class="eb-banner eb-banner--warning block" role="note">
+          <eb-icon name="alert" />
+          <div class="eb-banner__body">
+            <ul>
+              @for (w of a.warnings; track $index) {
+                <li>{{ w }}</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+      @if (t.actionError) {
+        <div class="eb-banner eb-banner--danger block" role="alert"><eb-icon name="alert" /><div class="eb-banner__body">{{ t.actionError }}</div></div>
+      }
+
+      <div class="actions">
+        @if (t.savedReport; as saved) {
+          <a class="eb-btn eb-btn--sm" [routerLink]="['/reports', saved.id]" data-test="ask-saved-link"><eb-icon name="check" [size]="14" /> Saved: {{ saved.name }}</a>
+        }
+        @if (proposed()) {
+          @if (canBuild()) {
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" (click)="createDataset.emit()" [disabled]="!!t.busy">
+              @if (t.busy === 'dataset') {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon name="layers" [size]="14" />
+              }
+              Create dataset…
+            </button>
+          } @else {
+            <p class="eb-subtle">Creating the proposed dataset needs dataset-building rights in this workspace.</p>
+          }
+        } @else if (ready() && canEdit()) {
+          <button type="button" class="eb-btn eb-btn--sm" (click)="open.emit()" [disabled]="!!t.busy"><eb-icon name="edit" [size]="14" /> Open in designer</button>
+          @if (!t.savedReport) {
+            <button type="button" class="eb-btn eb-btn--sm" (click)="save.emit()" [disabled]="!!t.busy">
+              @if (t.busy === 'save') {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon name="save" [size]="14" />
+              }
+              Save as report…
+            </button>
+          }
+          @if (canAddToDashboard()) {
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" (click)="addToDashboard.emit()" [disabled]="!!t.busy">
+              <eb-icon name="dashboard" [size]="14" /> Add to dashboard
+            </button>
+          }
+        }
+      </div>
+    </div>
+  }
+</article>

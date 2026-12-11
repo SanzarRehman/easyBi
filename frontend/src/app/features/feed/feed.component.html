@@ -1,0 +1,83 @@
+<div class="eb-page feed-page">
+  <eb-page-header title="Feed" subtitle="What changed in the reports you follow, alerts from your routines and a short daily briefing.">
+    <ng-container actions>
+      <button type="button" class="eb-btn" (click)="refresh()" [disabled]="refreshing()" data-test="feed-refresh">
+        @if (refreshing()) {
+          <eb-spinner [size]="14" />
+        } @else {
+          <eb-icon name="refresh" [size]="14" />
+        }
+        Refresh my feed
+      </button>
+      <button type="button" class="eb-btn" (click)="markAllRead()" [disabled]="!hasUnread() || markingAll()" data-test="feed-read-all">
+        <eb-icon name="check-check" [size]="14" /> Mark all as read
+      </button>
+    </ng-container>
+  </eb-page-header>
+
+  <div class="chips" role="group" aria-label="Show">
+    <button type="button" class="chip" [attr.aria-pressed]="filter() === 'all'" (click)="setFilter('all')">All</button>
+    <button type="button" class="chip" [attr.aria-pressed]="filter() === 'unread'" (click)="setFilter('unread')">
+      Unread
+      @if (unreadCount() > 0) {
+        <span class="count eb-num" data-test="feed-unread-count">{{ unreadCount() }}</span>
+      }
+    </button>
+  </div>
+
+  @let s = state();
+  @if (s.error) {
+    <eb-error-state [error]="s.error" title="Could not load your feed" (retry)="load()" />
+  } @else if (s.loading) {
+    <div class="timeline" aria-busy="true">
+      @for (i of [1, 2, 3]; track i) {
+        <div class="skeleton-card"><eb-skeleton [rows]="3" /></div>
+      }
+    </div>
+  } @else if (!s.items.length) {
+    <div class="empty-card">
+      @if (filter() === 'unread') {
+        <eb-empty-state icon="check-check" title="You're all caught up" message="Nothing unread right now. Earlier updates are still under All.">
+          <button type="button" class="eb-btn" (click)="setFilter('all')">Show all updates</button>
+        </eb-empty-state>
+      } @else {
+        <eb-empty-state
+          icon="activity"
+          title="Follow a report to see changes here"
+          message="Open a report and choose Follow: big moves, new records and a daily briefing will show up here. Routines post their checks here too."
+        >
+          <a class="eb-btn" routerLink="/reports"><eb-icon name="report" [size]="14" /> Browse reports</a>
+          <a class="eb-btn eb-btn--primary" routerLink="/routines"><eb-icon name="repeat" [size]="14" /> Create a routine</a>
+        </eb-empty-state>
+      }
+    </div>
+  } @else {
+    <div class="timeline">
+      @for (day of days(); track day.key) {
+        <section class="day" [attr.aria-labelledby]="'feed-day-' + day.key">
+          <h2 class="day-label" [id]="'feed-day-' + day.key">{{ day.label }}</h2>
+          <ol class="items" role="list">
+            @for (item of day.items; track item.id) {
+              <li><eb-feed-card [item]="item" (markRead)="markRead($event)" /></li>
+            }
+          </ol>
+        </section>
+      }
+
+      @if (s.moreError) {
+        <eb-error-state [error]="s.moreError" title="Could not load older updates" (retry)="loadMore()" />
+      } @else if (s.nextBefore !== null) {
+        <div class="more">
+          <button type="button" class="eb-btn" (click)="loadMore()" [disabled]="s.loadingMore" data-test="feed-more">
+            @if (s.loadingMore) {
+              <eb-spinner [size]="14" label="Loading older updates" />
+            }
+            Load more
+          </button>
+        </div>
+      } @else {
+        <p class="end">You've reached the start of your feed.</p>
+      }
+    </div>
+  }
+</div>

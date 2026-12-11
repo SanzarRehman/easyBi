@@ -1,0 +1,343 @@
+# EasyBI frontend
+
+Angular 19 single-page app for EasyBI: a chat-first Home and Ask (saved conversations), Library,
+Spaces, Feed, Routines, datasets, reports, dashboards, data catalog, metadata scans and
+administration (users, governed data access). Standalone components, signals,
+`rxResource`, new control flow, strict TypeScript, SCSS on design tokens, Angular CDK.
+No Angular Material theme and no SSR.
+
+## Run it
+
+Requirements: Node 20+ (tested on 24), the EasyBi API on `http://localhost:8090`
+(`--spring.profiles.active=dev`) and Keycloak for OIDC sign-in.
+
+```bash
+npm install
+npm start            # ng serve on http://localhost:4200 with the proxy below
+npm run build        # production build into dist/frontend
+```
+
+### Dev proxy (`proxy.conf.json`)
+
+`/api`, `/oauth2`, `/login/oauth2` and `/actuator` go to `http://localhost:8090` with
+`changeOrigin: false`, so the browser only ever sees `localhost:4200`. Session cookie,
+`XSRF-TOKEN` cookie and the OIDC redirect URI (`{baseUrl}/login/oauth2/code/keycloak`)
+all stay on the app origin. In production serve the built files and the API from the
+same origin (reverse proxy) for the same reason.
+
+## Auth, CSRF and errors
+
+- **Bootstrap** (`core/auth/auth.service.ts`, run by `provideAppInitializer`):
+  `GET /api/auth/csrf`, then `GET /api/auth/config` and `GET /api/auth/me` in parallel.
+  A 401 from `/me` means "signed out", not an error.
+- **Sign-in**: OIDC mode does a full-page redirect to `config.loginUrl`
+  (`/oauth2/authorization/keycloak`). The page asked for is kept in `sessionStorage`
+  (`easybi.returnUrl`) and restored by `authGuard` after the callback lands on `/`.
+  LOCAL mode posts the login form and refreshes the CSRF token.
+- **Guards** (`core/auth/guards.ts`): `authGuard` (shell), `guestGuard` (login),
+  `roleGuard(roles)` sends users without the role to `/denied`. Role groups live in
+  `core/auth/roles.ts` (`CATALOG_READERS`, `SCAN_OPERATORS`, `ACCESS_ADMINS`, ...).
+- **CSRF**: `withXsrfConfiguration({ cookieName: 'XSRF-TOKEN', headerName: 'X-XSRF-TOKEN' })`.
+  Spring answers a CSRF failure with an empty 403, so `apiErrorInterceptor` fetches a
+  fresh token and retries a write once when it gets a 403 without a ProblemDetail body.
+- **401** on any call (except ones marked `ALLOW_ANONYMOUS`) ends the session and sends the
+  user to `/login?returnUrl=...&reason=expired`.
+- **Errors** become `ApiError` (status, ProblemDetail `title`/`detail`). Convention:
+  reads use `readContext()` (silent; the screen shows an inline error state), writes use
+  `writeContext()` (toast with `detail` unless `{ silent: true }`, e.g. when a dialog shows
+  the message itself).
+
+## Structure
+
+```
+src/app/
+  core/        api services + models, auth, http interceptor, layout/breadcrumbs,
+               nav items, toasts, theme
+  layout/      shell, rail, section panel, mobile tab bar + More sheet, topbar,
+               global search, user menu, Create menu, help (What's new, shortcuts)
+  shared/      components (eb-*), catalog pickers, pipes, chart theme
+  features/    auth, home, library, workspaces (Spaces), feed, routines, datasets,
+               reports, dashboards, catalog, scans, admin/users, admin/access, system,
+               ai (ask + conversations, explain, descriptions)
+src/styles/    _tokens.scss, _base.scss, _components.scss (global eb-* classes)
+e2e/           Playwright specs
+```
+
+Adding a screen: create a lazy route in `app.routes.ts` (with `data.breadcrumb` and a
+`roleGuard` if needed), add a rail item or a section destination to `RAIL_ITEMS` in
+`core/nav/nav-items.ts` (a screen that is not ready yet gets a `feature` flag in
+`core/features.ts`: `'soon'` shows it greyed with a "coming soon" page, `'off'` hides it), use
+`eb-page-header` plus the `.eb-page` layout class. Dynamic crumbs:
+`BreadcrumbService.set([...])`. A named `panel` outlet in the shell is reserved for
+side panels.
+
+## Analytics: datasets, reports, dashboards
+
+Nav section "Analytics" (everyone; actions are gated by workspace role, see below).
+
+| Route | Screen |
+|---|---|
+| `/datasets` | Datasets of the chosen workspace, status, search |
+| `/datasets/new?workspaceId=` · `/datasets/:id` | Builder: base table, joins tree (suggested FK joins or "Join by hand"), fields (include, label, role, aggregation, format), live validation, save, publish/unpublish, delete |
+| `/reports` | Reports, status (draft / published / unpublished changes); "New report" picks a dataset |
+| `/reports/new?datasetId=` · `/reports/:id/edit` | Report designer (below) |
+| `/reports/:id` | Report viewer: run with extra filters, latest/published toggle for contributors, CSV export, versions, duplicate, publish/unpublish, delete |
+| `/dashboards` | Dashboards, "New dashboard" |
+| `/dashboards/:id/edit` | Dashboard editor: 12-column grid, report and text tiles, drag/resize (mouse or keyboard), dashboard filters, save versions, publish |
+| `/dashboards/:id` | Dashboard viewer: filters, refresh, tile full screen, versions; one column on narrow screens |
+
+Roles: workspace CONTRIBUTOR or ADMIN (or platform admin) edits; publish, unpublish and
+delete need workspace ADMIN. VIEWERs see published versions only and never see edit
+controls. Editors that hold unsaved changes ask before leaving (route guard and
+`beforeunload`).
+
+**Report designer** (`features/reports/report-designer.component.*`): fields panel
+(grouped by table, searchable, masked fields marked, hidden fields left out) → wells
+(`eb-well`, CDK drag-drop between wells, plus keyboard: "+" / "Add to…" menu, up/down,
+remove, aggregation and time-grain selects) → visual picker (11 types) → filters
+(`eb-filter-editor`), sort, row limit → Format tab (`eb-format-panel`). The query is
+built from the wells (`shared/query/query-builder.ts`) and run 350 ms after the last
+change; `eb-result-notes` shows row filters, masked fields, warnings, truncation and the
+generated SQL. Save writes a new version (optional note), "Save and publish" publishes it.
+
+**`visual.options` v1** (`shared/charts/visual-options.ts`; the backend stores it as is
+and only checks `visual.type`):
+
+```ts
+{
+  v: 1,
+  wells: { category: WellItem[], series: WellItem[], values: WellItem[], lineValues: WellItem[] },
+  title: { show: boolean, text: string | null },            // null = report name
+  legend: { show: boolean, position: 'top' | 'bottom' | 'right' },
+  dataLabels: boolean,
+  numberFormat: { style: 'auto' | 'number' | 'compact' | 'percent' | 'currency', decimals: number | null, currency: string },
+  seriesColors: { [seriesName: string]: number },           // categorical palette index 0–7, follows the theme
+  axis: { xTitle: string | null, yTitle: string | null, gridLines: boolean },
+  smooth: boolean,
+}
+WellItem = { field: string | null, aggregation?: QueryAggregation | null, timeGrain?: TimeGrain | null }
+// field null + COUNT = "Row count"
+```
+
+Wells per type are in `WELL_SPECS` (e.g. COMBO: Axis, Column values, Line values on the
+right axis; SCATTER: Details, Legend, X and Y). Readers go through `normalizeOptions()`,
+which fills defaults and is where migrations go when the version is bumped. When saved
+options do not match the result (older reports), `resolveWells()` falls back to the
+result's column roles.
+
+**Dashboard layout**: `layout.tiles[]` with `{ id, type: 'REPORT' | 'TEXT', reportId, x, y,
+w, h, titleOverride, markdown }` in 12 columns × 48 px rows (`--eb-space-12`); pure grid maths (clamp, collide, compact, move, resize,
+first free slot) in `features/dashboards/grid-layout.ts`. Text tiles render a safe
+markdown subset (`shared/text/markdown.ts`: escapes first, headings, lists, bold,
+italic, code, links limited to http(s), mailto and relative URLs).
+
+**Shared pieces**: `eb-chart` (`shared/charts/chart.component.ts`, the one renderer for
+all 11 types: ECharts for charts, HTML for KPI and table, loading/empty/no-rows states,
+masked badge; option builders in `chart-options.ts`, number/date formatting in
+`value-format.ts`), `eb-filter-editor` (operators per data type, value lookup from the
+dataset values endpoint), `eb-workspace-switcher` + `WorkspaceContext` (remembered
+workspace, localStorage `easybi.workspace`), `eb-ai-slot`.
+
+No new dependencies: CDK drag-drop drives the grid and the wells; markdown is the small
+safe subset above; ECharts stays in a lazy chunk.
+
+## AI assistant
+
+No model is ever called from the browser: the backend (`/api/ai`) talks to the provider.
+AI is off unless the backend is configured (`EASYBI_AI_ENABLED`, `EASYBI_AI_PROVIDER`,
+`EASYBI_AI_MODEL`, `EASYBI_AI_API_KEY`, `EASYBI_AI_BASE_URL`; see `backend/README.md`).
+
+**Status** (`core/ai/ai-status.service.ts`): `GET /api/ai/status` is loaded once per
+signed-in user; any error (404, 503, network) counts as disabled. Signals `enabled`,
+`canAsk`, `canExplain`, `canDescribe` (per feature: `ASK`, `EXPLAIN`,
+`TABLE_DESCRIPTIONS`). When AI is off, every AI control is hidden; the only trace is
+the admin hint with the env vars on `/admin/ai-descriptions`. `/ask` uses
+`aiFeatureGuard('ASK')`, which sends users back to `/` when Ask is off.
+
+| Route / place | What |
+|---|---|
+| `/ask` (topbar "Ask", Home card) | Choose a workspace, ask; chat-like history (`AskSession`, in memory until the page is reloaded or "Clear") |
+| `eb-ai-slot` in the report designer, report viewer, dashboard viewer and editor | "Ask AI" (scoped to the page's dataset or workspace) and "Explain" (designer: current query; viewer: the report) |
+| Dashboard tile menu | "Explain with AI" for report tiles (the saved report, without dashboard filters; the panel says so) |
+| `/admin/ai-descriptions` (PLATFORM_ADMIN, DATA_ADMIN) | Start a job (whole catalog or one schema, only tables without a comment), live progress by polling (2 s), cancel, history, review queue of SUGGESTED tables |
+| Catalog table detail (admins) | "Generate description" / "Review AI description" with the same inline review |
+
+**Panel** (`layout/ai-panel-host.component.ts`, state in `core/ai/ai-panel.service.ts`):
+one side panel in the shell, `<aside role="complementary">` labelled by its heading,
+focus moves in on open and back to the opener on close (Escape or the close button),
+live regions announce loading and answers. Its content (`features/ai/*`) is in a lazy
+`@defer` chunk, the admin screen is a lazy route: the initial bundle only holds the
+frame and the status service. Below 900 px it overlays the page.
+
+**Ask answers** (`features/ai/ask/`): title, explanation, `eb-chart` preview of the
+returned result, assumptions, warnings, an "AI-generated draft" badge. Nothing is saved
+automatically; actions are explicit:
+- *Open in designer*: the answer becomes an unsaved designer draft
+  (`shared/ai/ask-draft.ts` maps query + visual to wells via `normalizeOptions()`;
+  visuals whose fields don't fit fall back to a table). The draft is handed over
+  in memory (`AiDraftHandoff`, one-time token in `?aiDraft=`), never via the URL.
+- *Save as report…*: save dialog, then `POST /api/reports` with the note "Created from an AI answer".
+- *Add to dashboard* (dashboard editor only): saves the report, then adds a tile; the dashboard itself stays unsaved.
+- *Create dataset…* when the answer has `proposedDataset`: review dialog (validated by
+  `POST /api/datasets/validate`, name and description editable) → `POST /api/datasets`
+  (draft) → the answer's query is run on the new dataset with `POST /api/query` (no
+  second AI call) → the other actions become available.
+
+**Explain** (`features/ai/explain/`): summary, highlights, caveats, a follow-up question,
+and what was sent to the provider (`rowsSent` of `rowCount`, or nothing when `dataSent`
+is false).
+
+**AI errors** (`core/ai/ai-errors.ts`): 503 (not configured / busy), 429, 502, 504, 422
+and others map to plain messages, with "Try again" only where it can help.
+
+**Descriptions** (`features/ai/descriptions/`): `review-state.ts` builds the review
+requests (one column: `status: null` + that column; the table: `columns: []`;
+"Approve all" / "Reject all": every SUGGESTED item). Edited text is sent as
+`description`. Catalog lists, search hits and table detail show AI text through
+`eb-description` with "AI suggestion" (unreviewed) or "AI · reviewed" (approved) badges;
+rejected AI text is never shown.
+
+**Wave-1 workarounds replaced**: user pickers search `GET /api/users/directory`
+(non-platform admins; a 403 falls back to entering a user id), the policy on/off
+switches use `PATCH /api/access/{row,column}-policies/{id}`, scan changes link to the
+table by `tableId`, and search shows the AI badge from `aiStatus`.
+
+## Shell, navigation and brand
+
+- **Brand**: `eb-logo` (`shared/components/logo`, `variant="mark" | "wordmark"`, `size`,
+  `decorative`), `public/favicon.svg` plus PNG icons and `site.webmanifest` (regenerate
+  the PNGs with `node scripts/generate-icons.mjs`).
+- **Rail** (`layout/rail.component.ts`, `nav aria-label="Main"`): large icon + label per
+  section (Home, Ask, Library, Spaces, Feed, Routines, Data; Admin at the bottom), Create
+  menu, Help menu, account menu. Arrow keys, Home and End move between items; tooltips
+  are linked with `aria-describedby`. The Feed item carries the unread count
+  (`data-test="rail-badge-feed"`, from `core/feed/feed-unread.service.ts`, polled every
+  60 s while signed in).
+- **Section panel** (`layout/section-panel.component.ts`): the destinations of the
+  current section (Library, Data, Admin), the list of spaces, or the saved conversations
+  (Ask). It can be hidden; the choice is kept in `localStorage` (`easybi.sectionPanel`).
+  Editors (`/reports/:id`, `/dashboards/:id`, `/datasets/:id`) never show it.
+- **Top bar**: breadcrumbs, global search (⌘K / Ctrl+K), Ask AI, the Feed bell with the
+  unread count, and on phones the logo and account menu.
+- **Phones (< 900px)**: the rail gives way to a bottom tab bar (four primary sections +
+  More, which opens a bottom sheet with the rest).
+- **What's new**: shown once per release (`easybi.whatsNew` = `wave4`, set only after the
+  dialog opened), and from Help at any time.
+
+## Wave 4 screens and APIs
+
+| Screen | Route | API (`core/api/*`) |
+|---|---|---|
+| Home: greeting, Ask composer with its own space choice, up to 4 suggested questions (shown as the server sends them), favorites, recent items, spaces, feed preview, recent conversations | `/` | `HomeApi.get()` → `GET /api/home` |
+| Ask: saved conversations with follow-ups; rename, archive, delete; stored answers re-run their query for the preview | `/ask`, `/ask/:id` | `ConversationApi` → `/api/conversations` |
+| Library: tabs Recent/All/Favorites/Shared, type chips, cards or list, stars | `/library` | `LibraryApi` → `/api/library`, `/api/favorites` |
+| Spaces: cover cards with colour and icon, space page with tabs | `/workspaces`, `/workspaces/:id` | `WorkspaceApi` (`appearance`, `update`) |
+| Feed: timeline by day, unread, mark read, refresh | `/feed` | `FeedApi` → `/api/feed` |
+| Routines: scheduled checks on a report, run now, history, enable | `/routines` | `RoutineApi` → `/api/routines` |
+| Follow a report | report viewer | `FeedApi.follows/setFollow` → `/api/follows` |
+
+Home links a question to `/ask?q=…&send=1&workspaceId=…[&datasetId=…]`; the Ask page
+starts the conversation and moves to `/ask/<id>`.
+
+## Design tokens
+
+All colours, sizes and spacing come from CSS custom properties in
+`src/styles/_tokens.scss` (light on `:root`, dark on `[data-theme='dark']`; the theme
+toggle is in the user menu). Never hard-code values in component styles.
+
+| Group | Tokens |
+|---|---|
+| Type | `--eb-font-sans` (Inter Variable), `--eb-font-mono`; `--eb-fs-2xs` 10px, `xs` 11, `sm` 12, `base` 13, `md` 14, `lg` 16, `xl` 20, `2xl` 24, `3xl` 30, `4xl` 38, `5xl` 50; `--eb-fw-regular/medium/semibold/bold`, `--eb-fw-display` 720, `--eb-tracking-tight` |
+| Spacing | `--eb-space-0` 2px, `1` 4, `2` 8, `3` 12, `4` 16, `5` 20, `6` 24, `8` 32, `10` 40, `12` 48 |
+| Radius | `--eb-radius-sm` 5px, `--eb-radius` 8px, `--eb-radius-lg` 12px, `--eb-radius-xl` 16px, `--eb-radius-pill` |
+| Shadow | `--eb-shadow-sm/md/lg` (`--eb-shadow-1/2/3` are aliases) |
+| Layout | `--eb-topbar-h` 52px, `--eb-rail-w` 76px, `--eb-flyout-w` 240px (section panel), `--eb-tabbar-h` 62px, `--eb-panel-w` 360px, `--eb-content-max` 1440px, `--eb-row-h` 32px (compact 28px), `--eb-control-h` 32px (sm 26px) |
+| Brand | `--eb-brand-indigo/violet/magenta`, `--eb-brand-gradient` (`-soft`), `--eb-ai-gradient`, `--eb-wordmark-gradient` |
+| Surfaces | `--eb-bg` #f7f7fb (dark #0f1020), `--eb-surface` #fff, `--eb-surface-2`, `--eb-surface-3`, `--eb-nav-bg`, `--eb-flyout-bg`, `--eb-border` (`-subtle`, `-strong`) |
+| Text | `--eb-text`, `--eb-text-2`, `--eb-text-3` |
+| Accent | `--eb-accent` #6d4aff (dark #8b7bff) (`-hover`, `-active`, `-subtle`, `-subtle-2`), `--eb-accent-text`, `--eb-on-accent`, `--eb-focus-ring` |
+| Semantic | `--eb-success`, `--eb-warning`, `--eb-danger` (+ `--eb-on-danger`), `--eb-info` (each with `-bg`), `--eb-ai` orchid (AI suggestions), `--eb-masked` (masked data) |
+| Charts | `--eb-chart-1..8` categorical, `--eb-chart-seq-1..7` sequential, `--eb-chart-div-neg/mid/pos`, chart chrome `--eb-chart-surface/ink/ink-2/grid/axis` |
+| Motion, z | `--eb-duration-fast` 80ms, `--eb-duration` 140ms, `--eb-duration-slow` 220ms, `--eb-ease`; `--eb-z-sticky/nav/dropdown/overlay/toast` |
+
+Contrast is tested: `core/theme/contrast.spec.ts` reads the real stylesheet and checks
+text pairs (≥ 4.5:1) and UI pairs (≥ 3:1) in both themes. Change a token, run the spec.
+
+Charts: ngx-echarts is wired with a lazy `import('echarts')`. Build options with
+`shared/charts/chart-theme.ts` (`echartsTheme()`, `chartPalette()`,
+`sequentialPalette()`), which reads the tokens so charts follow the theme. Keep the
+categorical palette for series and the accent for UI only.
+
+Global classes (`_components.scss`): `.eb-btn` (`--primary`, `--danger`, `--ghost`,
+`--sm`, `--icon`), `.eb-input`, `.eb-select`, `.eb-field`, `.eb-check`, `.eb-switch`,
+`.eb-card`, `.eb-badge`, `.eb-banner`, `.eb-table` (`.is-num` for tabular numerals),
+`.eb-tabs`, `.eb-dl`, `.eb-code`, `.eb-skeleton`, `.eb-dialog`, `.eb-menu`, plus layout
+helpers `.eb-page`, `.eb-stack`, `.eb-row`, `.eb-muted`, `.eb-num`, `.eb-mono`.
+
+Shared components: `eb-icon`, `eb-spinner`, `eb-skeleton`, `eb-empty-state`,
+`eb-error-state`, `eb-page-header`, `eb-tabs`, `eb-stat-tile`, `eb-status-pill`,
+`eb-role-select`, `eb-toast-host` (via `ToastService`), `DialogService` (`open`,
+`confirm`), `eb-table-picker`, `eb-user-picker`; pipes `ebCount`, `ebBytes`, `ebAgo`,
+`ebDateTime`, `ebDuration`.
+
+## Tests
+
+```bash
+npm test             # Karma, watch mode
+npm run test:ci      # headless, single run, coverage in coverage/frontend
+```
+
+Specs sit next to the code (`*.spec.ts`). Pure logic (query builder, filter rules,
+chart options, value formats, grid layout, markdown, report/dataset drafts) is tested
+first; main screens have component specs with fake APIs (`features/*/testing/`).
+AI specs mock HTTP with `HttpTestingController` and the status with
+`core/ai/testing/fake-ai-status.ts`; fixtures are in `features/ai/testing/ai-fixtures.ts`.
+Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
+`shellDataFakes` for the unread count and conversations); Library/Spaces fixtures are in
+`features/library/testing/library-fixtures.ts`, Feed/Routines in
+`features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
+often: it turns off the persistent build cache, which otherwise grows by gigabytes
+under `.angular/cache`.
+Coverage target: 85% lines or more (currently about 95.6% lines, 723 specs).
+
+## End-to-end tests (Playwright)
+
+```bash
+npx playwright install chromium   # once
+npm run e2e
+```
+
+They need the API on 8090 (dev profile, with a completed scan of the dev database),
+Keycloak with the dev realm users, and they start `npm start` unless a server is
+already running on 4200. Environment variables: `E2E_BASE_URL` (default
+`http://localhost:4200`), `E2E_PASSWORD` (`Password-123!`), `E2E_ADMIN` (`bi.admin`),
+`E2E_ANALYST` (`north.analyst`), `E2E_VIEWER` (`south.viewer`). The governed-data suite
+creates its own row and column policies and deletes them at the end; the workspace test
+archives the workspace it creates.
+
+`analytics.spec.ts` (serial): admin creates an `e2e-analytics-…` workspace (analyst as
+contributor, viewer as viewer), a dataset on `act_ru_task` joined to `act_re_procdef`, a
+column report by month of creation, publishes it, exports CSV, duplicates it into a bar
+report by process name; then a dashboard with both reports and a text tile, drag, resize,
+keyboard resize, a dashboard filter, save, publish, view; then analyst and viewer open the
+dashboard and report (only the contributor gets "Edit"). `afterAll` deletes the
+dashboard, reports and dataset and archives the workspace through the API, also after a
+failure. The viewer signs in once first, because users appear in the directory after
+their first sign-in.
+
+`signIn()` in `e2e/support.ts` marks the What's new dialog as seen (pass
+`{ whatsNew: true }` to see it). `shell.spec.ts`: sign-in page, rail and section panel,
+phone tab bar and More sheet, theme toggle, What's new once. `library.spec.ts`,
+`workspaces.spec.ts` (space with colour and icon, tabs, members, edit, star, archive) and
+`feed-routines.spec.ts` (routine create/run/history/pause/edit/delete, feed read state,
+follow) clean up what they create (`e2e-` prefix) and leave the demo data alone.
+
+`ai.spec.ts` (serial) never uses a real model: `/api/ai/*` and the conversation API
+(`/api/conversations…`, `mockConversations`) are answered in the browser
+with `page.route` (`e2e/ai-support.ts`, status mocked before sign-in). The workspace,
+datasets, queries and reports are real, named `e2e-ai-…`, and deleted in `afterAll`.
+Flows: Ask → open in designer → save; Ask with a proposed dataset → create the dataset →
+rerun → save; Explain on a report (follow-up question, Escape returns focus);
+descriptions review (approve with edit, reject, approve table, queue empties). The last
+test uses the real backend with AI disabled and checks that no AI control is shown and
+the admin hint lists the env vars.

@@ -1,0 +1,186 @@
+import { Dataset, DatasetSuggestion } from '@core/api/models';
+import { PROC_JOIN, TASK, sf } from './dataset-fixtures.spec-helper';
+import {
+  addManualJoin,
+  addSuggestedJoin,
+  applyValidation,
+  buildRequest,
+  cardinalityLabel,
+  draftFromDataset,
+  emptyDraft,
+  fieldKey,
+  fieldsFromSuggested,
+  joinColumnsText,
+  openSuggestions,
+  removeTable,
+  requestKey,
+  setTableIncluded,
+  subtreeAliases,
+  tableTree,
+  uniqueAlias,
+  uniqueFieldName,
+  updateField,
+  updateTable,
+  withAvailableColumns,
+  withBaseTable,
+} from './dataset-draft';
+
+describe('dataset draft', () => {
+  it('makes unique aliases and field names', () => {
+    expect(uniqueAlias('task', [])).toBe('task');
+    expect(uniqueAlias('task', ['task', 'task_2'])).toBe('task_3');
+    expect(uniqueAlias('a-b c', [])).toBe('a_b_c');
+    expect(uniqueAlias('', [])).toBe('t');
+    expect(uniqueFieldName('name', 'proc', new Set())).toBe('name');
+    expect(uniqueFieldName('name', 'proc', new Set(['name']))).toBe('proc_name');
+    expect(uniqueFieldName('name', 'proc', new Set(['name', 'proc_name']))).toBe('proc_name_2');
+  });
+
+  it('names suggested fields without clashes, also among themselves', () => {
+    const fields = fieldsFromSuggested('p', [sf('id'), sf('id', 'id2')], new Set(['id']));
+    expect(fields.map((f) => f.name)).toEqual(['p_id', 'p_id_2']);
+    expect(fields.every((f) => f.included)).toBeTrue();
+    expect(fieldsFromSuggested('p', [sf('x')], new Set(), false)[0].included).toBeFalse();
+  });
+
+  it('starts from a base table with all its columns', () => {
+    const d = withBaseTable(emptyDraft(5), TASK);
+    expect(d.tables).toEqual([jasmine.objectContaining({ alias: 'task', tableId: 94, parentAlias: null })]);
+    expect(d.fields.map((f) => f.name)).toEqual(['id', 'name', 'proc_def_id', 'priority']);
+    expect(d.workspaceId).toBe(5);
+  });
+
+  it('adds a suggested join with its join columns and prefixed clashing names', () => {
+    const d = addSuggestedJoin(withBaseTable(emptyDraft(5), TASK), 'task', PROC_JOIN);
+    const t = d.tables[1];
+    expect(t).toEqual(jasmine.objectContaining({ alias: 'procdef', parentAlias: 'task', relationship: 'FOREIGN_KEY', joinType: 'LEFT', cardinality: 'MANY_TO_ONE' }));
+    expect(t.joinColumns).toEqual(PROC_JOIN.joinColumns);
+    expect(t.joinColumns).not.toBe(PROC_JOIN.joinColumns);
+    expect(d.fields.filter((f) => f.tableAlias === 'procdef').map((f) => f.name)).toEqual(['procdef_id', 'procdef_name', 'version']);
+    // The same table again (second FK) gets another alias.
+    const twice = addSuggestedJoin(d, 'task', { ...PROC_JOIN, joinColumns: [{ parentColumn: 'x_', childColumn: 'id_' }] });
+    expect(twice.tables[2].alias).toBe('procdef_2');
+  });
+
+  it('adds a manual join', () => {
+    const child: DatasetSuggestion = { ...TASK, tableId: 21, table: 'calendar', alias: 'calendar', fields: [sf('day')] };
+    const d = addManualJoin(withBaseTable(emptyDraft(5), TASK), {
+      parentAlias: 'task',
+      child,
+      joinColumns: [{ parentColumn: 'name_', childColumn: 'day_' }],
+      joinType: 'INNER',
+      cardinality: 'ONE_TO_ONE',
+    });
+    expect(d.tables[1]).toEqual(jasmine.objectContaining({ alias: 'calendar', relationship: 'MANUAL', joinType: 'INNER', constraintName: null }));
+    expect(d.fields.some((f) => f.tableAlias === 'calendar' && f.name === 'day')).toBeTrue();
+  });
+
+  it('removes a table with its subtree and fields', () => {
+    let d = addSuggestedJoin(withBaseTable(emptyDraft(5), TASK), 'task', PROC_JOIN);
+    d = addSuggestedJoin(d, 'procdef', { ...PROC_JOIN, tableId: 70, alias: 'deploy', table: 'deploy', fields: [sf('when')] });
+    expect(subtreeAliases(d.tables, 'procdef')).toEqual(['procdef', 'deploy']);
+    expect(tableTree(d.tables).map((n) => [n.table.alias, n.depth])).toEqual([
+      ['task', 0],
+      ['procdef', 1],
+      ['deploy', 2],
+    ]);
+    const r = removeTable(d, 'procdef');
+    expect(r.tables.map((t) => t.alias)).toEqual(['task']);
+    expect(r.fields.every((f) => f.tableAlias === 'task')).toBeTrue();
+  });
+
+  it('lists orphans in the tree too', () => {
+    const d = withBaseTable(emptyDraft(1), TASK);
+    const orphan = { ...d.tables[0], alias: 'o', parentAlias: 'missing' };
+    expect(tableTree([...d.tables, orphan]).map((n) => n.table.alias)).toEqual(['task', 'o']);
+  });
+
+  it('hides suggestions already added', () => {
+    const base = withBaseTable(emptyDraft(5), TASK);
+    expect(openSuggestions(base, 'task', [PROC_JOIN]).length).toBe(1);
+    const d = addSuggestedJoin(base, 'task', PROC_JOIN);
+    expect(openSuggestions(d, 'task', [PROC_JOIN])).toEqual([]);
+    expect(openSuggestions(d, 'procdef', [PROC_JOIN]).length).toBe(1);
+    // The foreign key seen from the joined table, pointing back at its parent, is not offered again.
+    const back = { ...PROC_JOIN, tableId: 94, direction: 'INCOMING' as const, joinColumns: [{ parentColumn: 'id_', childColumn: 'proc_def_id_' }] };
+    expect(openSuggestions(d, 'procdef', [back])).toEqual([]);
+  });
+
+  it('edits tables and fields immutably', () => {
+    const d = addSuggestedJoin(withBaseTable(emptyDraft(5), TASK), 'task', PROC_JOIN);
+    const t = updateTable(d, 'procdef', { joinType: 'INNER' });
+    expect(t.tables[1].joinType).toBe('INNER');
+    expect(d.tables[1].joinType).toBe('LEFT');
+    const f = updateField(d, 'task.name_', { label: 'Task name', included: false });
+    expect(f.fields.find((x) => fieldKey(x) === 'task.name_')).toEqual(jasmine.objectContaining({ label: 'Task name', included: false }));
+    const off = setTableIncluded(d, 'procdef', false);
+    expect(off.fields.filter((x) => x.tableAlias === 'procdef').every((x) => !x.included)).toBeTrue();
+  });
+
+  it('builds the request: parents first, included fields only, join details for joins', () => {
+    let d = addSuggestedJoin(withBaseTable({ ...emptyDraft(5), name: ' Tasks ', description: ' ' }, TASK), 'task', PROC_JOIN);
+    d = updateField(d, 'task.id_', { included: false });
+    d = updateField(d, 'task.name_', { label: '  ', description: ' about ' });
+    const r = buildRequest(d);
+    expect(r.workspaceId).toBe(5);
+    expect(r.name).toBe('Tasks');
+    expect(r.description).toBeNull();
+    expect(r.tables).toEqual([
+      { alias: 'task', tableId: 94 },
+      { alias: 'procdef', tableId: 78, parentAlias: 'task', joinType: 'LEFT', cardinality: 'MANY_TO_ONE', joinColumns: [{ parentColumn: 'proc_def_id_', childColumn: 'id_' }] },
+    ]);
+    expect(r.fields!.some((f) => f.column === 'id_' && f.tableAlias === 'task')).toBeFalse();
+    expect(r.fields!.find((f) => f.column === 'name_' && f.tableAlias === 'task')).toEqual(
+      jasmine.objectContaining({ name: 'name', label: 'name', description: 'about' }),
+    );
+    expect(requestKey(r)).toBe(JSON.stringify(r));
+    expect(buildRequest(emptyDraft(null)).workspaceId).toBe(0);
+  });
+
+  const dataset: Dataset = {
+    id: 2,
+    workspaceId: 5,
+    name: 'Tasks',
+    description: null,
+    status: 'DRAFT',
+    revision: 1,
+    myRole: 'ADMIN',
+    tables: [{ alias: 'task', tableId: 94, schema: 's', table: 'task', active: true, parentAlias: null, joinType: null, cardinality: null, relationship: null, constraintName: null, joinColumns: [] }],
+    fields: [
+      { name: 'name', tableAlias: 'task', column: 'name_', label: 'Name', description: null, role: 'DIMENSION', aggregation: 'NONE', format: 'TEXT', dataType: 'TEXT', sourceType: 'text', columnExists: true, access: 'MASKED' },
+    ],
+    warnings: [],
+    createdBy: 'a',
+    createdAt: '',
+    updatedBy: 'a',
+    updatedAt: '',
+    publishedBy: null,
+    publishedAt: null,
+  };
+
+  it('loads a saved dataset and offers the other columns as excluded', () => {
+    const d = draftFromDataset(dataset);
+    expect(d.description).toBe('');
+    expect(d.fields[0]).toEqual(jasmine.objectContaining({ included: true, access: 'MASKED' }));
+    const more = withAvailableColumns(d, 94, TASK.fields);
+    expect(more.fields.length).toBe(4);
+    expect(more.fields.filter((f) => !f.included).map((f) => f.column)).toEqual(['id_', 'proc_def_id_', 'priority_']);
+    expect(withAvailableColumns(more, 94, TASK.fields)).toBe(more);
+    expect(withAvailableColumns(d, 999, TASK.fields)).toBe(d);
+    // The request is unchanged by excluded columns.
+    expect(requestKey(buildRequest(more))).toBe(requestKey(buildRequest(d)));
+  });
+
+  it('applies validation details and keeps the object when nothing changes', () => {
+    const d = draftFromDataset(dataset);
+    const v = applyValidation(d, { fields: [{ ...dataset.fields[0], access: 'HIDDEN', columnExists: false }] });
+    expect(v.fields[0]).toEqual(jasmine.objectContaining({ access: 'HIDDEN', columnExists: false }));
+    expect(applyValidation(d, { fields: dataset.fields })).toBe(d);
+  });
+
+  it('labels cardinality and join columns', () => {
+    expect(cardinalityLabel('ONE_TO_MANY')).toBe('one → many');
+    expect(cardinalityLabel(null)).toBe('');
+    expect(joinColumnsText([{ parentColumn: 'a', childColumn: 'b' }])).toBe('a = b');
+  });
+});

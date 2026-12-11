@@ -1,0 +1,1318 @@
+// TypeScript shapes of the EasyBI REST API. Mirrors the Java records in backend/src/main/java/com/easybi/**.
+// Dates are ISO-8601 strings (OffsetDateTime). Keep this file in sync when the backend changes a record.
+
+// ---- Identity ---------------------------------------------------------------------------------------------------
+
+export const ALL_ROLES = [
+  'PLATFORM_ADMIN',
+  'DATA_ADMIN',
+  'DATA_STEWARD',
+  'BI_DEVELOPER',
+  'ANALYST',
+  'VIEWER',
+  'AUDITOR',
+] as const;
+
+export type Role = (typeof ALL_ROLES)[number];
+
+export type AuthMode = 'OIDC' | 'LOCAL';
+
+/** GET /api/auth/config */
+export interface AuthConfig {
+  mode: AuthMode;
+  loginUrl: string | null;
+}
+
+/** GET /api/auth/me, POST /api/auth/login */
+export interface Me {
+  id: number;
+  username: string;
+  displayName: string | null;
+  roles: Role[];
+}
+
+/** POST /api/auth/logout */
+export interface LogoutResult {
+  redirectUrl: string | null;
+}
+
+/** GET /api/admin/users */
+export interface UserView {
+  id: number;
+  username: string;
+  displayName: string | null;
+  enabled: boolean;
+  roles: Role[];
+  createdAt: string;
+}
+
+export interface CreateUserRequest {
+  username: string;
+  displayName?: string | null;
+  password: string;
+  roles: Role[];
+}
+
+export interface IdResponse {
+  id: number;
+}
+
+/** GET /api/users/directory: enabled users, for people pickers. */
+export interface DirectoryUser {
+  id: number;
+  username: string;
+  displayName: string | null;
+}
+
+// ---- Catalog ----------------------------------------------------------------------------------------------------
+
+export type ObjectType = 'TABLE' | 'VIEW' | 'MATERIALIZED_VIEW' | 'FOREIGN_TABLE' | 'PARTITIONED_TABLE' | string;
+
+export interface ScanJob {
+  id: number;
+  type: ScanType;
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | string;
+  triggeredBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+  sourceVersion: string | null;
+  schemas: number | null;
+  tables: number | null;
+  columns: number | null;
+  added: number | null;
+  changed: number | null;
+  removed: number | null;
+  unchanged: number | null;
+  error: string | null;
+}
+
+export type ScanType = 'FULL' | 'INCREMENTAL';
+
+/** `tableId` is the catalog id of a TABLE change (kept for removed tables too); null for schemas. */
+export interface ScanChange {
+  objectType: 'TABLE' | 'SCHEMA' | string;
+  canonicalId: string;
+  changeType: 'ADDED' | 'CHANGED' | 'REMOVED' | string;
+  occurredAt: string;
+  tableId?: number | null;
+}
+
+export interface CatalogOverview {
+  schemas: number;
+  tables: number;
+  views: number;
+  columns: number;
+  foreignKeys: number;
+  aiDescribed: number;
+  lastScan: ScanJob | null;
+}
+
+export interface SchemaView {
+  id: number;
+  name: string;
+  comment: string | null;
+  tables: number;
+  views: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  page: number;
+  size: number;
+  total: number;
+}
+
+/** Review state of an AI description: NONE, SUGGESTED (unreviewed), APPROVED or REJECTED. */
+export type AiDescriptionStatus = 'NONE' | 'SUGGESTED' | 'APPROVED' | 'REJECTED';
+
+/** `comment` comes from the database; `aiDescription` is AI-written text whose review state is `aiStatus`. */
+export interface TableSummary {
+  id: number;
+  schema: string;
+  name: string;
+  objectType: ObjectType;
+  comment: string | null;
+  aiDescription: string | null;
+  rowEstimate: number | null;
+  columnCount: number;
+  schemaId?: number;
+  aiStatus?: AiDescriptionStatus | null;
+}
+
+export interface ColumnView {
+  id: number;
+  name: string;
+  ordinal: number;
+  dataType: string;
+  nullable: boolean;
+  defaultValue: string | null;
+  comment: string | null;
+  aiDescription: string | null;
+  primaryKey: boolean;
+  foreignKey: boolean;
+  aiStatus?: AiDescriptionStatus | null;
+}
+
+export type ConstraintType = 'PRIMARY_KEY' | 'UNIQUE' | 'FOREIGN_KEY' | 'CHECK' | string;
+
+/** For foreign keys, `refTableId` is null when the referenced table is outside the scanned schemas. */
+export interface ConstraintView {
+  name: string;
+  type: ConstraintType;
+  columns: string[];
+  refTableCanonicalId: string | null;
+  refTableId: number | null;
+  refColumns: string[] | null;
+  definition: string | null;
+}
+
+export interface IndexView {
+  name: string;
+  unique: boolean;
+  primary: boolean;
+  columns: string[];
+  definition: string | null;
+}
+
+/** A foreign key in another table pointing at this one. */
+export interface RelationshipView {
+  constraintName: string;
+  tableId: number;
+  schema: string;
+  table: string;
+  columns: string[];
+  refColumns: string[];
+}
+
+export interface TableDetail {
+  table: TableSummary;
+  canonicalId: string;
+  status: string;
+  viewDefinition: string | null;
+  sizeBytes: number | null;
+  aiStatus: string | null;
+  discoveredAt: string | null;
+  updatedAt: string | null;
+  lastScannedAt: string | null;
+  columns: ColumnView[];
+  constraints: ConstraintView[];
+  indexes: IndexView[];
+  referencedBy: RelationshipView[];
+}
+
+export interface TableHit {
+  id: number;
+  schema: string;
+  name: string;
+  objectType: ObjectType;
+  description: string | null;
+  rowEstimate: number | null;
+  columnCount: number;
+  score: number;
+  /** `description` is the comment, else the AI text; these give them separately. */
+  comment?: string | null;
+  aiDescription?: string | null;
+  aiStatus?: AiDescriptionStatus | null;
+}
+
+export interface ColumnHit {
+  id: number;
+  name: string;
+  dataType: string;
+  tableId: number;
+  schema: string;
+  table: string;
+}
+
+export interface SearchResult {
+  query: string;
+  tables: TableHit[];
+  columns: ColumnHit[];
+}
+
+// ---- Data preview -----------------------------------------------------------------------------------------------
+
+export interface PreviewColumn {
+  name: string;
+  dataType: string;
+  masked: boolean;
+}
+
+export interface AppliedFilter {
+  column: string;
+  attribute: string;
+  allowedValues: number;
+}
+
+export type CellValue = string | number | boolean | null;
+
+export interface Preview {
+  tableId: number;
+  schema: string;
+  table: string;
+  columns: PreviewColumn[];
+  hiddenColumns: string[];
+  rowFilters: AppliedFilter[];
+  noRows: boolean;
+  noRowsReason: string | null;
+  rows: CellValue[][];
+  rowLimit: number;
+  elapsedMillis: number;
+}
+
+// ---- Source -----------------------------------------------------------------------------------------------------
+
+export interface SourceHealth {
+  sourceId: string;
+  reachable: boolean;
+  readOnly: boolean;
+  version: string | null;
+  responseMillis: number;
+  error: string | null;
+}
+
+export interface SourceView {
+  health: SourceHealth;
+  includeSchemas: string[];
+  excludeSchemas: string[];
+  maxPoolSize: number;
+  statementTimeoutSeconds: number;
+}
+
+// ---- Workspaces -------------------------------------------------------------------------------------------------
+
+export type MemberRole = 'ADMIN' | 'CONTRIBUTOR' | 'VIEWER';
+export const MEMBER_ROLES: readonly MemberRole[] = ['ADMIN', 'CONTRIBUTOR', 'VIEWER'];
+
+export interface WorkspaceView {
+  id: number;
+  name: string;
+  description: string | null;
+  createdBy: string;
+  createdAt: string;
+  myRole: MemberRole | null;
+  memberCount: number;
+  // Wave 4 (spaces): optional so older fixtures still type-check.
+  color?: SpaceColor | null;
+  icon?: SpaceIcon | null;
+  datasetCount?: number;
+  reportCount?: number;
+  dashboardCount?: number;
+  favorite?: boolean;
+  updatedAt?: string;
+}
+
+export interface MemberView {
+  userId: number;
+  username: string;
+  displayName: string | null;
+  role: MemberRole;
+  addedAt: string;
+}
+
+export interface WorkspaceDetail {
+  workspace: WorkspaceView;
+  members: MemberView[];
+}
+
+// ---- Data access ------------------------------------------------------------------------------------------------
+
+export type AttributeSource = 'CLAIM' | 'MANUAL';
+
+export interface Attribute {
+  id: number;
+  name: string;
+  description: string | null;
+  sourceType: AttributeSource;
+  claimPath: string | null;
+  valuePrefix: string | null;
+  updatedAt: string;
+}
+
+export interface AttributeRequest {
+  name: string;
+  description: string | null;
+  sourceType: AttributeSource;
+  claimPath: string | null;
+  valuePrefix: string | null;
+}
+
+/** Keys of valuesByAttribute are attribute ids (JSON object keys, so strings). */
+export interface UserValues {
+  userId: number;
+  username: string;
+  valuesByAttribute: Record<string, string[]>;
+}
+
+export type ColumnAction = 'HIDE' | 'MASK_FULL' | 'MASK_LAST4';
+export const COLUMN_ACTIONS: readonly ColumnAction[] = ['HIDE', 'MASK_FULL', 'MASK_LAST4'];
+
+export interface RowPolicy {
+  id: number;
+  tableId: number;
+  schema: string;
+  table: string;
+  column: string;
+  attributeId: number;
+  attributeName: string;
+  exemptRoles: Role[];
+  enabled: boolean;
+  description: string | null;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface ColumnPolicy {
+  id: number;
+  tableId: number;
+  schema: string;
+  table: string;
+  column: string;
+  action: ColumnAction;
+  exemptRoles: Role[];
+  enabled: boolean;
+  description: string | null;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface RowPolicyRequest {
+  tableId: number;
+  column: string;
+  attributeId: number;
+  exemptRoles: Role[];
+  enabled: boolean;
+  description: string | null;
+}
+
+export interface ColumnPolicyRequest {
+  tableId: number;
+  column: string;
+  action: ColumnAction;
+  exemptRoles: Role[];
+  enabled: boolean;
+  description: string | null;
+}
+
+export interface PlannedColumn {
+  name: string;
+  dataType: string;
+  action: ColumnAction | null;
+  masked?: boolean;
+}
+
+export interface RowFilter {
+  column: string;
+  attribute: string;
+  values: string[];
+}
+
+/** GET /api/access/effective */
+export interface TableAccessPlan {
+  tableId: number;
+  schema: string;
+  table: string;
+  columns: PlannedColumn[];
+  hiddenColumns: string[];
+  rowFilters: RowFilter[];
+  noRows: boolean;
+  noRowsReason: string | null;
+}
+
+// ---- Errors -----------------------------------------------------------------------------------------------------
+
+/** RFC 9457 problem detail, as returned by the backend for every error. */
+export interface ProblemDetail {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  instance?: string;
+}
+
+// ---- Semantic layer: datasets (/api/datasets) --------------------------------------------------------------------
+
+export type DatasetStatus = 'DRAFT' | 'PUBLISHED';
+export type JoinType = 'INNER' | 'LEFT';
+export type Cardinality = 'MANY_TO_ONE' | 'ONE_TO_MANY' | 'ONE_TO_ONE';
+export type Relationship = 'FOREIGN_KEY' | 'MANUAL';
+export type FieldRole = 'DIMENSION' | 'MEASURE';
+export type Aggregation = 'NONE' | 'SUM' | 'AVG' | 'MIN' | 'MAX' | 'COUNT' | 'COUNT_DISTINCT';
+export type FieldFormat = 'NUMBER' | 'CURRENCY' | 'PERCENT' | 'DATE' | 'TEXT';
+export type FieldDataType = 'NUMBER' | 'DATE' | 'TIMESTAMP' | 'BOOLEAN' | 'TEXT';
+export type FieldAccess = 'VISIBLE' | 'MASKED' | 'HIDDEN';
+export type JoinDirection = 'OUTGOING' | 'INCOMING';
+
+export const JOIN_TYPES: readonly JoinType[] = ['LEFT', 'INNER'];
+export const CARDINALITIES: readonly Cardinality[] = ['MANY_TO_ONE', 'ONE_TO_MANY', 'ONE_TO_ONE'];
+export const FIELD_ROLES: readonly FieldRole[] = ['DIMENSION', 'MEASURE'];
+export const AGGREGATIONS: readonly Aggregation[] = ['NONE', 'SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'COUNT_DISTINCT'];
+export const FIELD_FORMATS: readonly FieldFormat[] = ['NUMBER', 'CURRENCY', 'PERCENT', 'DATE', 'TEXT'];
+
+export interface JoinColumn {
+  parentColumn: string;
+  childColumn: string;
+}
+
+export interface DatasetListItem {
+  id: number;
+  workspaceId: number;
+  workspaceName: string;
+  name: string;
+  description: string | null;
+  status: DatasetStatus;
+  baseTableId: number;
+  baseTable: string;
+  tableCount: number;
+  fieldCount: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface DatasetTable {
+  alias: string;
+  tableId: number;
+  schema: string;
+  table: string;
+  /** False when the table no longer exists in the catalog. */
+  active: boolean;
+  parentAlias: string | null;
+  joinType: JoinType | null;
+  cardinality: Cardinality | null;
+  relationship: Relationship | null;
+  constraintName: string | null;
+  joinColumns: JoinColumn[];
+}
+
+export interface DatasetField {
+  name: string;
+  tableAlias: string;
+  column: string;
+  label: string;
+  description: string | null;
+  role: FieldRole;
+  aggregation: Aggregation;
+  format: FieldFormat;
+  dataType: FieldDataType;
+  sourceType: string;
+  columnExists: boolean;
+  access: FieldAccess;
+}
+
+export interface Dataset {
+  id: number;
+  workspaceId: number;
+  name: string;
+  description: string | null;
+  status: DatasetStatus;
+  revision: number;
+  myRole: MemberRole | null;
+  tables: DatasetTable[];
+  fields: DatasetField[];
+  warnings: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+  publishedBy: string | null;
+  publishedAt: string | null;
+}
+
+/** A column of a catalog table as the dataset builder suggests it (GET /api/datasets/suggest). */
+export interface SuggestedField {
+  name: string;
+  column: string;
+  label: string;
+  role: FieldRole;
+  aggregation: Aggregation;
+  format: FieldFormat;
+  dataType: FieldDataType;
+  sourceType: string;
+}
+
+export interface SuggestedJoin {
+  tableId: number;
+  schema: string;
+  table: string;
+  alias: string;
+  direction: JoinDirection;
+  constraintName: string;
+  joinColumns: JoinColumn[];
+  cardinality: Cardinality;
+  joinType: JoinType;
+  fields: SuggestedField[];
+}
+
+export interface DatasetSuggestion {
+  tableId: number;
+  schema: string;
+  table: string;
+  objectType: ObjectType;
+  rowEstimate: number | null;
+  alias: string;
+  fields: SuggestedField[];
+  joins: SuggestedJoin[];
+}
+
+export interface DatasetTableRequest {
+  alias?: string | null;
+  tableId: number;
+  parentAlias?: string | null;
+  joinType?: JoinType | null;
+  cardinality?: Cardinality | null;
+  joinColumns?: JoinColumn[] | null;
+}
+
+export interface DatasetFieldRequest {
+  name?: string | null;
+  tableAlias: string;
+  column: string;
+  label?: string | null;
+  description?: string | null;
+  role?: FieldRole | null;
+  aggregation?: Aggregation | null;
+  format?: FieldFormat | null;
+}
+
+export interface DatasetRequest {
+  workspaceId: number;
+  name: string;
+  description: string | null;
+  /** Parents first; the first table is the base. */
+  tables: DatasetTableRequest[];
+  /** null = every column with suggested names, roles and aggregations. */
+  fields: DatasetFieldRequest[] | null;
+}
+
+/** POST /api/datasets/validate */
+export interface DatasetValidation {
+  tables: DatasetTable[];
+  fields: DatasetField[];
+  warnings: string[];
+}
+
+/** GET /api/datasets/{id}/fields/{field}/values */
+export interface FieldValues {
+  field: string;
+  values: CellValue[];
+  truncated: boolean;
+  masked: boolean;
+}
+
+// ---- Query (/api/query) -----------------------------------------------------------------------------------------
+
+export type TimeGrain = 'DAY' | 'WEEK' | 'MONTH' | 'QUARTER' | 'YEAR';
+export const TIME_GRAINS: readonly TimeGrain[] = ['DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR'];
+export type QueryAggregation = Exclude<Aggregation, 'NONE'>;
+export const QUERY_AGGREGATIONS: readonly QueryAggregation[] = ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'COUNT_DISTINCT'];
+
+export type FilterOperator =
+  | 'EQ'
+  | 'NEQ'
+  | 'GT'
+  | 'GTE'
+  | 'LT'
+  | 'LTE'
+  | 'IN'
+  | 'NOT_IN'
+  | 'BETWEEN'
+  | 'CONTAINS'
+  | 'STARTS_WITH'
+  | 'IS_NULL'
+  | 'IS_NOT_NULL'
+  | 'RELATIVE_DATE';
+
+export const RELATIVE_PERIODS = [
+  'TODAY',
+  'YESTERDAY',
+  'LAST_7_DAYS',
+  'LAST_30_DAYS',
+  'LAST_90_DAYS',
+  'LAST_12_MONTHS',
+  'THIS_WEEK',
+  'THIS_MONTH',
+  'THIS_QUARTER',
+  'THIS_YEAR',
+  'PREVIOUS_WEEK',
+  'PREVIOUS_MONTH',
+  'PREVIOUS_QUARTER',
+  'PREVIOUS_YEAR',
+] as const;
+export type RelativePeriod = (typeof RELATIVE_PERIODS)[number];
+
+export type FilterValue = string | number | boolean;
+export type SortDirection = 'ASC' | 'DESC';
+
+export interface QueryDimension {
+  field: string;
+  timeGrain?: TimeGrain | null;
+}
+
+export interface QueryMeasure {
+  /** null + COUNT counts rows. */
+  field?: string | null;
+  aggregation?: QueryAggregation | null;
+}
+
+export interface QueryFilter {
+  field: string;
+  operator: FilterOperator;
+  values: FilterValue[];
+}
+
+export interface QuerySort {
+  /** A field of the query or a result column name. */
+  field: string;
+  direction?: SortDirection | null;
+}
+
+export interface QueryDefinition {
+  datasetId: number;
+  dimensions: QueryDimension[];
+  measures: QueryMeasure[];
+  filters: QueryFilter[];
+  sort: QuerySort[];
+  limit?: number | null;
+}
+
+export interface ResultColumn {
+  name: string;
+  label: string;
+  role: FieldRole;
+  dataType: FieldDataType;
+  format: FieldFormat;
+  masked: boolean;
+  field: string | null;
+  aggregation: QueryAggregation | null;
+  timeGrain: TimeGrain | null;
+}
+
+export interface AppliedRowFilter {
+  table: string;
+  column: string;
+  attribute: string;
+  allowedValues: string[] | null;
+  allowedValueCount: number;
+}
+
+export interface AppliedSecurity {
+  rowFilters: AppliedRowFilter[];
+  maskedFields: string[];
+  noRows: boolean;
+  noRowsReason: string | null;
+}
+
+export interface QueryResult {
+  datasetId: number;
+  columns: ResultColumn[];
+  /** Rows in column order: numbers and booleans as JSON, dates and text as strings. */
+  rows: CellValue[][];
+  rowCount: number;
+  truncated: boolean;
+  warnings: string[];
+  appliedSecurity: AppliedSecurity;
+  /** Only for administrators. */
+  sql: string | null;
+  elapsedMillis: number;
+  executedAt: string;
+}
+
+export type QueryRunStatus = 'SUCCESS' | 'NO_ROWS' | 'DENIED' | 'FAILED';
+
+export interface QueryHistoryEntry {
+  id: number;
+  executedAt: string;
+  username: string;
+  datasetId: number | null;
+  reportId: number | null;
+  dashboardId: number | null;
+  definitionHash: string;
+  status: QueryRunStatus;
+  rowCount: number | null;
+  elapsedMillis: number | null;
+  errorMessage: string | null;
+}
+
+// ---- Reports (/api/reports) -------------------------------------------------------------------------------------
+
+export const VISUAL_TYPES = [
+  'TABLE',
+  'BAR',
+  'COLUMN',
+  'LINE',
+  'AREA',
+  'PIE',
+  'DONUT',
+  'KPI',
+  'STACKED_BAR',
+  'SCATTER',
+  'COMBO',
+] as const;
+export type VisualType = (typeof VISUAL_TYPES)[number];
+
+/** `options` is owned by the frontend: see shared/charts/visual-options.ts (versioned, `v: 1`). */
+export interface VisualSpec {
+  type: VisualType;
+  options: Record<string, unknown>;
+}
+
+export interface ReportListItem {
+  id: number;
+  workspaceId: number;
+  workspaceName: string;
+  name: string;
+  description: string | null;
+  datasetId: number;
+  visualType: VisualType;
+  latestVersionNo: number;
+  publishedVersionNo: number | null;
+  unpublishedChanges: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+  publishedAt: string | null;
+}
+
+export interface ReportVersion {
+  id: number;
+  versionNo: number;
+  name: string;
+  description: string | null;
+  datasetId: number;
+  visual: VisualSpec;
+  query: QueryDefinition;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  published: boolean;
+}
+
+export interface Report {
+  id: number;
+  workspaceId: number;
+  myRole: MemberRole | null;
+  version: ReportVersion;
+  latestVersionNo: number;
+  publishedVersionNo: number | null;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+  publishedBy: string | null;
+  publishedAt: string | null;
+}
+
+export interface VersionSummary {
+  id: number;
+  versionNo: number;
+  name: string;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  published: boolean;
+  latest: boolean;
+}
+
+export interface ReportRequest {
+  workspaceId: number;
+  name: string;
+  description: string | null;
+  datasetId: number;
+  visual: VisualSpec;
+  query: QueryDefinition;
+  note: string | null;
+}
+
+export type VersionSelector = 'LATEST' | 'PUBLISHED';
+
+export interface RunRequest<F> {
+  filters?: F[] | null;
+  version?: VersionSelector | number | null;
+}
+
+export interface VersionNoResponse {
+  versionNo: number;
+}
+
+// ---- Dashboards (/api/dashboards) -------------------------------------------------------------------------------
+
+export type TileType = 'REPORT' | 'TEXT';
+
+export interface DashboardTile {
+  id: string;
+  type: TileType;
+  reportId: number | null;
+  /** 12-column grid: x 0–11, w 1–12, x + w ≤ 12, h 1–100. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  titleOverride: string | null;
+  markdown: string | null;
+}
+
+export interface DashboardLayout {
+  tiles: DashboardTile[];
+}
+
+export interface DashboardFilter {
+  id: string;
+  label: string | null;
+  field: string;
+  operator: FilterOperator;
+  values: FilterValue[];
+  /** Dataset ids the filter is limited to; null or empty = every tile whose dataset has the field. */
+  appliesTo?: number[] | null;
+}
+
+export interface DashboardListItem {
+  id: number;
+  workspaceId: number;
+  workspaceName: string;
+  name: string;
+  description: string | null;
+  tileCount: number;
+  latestVersionNo: number;
+  publishedVersionNo: number | null;
+  unpublishedChanges: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+  publishedAt: string | null;
+}
+
+export interface DashboardVersion {
+  id: number;
+  versionNo: number;
+  name: string;
+  description: string | null;
+  layout: DashboardLayout;
+  filters: DashboardFilter[];
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  published: boolean;
+}
+
+export interface DashboardReportRef {
+  reportId: number;
+  available: boolean;
+  unavailableReason: string | null;
+  name: string | null;
+  description: string | null;
+  datasetId: number | null;
+  versionNo: number | null;
+  visual: VisualSpec | null;
+  query: QueryDefinition | null;
+}
+
+export interface Dashboard {
+  id: number;
+  workspaceId: number;
+  myRole: MemberRole | null;
+  version: DashboardVersion;
+  latestVersionNo: number;
+  publishedVersionNo: number | null;
+  reports: DashboardReportRef[];
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+  publishedBy: string | null;
+  publishedAt: string | null;
+}
+
+export interface DashboardRequest {
+  workspaceId: number;
+  name: string;
+  description: string | null;
+  layout: DashboardLayout;
+  filters: DashboardFilter[];
+  note: string | null;
+}
+
+export interface TileResult {
+  tileId: string;
+  reportId: number;
+  result: QueryResult | null;
+  errorStatus: number | null;
+  error: string | null;
+}
+
+export interface DashboardRun {
+  dashboardId: number;
+  versionNo: number;
+  tiles: TileResult[];
+  elapsedMillis: number;
+  executedAt: string;
+}
+
+// ---- AI (wave 2) ------------------------------------------------------------------------------------------------
+
+export type AiProvider = 'OPENAI' | 'GEMINI' | 'OPENAI_COMPATIBLE';
+export type AiFeature = 'TABLE_DESCRIPTIONS' | 'ASK' | 'EXPLAIN';
+
+/** GET /api/ai/status. `features` lists what this user may use (TABLE_DESCRIPTIONS for admins only). */
+export interface AiStatus {
+  enabled: boolean;
+  provider: AiProvider | string | null;
+  model: string | null;
+  features: (AiFeature | string)[];
+}
+
+/** POST /api/ai/ask */
+export interface AskRequest {
+  workspaceId: number;
+  question: string;
+  datasetId?: number | null;
+  run?: boolean;
+}
+
+/** A query whose dataset may not exist yet (`datasetId` missing when a dataset is proposed). */
+export type AskQuery = Omit<QueryDefinition, 'datasetId'> & { datasetId?: number | null };
+
+/**
+ * An unsaved report draft. Exactly one of `datasetId` and `proposedDataset` is set. `result` only when the
+ * query ran (existing dataset and `run: true`).
+ */
+export interface AskResponse {
+  datasetId: number | null;
+  datasetName: string | null;
+  proposedDataset: DatasetRequest | null;
+  query: AskQuery;
+  visual: { type: string; options: unknown };
+  title: string | null;
+  explanation: string | null;
+  assumptions: string[] | null;
+  warnings: string[] | null;
+  result: QueryResult | null;
+  repairRounds: number;
+}
+
+/** POST /api/ai/explain: exactly one of `reportId` and `query`. */
+export interface ExplainRequest {
+  reportId?: number | null;
+  query?: QueryDefinition | null;
+  question?: string | null;
+}
+
+export interface ExplainResponse {
+  summary: string;
+  highlights: string[];
+  caveats: string[];
+  rowCount: number;
+  /** Rows the model saw (0 when result data is not sent). */
+  rowsSent: number;
+  dataSent: boolean;
+}
+
+export interface ColumnDescription {
+  name: string;
+  dataType: string;
+  comment: string | null;
+  aiDescription: string | null;
+  aiStatus: AiDescriptionStatus;
+}
+
+/** GET /api/ai/descriptions/tables/{id} */
+export interface DescriptionView {
+  tableId: number;
+  schemaId: number;
+  schema: string;
+  table: string;
+  objectType: ObjectType;
+  comment: string | null;
+  aiDescription: string | null;
+  aiStatus: AiDescriptionStatus;
+  aiModel: string | null;
+  generatedAt: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  columns: ColumnDescription[];
+}
+
+export type ReviewStatus = 'APPROVED' | 'REJECTED';
+
+export interface ColumnReview {
+  name: string;
+  status: ReviewStatus;
+  description?: string | null;
+}
+
+/**
+ * `status` null leaves the table alone (columns only); `columns` omitted applies `status` to every SUGGESTED
+ * column; an empty list touches no column.
+ */
+export interface ReviewRequest {
+  status?: ReviewStatus | null;
+  description?: string | null;
+  columns?: ColumnReview[] | null;
+}
+
+export type DescriptionJobStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+
+export interface DescriptionJob {
+  id: number;
+  schemaId: number | null;
+  schema: string | null;
+  onlyWithoutComment: boolean;
+  status: DescriptionJobStatus | string;
+  triggeredBy: string;
+  totalTables: number;
+  processed: number;
+  described: number;
+  failed: number;
+  cancelRequested: boolean;
+  startedAt: string;
+  finishedAt: string | null;
+  lastError: string | null;
+}
+
+export interface DescriptionJobRequest {
+  schemaId?: number | null;
+  onlyWithoutComment?: boolean;
+}
+
+
+// ---- Wave 4: Home, conversations, library, spaces, follows, feed, routines -----------------------------------------
+
+export type SpaceColor = 'SLATE' | 'BLUE' | 'TEAL' | 'GREEN' | 'AMBER' | 'ORANGE' | 'RED' | 'PURPLE';
+export type SpaceIcon =
+  | 'FOLDER'
+  | 'CHART'
+  | 'DASHBOARD'
+  | 'DATABASE'
+  | 'USERS'
+  | 'BRIEFCASE'
+  | 'ROCKET'
+  | 'STAR'
+  | 'GLOBE'
+  | 'SHIELD'
+  | 'CART'
+  | 'FACTORY';
+
+/** GET /api/workspaces/appearance */
+export interface SpaceAppearance {
+  colors: SpaceColor[];
+  icons: SpaceIcon[];
+}
+
+/** PUT /api/workspaces/{id}; null clears colour / icon. */
+export interface SpaceUpdate {
+  name: string;
+  description?: string | null;
+  color?: SpaceColor | null;
+  icon?: SpaceIcon | null;
+}
+
+export type LibraryType = 'DASHBOARD' | 'REPORT' | 'DATASET' | 'CONVERSATION' | 'SPACE';
+export type LibraryTab = 'all' | 'recent' | 'favorites' | 'shared';
+
+export interface LibraryItem {
+  type: LibraryType;
+  id: number;
+  name: string;
+  description: string | null;
+  workspaceId: number | null;
+  workspaceName: string | null;
+  status: 'DRAFT' | 'PUBLISHED' | null;
+  published: boolean | null;
+  visualType: VisualType | null;
+  updatedAt: string;
+  updatedBy: string | null;
+  favorite: boolean;
+  lastViewedAt: string | null;
+}
+
+export interface LibraryQuery {
+  tab?: LibraryTab;
+  type?: LibraryType | null;
+  q?: string | null;
+  workspaceId?: number | null;
+  page?: number;
+  size?: number;
+}
+
+export interface ConversationSummary {
+  id: number;
+  title: string;
+  workspaceId: number;
+  workspaceName: string;
+  questionCount: number;
+  lastQuestion: string | null;
+  archived: boolean;
+  favorite: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An AI answer as stored with a conversation (an AskResponse without the result). */
+export type StoredAnswer = Omit<AskResponse, 'result'>;
+
+export interface ConversationMessage {
+  id: number;
+  role: 'USER' | 'ASSISTANT';
+  question: string | null;
+  answer: StoredAnswer | null;
+  status: 'SUCCESS' | 'FAILED';
+  error: string | null;
+  createdAt: string;
+  /** Only in the response that ran it; re-run `answer.query` for stored messages. */
+  result?: QueryResult | null;
+  resultError?: string | null;
+}
+
+export interface ConversationDetail {
+  id: number;
+  title: string;
+  titleCustom: boolean;
+  workspaceId: number;
+  workspaceName: string;
+  archived: boolean;
+  favorite: boolean;
+  createdAt: string;
+  updatedAt: string;
+  messages: ConversationMessage[];
+}
+
+export interface ConversationCreate {
+  workspaceId: number;
+  question: string;
+  datasetId?: number | null;
+  run?: boolean;
+}
+
+export interface ConversationQuery {
+  q?: string | null;
+  archived?: boolean;
+  page?: number;
+  size?: number;
+}
+
+export type FeedItemType = 'METRIC_CHANGE' | 'METRIC_RECORD' | 'ROUTINE_ALERT' | 'ROUTINE_DIGEST' | 'DAILY_BRIEFING';
+export type FeedSeverity = 'INFO' | 'GOOD' | 'WARNING' | 'CRITICAL';
+
+export interface FeedMetric {
+  label: string;
+  current: number | null;
+  previous: number | null;
+  changePct: number | null;
+  period: string | null;
+}
+
+export interface FeedItem {
+  id: number;
+  type: FeedItemType;
+  title: string;
+  body: string | null;
+  severity: FeedSeverity;
+  reportId: number | null;
+  dashboardId: number | null;
+  routineId: number | null;
+  metric: FeedMetric | null;
+  aiGenerated: boolean;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface FeedPage {
+  items: FeedItem[];
+  nextBefore: number | null;
+}
+
+export interface FeedRefresh {
+  checked: number;
+  created: number;
+}
+
+export interface FollowView {
+  reportId: number;
+  name: string;
+  workspaceId: number;
+  workspaceName: string;
+  followedAt: string;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+export interface SuggestedQuestion {
+  question: string;
+  workspaceId: number;
+  datasetId: number | null;
+  datasetName: string | null;
+}
+
+/** GET /api/home */
+export interface HomeView {
+  displayName: string;
+  greeting: string;
+  aiEnabled: boolean;
+  suggestedQuestions: SuggestedQuestion[];
+  recentConversations: ConversationSummary[];
+  favorites: LibraryItem[];
+  recentItems: LibraryItem[];
+  feedPreview: FeedItem[];
+  unreadFeedCount: number;
+  spaces: WorkspaceView[];
+}
+
+export type RoutineFrequency = 'HOURLY' | 'DAILY' | 'WEEKLY';
+export type DayOfWeek = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY';
+export type ConditionOperator = 'GT' | 'GTE' | 'LT' | 'LTE' | 'CHANGE_PCT_GT' | 'CHANGE_PCT_LT';
+
+export interface RoutineSchedule {
+  frequency: RoutineFrequency;
+  /** HH:mm; HOURLY uses the minutes only. */
+  time: string;
+  dayOfWeek?: DayOfWeek | null;
+  timezone?: string | null;
+}
+
+export interface RoutineCondition {
+  /** Result column name of a measure, e.g. row_count or amount__sum. */
+  measure: string;
+  operator: ConditionOperator;
+  threshold: number;
+}
+
+export interface RoutineRequest {
+  name: string;
+  reportId: number;
+  schedule: RoutineSchedule;
+  condition?: RoutineCondition | null;
+  enabled?: boolean;
+}
+
+export interface RoutineView {
+  id: number;
+  name: string;
+  reportId: number;
+  reportName: string;
+  workspaceId: number;
+  schedule: RoutineSchedule;
+  condition: RoutineCondition | null;
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: 'SUCCESS' | 'FAILED' | null;
+  consecutiveFailures: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RoutineRun {
+  id: number;
+  routineId: number;
+  trigger: 'SCHEDULED' | 'MANUAL';
+  startedAt: string;
+  status: 'SUCCESS' | 'FAILED';
+  rowCount: number | null;
+  millis: number | null;
+  conditionMet: boolean | null;
+  value: number | null;
+  error: string | null;
+}

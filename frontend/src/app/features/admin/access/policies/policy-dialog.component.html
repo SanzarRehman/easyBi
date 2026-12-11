@@ -1,0 +1,85 @@
+<form class="eb-dialog" (submit)="$event.preventDefault(); save()" novalidate aria-labelledby="policy-title">
+  <div class="eb-dialog__header">
+    <h2 id="policy-title">{{ existing ? 'Edit' : 'New' }} {{ isRow ? 'row' : 'column' }} policy</h2>
+  </div>
+  <div class="eb-dialog__body eb-stack">
+    @if (existing) {
+      <dl class="fixed">
+        <dt>Table</dt>
+        <dd class="eb-mono">{{ existing.schema }}.{{ existing.table }}</dd>
+        <dt>Column</dt>
+        <dd class="eb-mono">{{ existing.column }}</dd>
+        @if (isRow) {
+          <dt>Attribute</dt>
+          <dd class="eb-mono">{{ attributeName() }}</dd>
+        }
+      </dl>
+    } @else {
+      <div class="eb-field">
+        <label for="policy-table">Table</label>
+        <eb-table-picker inputId="policy-table" [value]="table()" (valueChange)="onTable($event)" />
+      </div>
+      <div class="eb-field">
+        <label for="policy-column">Column</label>
+        <select id="policy-column" class="eb-select" [disabled]="!table() || columns.isLoading()" [value]="column()" (change)="column.set($any($event.target).value)">
+          <option value="">{{ !table() ? 'Choose a table first' : columns.isLoading() ? 'Loading columns…' : 'Choose a column' }}</option>
+          @for (c of columnOptions(); track c.id) {
+            <option [value]="c.name">{{ c.name }} — {{ c.dataType }}</option>
+          }
+        </select>
+        @if (columns.error()) {
+          <span class="eb-field__error">Could not load the table's columns.</span>
+        }
+      </div>
+      @if (isRow) {
+        <div class="eb-field">
+          <label for="policy-attribute">User attribute</label>
+          <select id="policy-attribute" class="eb-select" [value]="attributeId() ?? ''" (change)="attributeId.set($any($event.target).value ? +$any($event.target).value : null)">
+            <option value="">Choose an attribute</option>
+            @for (a of data.attributes; track a.id) {
+              <option [value]="a.id" [selected]="a.id === attributeId()">{{ a.name }}{{ a.description ? ' — ' + a.description : '' }}</option>
+            }
+          </select>
+          <span class="eb-field__hint">Users see only rows where <strong>{{ column() || 'the column' }}</strong> equals one of their values for this attribute. No value means no rows.</span>
+        </div>
+      }
+    }
+
+    @if (!isRow) {
+      <div class="eb-field">
+        <label for="policy-action">What happens to the column</label>
+        <select id="policy-action" class="eb-select" [value]="action()" (change)="action.set($any($event.target).value)">
+          @for (a of actions; track a) {
+            <option [value]="a" [selected]="a === action()">{{ actionLabels[a] }}</option>
+          }
+        </select>
+        <span class="eb-field__hint">{{ actionHelp[action()] }}</span>
+      </div>
+    }
+
+    <eb-role-select [(value)]="exemptRoles" legend="Exempt roles" hint="Users with any of these roles are not restricted by this policy." />
+
+    <div class="eb-field">
+      <label for="policy-description">Description <span class="eb-subtle">(optional)</span></label>
+      <input id="policy-description" class="eb-input" maxlength="500" [value]="description()" (input)="description.set($any($event.target).value)" placeholder="Why this rule exists" />
+    </div>
+
+    <label class="eb-switch">
+      <input type="checkbox" role="switch" [checked]="enabled()" (change)="enabled.set($any($event.target).checked)" />
+      Enabled
+    </label>
+
+    @if (error()) {
+      <p class="eb-field__error" role="alert">{{ error() }}</p>
+    }
+  </div>
+  <div class="eb-dialog__footer">
+    <button type="button" class="eb-btn" (click)="ref.close(false)">Cancel</button>
+    <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving()">
+      @if (saving()) {
+        <eb-spinner [size]="12" />
+      }
+      {{ existing ? 'Save' : 'Create policy' }}
+    </button>
+  </div>
+</form>

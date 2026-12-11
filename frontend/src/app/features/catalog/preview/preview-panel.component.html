@@ -1,0 +1,123 @@
+<div class="toolbar">
+  <label for="preview-rows" class="eb-muted">Rows</label>
+  <select id="preview-rows" class="eb-select eb-input--sm rows-select" [value]="rowLimit()" (change)="setRows($any($event.target).value)">
+    @for (n of rowOptions; track n) {
+      <option [value]="n">{{ n }}</option>
+    }
+  </select>
+  <button type="button" class="eb-btn eb-btn--sm" (click)="preview.reload()" [disabled]="preview.isLoading()">
+    @if (preview.isLoading()) {
+      <eb-spinner [size]="12" />
+    } @else {
+      <eb-icon name="refresh" [size]="14" />
+    }
+    Refresh
+  </button>
+  <span class="eb-spacer"></span>
+  @if (preview.value(); as p) {
+    <span class="eb-subtle eb-num meta" role="status">
+      {{ p.rows.length | ebCount }} row{{ p.rows.length === 1 ? '' : 's' }} shown (limit {{ p.rowLimit }}) · {{ p.elapsedMillis }} ms
+    </span>
+  }
+</div>
+
+@if (preview.error()) {
+  <eb-error-state [error]="preview.error()" title="Could not load the preview" (retry)="preview.reload()" />
+} @else if (!preview.value() && preview.isLoading()) {
+  <eb-skeleton [rows]="8" />
+} @else if (preview.value()) {
+  @let p = preview.value()!;
+  <div class="banners">
+    @if (p.noRows) {
+      <div class="eb-banner eb-banner--warning" role="status" data-test="no-rows-banner">
+        <eb-icon name="lock" />
+        <div class="eb-banner__body">
+          <div class="eb-banner__title">No rows are shown to you</div>
+          <div>{{ p.noRowsReason || 'Access rules on this table hide all rows from you.' }}</div>
+        </div>
+      </div>
+    }
+    @if (p.rowFilters.length) {
+      <div class="eb-banner" role="status" data-test="row-filter-banner">
+        <eb-icon name="filter" />
+        <div class="eb-banner__body">
+          <div class="eb-banner__title">
+            Row filter{{ p.rowFilters.length === 1 ? '' : 's' }} applied — you only see rows you are allowed to see
+          </div>
+          <ul>
+            @for (f of p.rowFilters; track f.column + f.attribute) {
+              <li>
+                <code>{{ f.column }}</code> must match one of your <strong>{{ f.attribute }}</strong> values
+                <span class="eb-badge eb-badge--info eb-num">{{ f.allowedValues }} allowed value{{ f.allowedValues === 1 ? '' : 's' }}</span>
+              </li>
+            }
+          </ul>
+        </div>
+      </div>
+    }
+    @if (p.hiddenColumns.length || maskedCount()) {
+      <div class="eb-banner eb-banner--warning" role="status" data-test="column-policy-banner">
+        <eb-icon name="eye-off" />
+        <div class="eb-banner__body">
+          @if (maskedCount()) {
+            <div>
+              <strong>{{ maskedCount() }} masked column{{ maskedCount() === 1 ? '' : 's' }}</strong> — values are partly or fully
+              replaced; marked <span class="eb-badge eb-badge--masked"><eb-icon name="mask" [size]="11" /> Masked</span> below.
+            </div>
+          }
+          @if (p.hiddenColumns.length) {
+            <div>
+              <strong>{{ p.hiddenColumns.length }} hidden column{{ p.hiddenColumns.length === 1 ? '' : 's' }}</strong> not shown to you:
+              @for (c of p.hiddenColumns; track c; let last = $last) {
+                <code>{{ c }}</code>{{ last ? '' : ', ' }}
+              }
+            </div>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  @if (p.rows.length) {
+    <div class="eb-table-wrap grid-wrap" [class.is-refreshing]="preview.isLoading()">
+      <table class="eb-table eb-table--compact data">
+        <caption class="eb-visually-hidden">Sample rows of {{ p.schema }}.{{ p.table }}</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="idx is-num" aria-label="Row number">#</th>
+            @for (c of p.columns; track c.name; let i = $index) {
+              <th scope="col" [class.is-num]="numeric()[i]" [class.masked]="c.masked" [attr.title]="c.dataType">
+                <span class="col-head">
+                  @if (c.masked) {
+                    <eb-icon name="mask" [size]="12" label="Masked column" />
+                  }
+                  {{ c.name }}
+                </span>
+                <span class="col-type">{{ c.dataType }}</span>
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of p.rows; track $index; let r = $index) {
+            <tr>
+              <td class="idx is-num">{{ r + 1 }}</td>
+              @for (value of row; track $index; let i = $index) {
+                <td [class.is-num]="numeric()[i]" [class.is-null]="value === null" [class.masked]="maskedFlags()[i]" [attr.title]="value === null ? null : display(value)">
+                  {{ display(value) }}
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (!p.noRows) {
+    <eb-empty-state
+      icon="table"
+      [compact]="true"
+      title="No rows"
+      [message]="p.rowFilters.length ? 'The table is empty, or none of its rows match your access filters.' : 'The table is empty.'"
+    />
+  }
+}

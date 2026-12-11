@@ -1,0 +1,188 @@
+<div class="eb-page">
+  @if (detail.error(); as error) {
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="spaces" title="Workspace not found" message="It may have been archived, or you are not a member.">
+        <a routerLink="/workspaces" class="eb-btn">All spaces</a>
+      </eb-empty-state>
+    } @else {
+      <eb-error-state [error]="error" title="Could not load this workspace" (retry)="detail.reload()" />
+    }
+  } @else if (!space()) {
+    <div class="cover cover--loading" aria-hidden="true"></div>
+    <eb-skeleton [rows]="6" />
+  } @else {
+    @let ws = space()!;
+    @let members = detail.value()!.members;
+    <header class="cover" [style.background]="cover()">
+      <span class="tile" [style.color]="ink()" aria-hidden="true"><eb-icon [name]="icon()" [size]="28" [stroke]="2" /></span>
+      <div class="titles">
+        <h1>{{ ws.name }}</h1>
+        @if (ws.description) {
+          <p class="desc">{{ ws.description }}</p>
+        }
+      </div>
+      <div class="cover-actions">
+        <eb-favorite-button [onCover]="true" [size]="20" [name]="ws.name" [favorite]="favorite()" (toggled)="toggleFavorite($event)" />
+        @if (canAdmin()) {
+          <button type="button" class="cover-btn" (click)="edit()"><eb-icon name="edit" [size]="14" /> Edit space</button>
+          <button type="button" class="cover-btn" (click)="archive()" [disabled]="pending() === 'archive'"><eb-icon name="archive" [size]="14" /> Archive</button>
+        }
+      </div>
+    </header>
+    <p class="eb-subtle meta">
+      Created {{ ws.createdAt | ebAgo }} by {{ ws.createdBy }} ·
+      @if (ws.myRole) {
+        you are <strong>{{ roleLabels[ws.myRole] }}</strong>
+      } @else {
+        you are not a member (platform administrator view)
+      }
+    </p>
+
+    <eb-tabs class="tabs" [tabs]="tabs()" [selected]="activeTab()" (selectedChange)="selectTab($event)" label="Space sections" idPrefix="space" />
+
+    <div class="panel" role="tabpanel" [id]="'space-panel-' + activeTab()" [attr.aria-labelledby]="'space-tab-' + activeTab()">
+      @switch (activeTab()) {
+        @case ('overview') {
+          <ul role="list" class="stats" aria-label="In this space">
+            <li><button type="button" class="stat" (click)="selectTab('dashboards')"><eb-icon name="dashboard" /><span class="stat-n eb-num">{{ ws.dashboardCount ?? 0 }}</span> Dashboards</button></li>
+            <li><button type="button" class="stat" (click)="selectTab('reports')"><eb-icon name="chart" /><span class="stat-n eb-num">{{ ws.reportCount ?? 0 }}</span> Reports</button></li>
+            <li><button type="button" class="stat" (click)="selectTab('datasets')"><eb-icon name="layers" /><span class="stat-n eb-num">{{ ws.datasetCount ?? 0 }}</span> Datasets</button></li>
+            <li><button type="button" class="stat" (click)="selectTab('members')"><eb-icon name="users" /><span class="stat-n eb-num">{{ members.length }}</span> Members</button></li>
+          </ul>
+          <section aria-labelledby="recent-heading">
+            <h2 id="recent-heading" class="section-title">Recently updated</h2>
+            @if (content.resource.error()) {
+              <eb-error-state [error]="content.resource.error()" title="Could not load this space's content" (retry)="content.resource.reload()" />
+            } @else if (!content.resource.value()) {
+              <eb-skeleton [rows]="3" />
+            } @else if (!recent().length) {
+              <eb-empty-state icon="library" title="Nothing here yet" message="Dashboards, reports and datasets created in this space show up here. Use Create on the left to start one." />
+            } @else {
+              <ul role="list" class="grid" data-test="space-recent">
+                @for (item of recent(); track key(item)) {
+                  <li><eb-library-card [item]="item" [showSpace]="false" (favoriteChange)="favoriteItem(item, $event)" /></li>
+                }
+              </ul>
+            }
+          </section>
+        }
+        @case ('members') {
+          <section class="eb-card eb-card--flush" aria-labelledby="members-heading">
+            <div class="eb-card__header">
+              <eb-icon name="users" />
+              <h2 id="members-heading">Members <span class="eb-subtle eb-num">{{ members.length }}</span></h2>
+            </div>
+            <div class="eb-card__body">
+              @if (canAdmin()) {
+                <form class="add" (submit)="$event.preventDefault(); add()" aria-label="Add a member">
+                  <div class="eb-field grow">
+                    <label for="ws-add-user">Add a person</label>
+                    <eb-user-picker inputId="ws-add-user" [(value)]="newUserId" [excludeIds]="memberIds()" placeholder="Choose a user…" />
+                  </div>
+                  <div class="eb-field">
+                    <label for="ws-add-role">Role</label>
+                    <select id="ws-add-role" class="eb-select" [value]="newRole()" (change)="newRole.set($any($event.target).value)">
+                      @for (r of roles; track r) {
+                        <option [value]="r">{{ r | titlecase }}</option>
+                      }
+                    </select>
+                  </div>
+                  <button type="submit" class="eb-btn eb-btn--primary add-btn" [disabled]="newUserId() === null || pending() === 'add'">
+                    @if (pending() === 'add') {
+                      <eb-spinner [size]="12" />
+                    } @else {
+                      <eb-icon name="user-plus" [size]="14" />
+                    }
+                    Add
+                  </button>
+                </form>
+                <p class="eb-subtle role-help">{{ roleHelp[newRole()] }}.</p>
+              }
+              <div class="eb-table-wrap">
+                <table class="eb-table">
+                  <caption class="eb-visually-hidden">Workspace members</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Person</th>
+                      <th scope="col">Role</th>
+                      <th scope="col">Added</th>
+                      @if (canAdmin()) {
+                        <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (m of members; track m.userId) {
+                      <tr>
+                        <td>
+                          <span class="person">
+                            <span class="strong">{{ m.displayName || m.username }}</span>
+                            <span class="eb-subtle">{{ m.username }}</span>
+                            @if (m.userId === me()) {
+                              <span class="eb-badge">You</span>
+                            }
+                          </span>
+                        </td>
+                        <td>
+                          @if (canAdmin()) {
+                            <label class="eb-visually-hidden" [for]="'role-' + m.userId">Role of {{ m.username }}</label>
+                            <select class="eb-select eb-input--sm role-select" [id]="'role-' + m.userId" [value]="m.role" [disabled]="pending() === m.userId" (change)="changeRole(m, $any($event.target).value)">
+                              @for (r of roles; track r) {
+                                <option [value]="r" [selected]="r === m.role">{{ r | titlecase }}</option>
+                              }
+                            </select>
+                          } @else {
+                            <span class="eb-badge" [class.eb-badge--accent]="m.role === 'ADMIN'">{{ roleLabels[m.role] }}</span>
+                          }
+                        </td>
+                        <td [title]="m.addedAt | ebDateTime">{{ m.addedAt | ebAgo }}</td>
+                        @if (canAdmin()) {
+                          <td class="actions">
+                            <button type="button" class="eb-btn eb-btn--danger-ghost eb-btn--sm" (click)="remove(m)" [disabled]="pending() === m.userId" [attr.aria-label]="'Remove ' + m.username">
+                              <eb-icon name="trash" [size]="14" /> Remove
+                            </button>
+                          </td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        }
+        @default {
+          @let tab = contentTab()!;
+          @if (content.resource.error()) {
+            <eb-error-state [error]="content.resource.error()" title="Could not load this space's content" (retry)="content.resource.reload()" />
+          } @else if (!content.resource.value()) {
+            <div class="grid" aria-busy="true">
+              @for (i of [1, 2, 3]; track i) {
+                <div class="eb-card skeleton-card"><eb-skeleton [rows]="3" [rowHeight]="28" /></div>
+              }
+            </div>
+          } @else if (!content.items().length) {
+            <eb-empty-state [icon]="contentEmpty[tab].icon" [title]="contentEmpty[tab].title" [message]="contentEmpty[tab].message" />
+          } @else {
+            <ul role="list" class="grid" data-test="space-content" [class.is-reloading]="content.resource.isLoading()">
+              @for (item of content.items(); track key(item)) {
+                <li><eb-library-card [item]="item" [showSpace]="false" (favoriteChange)="favoriteItem(item, $event)" /></li>
+              }
+            </ul>
+            @if (content.hasMore()) {
+              <div class="more">
+                <button type="button" class="eb-btn" (click)="content.loadMore()" [disabled]="content.loadingMore()">
+                  @if (content.loadingMore()) {
+                    <eb-spinner [size]="12" />
+                  }
+                  Load more
+                </button>
+                <span class="eb-subtle">Showing {{ content.items().length }} of {{ content.total() }}</span>
+              </div>
+            }
+          }
+        }
+      }
+    </div>
+  }
+</div>

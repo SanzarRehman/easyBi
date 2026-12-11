@@ -1,0 +1,271 @@
+<div class="home">
+  <section class="hero" aria-labelledby="home-title">
+    <div class="hero-inner">
+      <h1 id="home-title">{{ greeting() }}, {{ firstName() }}</h1>
+
+      @if (aiOn()) {
+        <p class="sub">What would you like to know today?</p>
+        <form class="composer" (submit)="$event.preventDefault(); ask()" data-test="home-ask">
+          <label for="home-ask" class="eb-visually-hidden">Your question</label>
+          <textarea
+            id="home-ask"
+            rows="2"
+            maxlength="1000"
+            placeholder="Ask a question about your data, e.g. how many tasks were created each month?"
+            [value]="question()"
+            (input)="question.set($any($event.target).value)"
+            (keydown)="onKey($event)"
+          ></textarea>
+          <div class="composer-bar">
+            <span class="space">
+              <eb-icon name="spaces" [size]="14" />
+              <label for="home-space" class="eb-visually-hidden">Space to ask in</label>
+              <select id="home-space" class="space-select" [value]="space() ?? ''" (change)="chooseSpace($any($event.target).value)" [disabled]="!spaceList().length">
+                @for (ws of spaceList(); track ws.id) {
+                  <option [value]="ws.id" [selected]="ws.id === space()">{{ ws.name }}</option>
+                }
+              </select>
+            </span>
+            <span class="eb-spacer"></span>
+            <span class="enter-hint">Enter to send</span>
+            <button type="submit" class="send" [disabled]="!question().trim() || space() === null" aria-label="Ask">
+              <eb-icon name="arrow-up" [size]="18" [stroke]="2.2" />
+            </button>
+          </div>
+        </form>
+        @if (suggestions().length) {
+          <ul role="list" class="suggestions" aria-label="Suggested questions" data-test="home-suggestions">
+            @for (s of suggestions(); track $index) {
+              <li>
+                <button type="button" class="suggestion" (click)="askSuggestion(s)" [title]="s.datasetName ? 'Uses ' + s.datasetName : ''">
+                  <eb-icon name="sparkles" [size]="13" /> {{ s.question }}
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        @if (!spaceList().length && !allSpaces.isLoading()) {
+          <p class="sub small">Questions are answered from the datasets of a space. <a routerLink="/workspaces">Join or create a space</a> first.</p>
+        }
+      } @else {
+        <p class="sub">Here is what's happening in your spaces.</p>
+        <div class="composer is-off" data-test="home-ask-off">
+          <span class="off-icon"><eb-icon name="sparkles" [size]="20" /></span>
+          <div>
+            <h2>Ask is switched off on this server</h2>
+            <p>
+              When an administrator connects an AI provider (the <code>EASYBI_AI_*</code> settings on the server), you can ask
+              questions here and get a chart back. Reports, dashboards and the catalog work as usual.
+            </p>
+            @if (isAiAdmin()) {
+              <a routerLink="/admin/ai-descriptions" class="eb-btn eb-btn--sm">See the settings it needs</a>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  </section>
+
+  <div class="eb-page body">
+    @if (home.error()) {
+      <eb-error-state [error]="home.error()" title="Could not load your home page" (retry)="home.reload()" />
+    } @else if (home.isLoading() && !view()) {
+      <div class="cards">
+        @for (i of [1, 2, 3, 4]; track i) {
+          <div class="eb-card item"><eb-skeleton [rows]="2" /></div>
+        }
+      </div>
+    } @else if (view()) {
+      @let v = view()!;
+      <div class="columns">
+        <div class="main-col">
+          @if (favoriteItems().length) {
+            <section aria-labelledby="fav-heading" class="block" data-test="home-favorites">
+              <div class="section-head">
+                <h2 id="fav-heading"><eb-icon name="star" [size]="16" /> Favorites</h2>
+                <a routerLink="/library" [queryParams]="{ tab: 'favorites' }" class="eb-btn eb-btn--ghost eb-btn--sm">All favorites <eb-icon name="arrow-right" [size]="14" /></a>
+              </div>
+              <ul role="list" class="lib-cards">
+                @for (item of favoriteItems(); track item.type + item.id) {
+                  <li><eb-library-card [item]="item" (favoriteChange)="toggleFavorite(item, $event)" /></li>
+                }
+              </ul>
+            </section>
+          }
+
+          <section aria-labelledby="recent-heading" class="block" data-test="home-recent">
+            <div class="section-head">
+              <h2 id="recent-heading">Jump back in</h2>
+              <a routerLink="/library" class="eb-btn eb-btn--ghost eb-btn--sm">Library <eb-icon name="arrow-right" [size]="14" /></a>
+            </div>
+            <ul role="list" class="lib-cards">
+              @for (item of v.recentItems; track item.type + item.id) {
+                <li><eb-library-card [item]="item" [showViewed]="true" (favoriteChange)="toggleFavorite(item, $event)" /></li>
+              } @empty {
+                <li class="wide">
+                  <eb-empty-state [compact]="true" icon="library" title="Nothing here yet" message="Dashboards and reports you open will show up here. Use Create on the left to start one." />
+                </li>
+              }
+            </ul>
+          </section>
+
+          <section aria-labelledby="ws-heading" class="block">
+            <div class="section-head">
+              <h2 id="ws-heading">Your spaces</h2>
+              <a routerLink="/workspaces" class="eb-btn eb-btn--ghost eb-btn--sm">All spaces <eb-icon name="arrow-right" [size]="14" /></a>
+            </div>
+            <ul role="list" class="cards spaces">
+              @for (ws of v.spaces; track ws.id) {
+                <li>
+                  <a class="eb-card space-card" [routerLink]="['/workspaces', ws.id]">
+                    <span class="cover" [style.background]="cover(ws)" aria-hidden="true">
+                      <eb-space-badge class="cover-badge" [space]="ws" [size]="34" />
+                    </span>
+                    <span class="space-body">
+                      <span class="item-name">
+                        {{ ws.name }}
+                        @if (ws.favorite) {
+                          <eb-icon name="star" [size]="12" class="fav-mark" />
+                          <span class="eb-visually-hidden">(favorite)</span>
+                        }
+                      </span>
+                      <span class="item-meta">
+                        {{ ws.memberCount }} {{ ws.memberCount === 1 ? 'member' : 'members' }}
+                        @if (ws.dashboardCount !== undefined && ws.dashboardCount !== null) {
+                          · {{ ws.dashboardCount }} {{ ws.dashboardCount === 1 ? 'dashboard' : 'dashboards' }}
+                        }
+                      </span>
+                    </span>
+                  </a>
+                </li>
+              } @empty {
+                <li class="wide">
+                  <eb-empty-state [compact]="true" icon="spaces" title="No spaces yet" message="Spaces you belong to will show up here." />
+                </li>
+              }
+            </ul>
+          </section>
+        </div>
+
+        <aside class="side-col" aria-label="Activity">
+          @if (feedOn) {
+            <section aria-labelledby="feed-heading" class="eb-card side-card" data-test="home-feed">
+              <div class="side-head">
+                <h2 id="feed-heading"><eb-icon name="activity" [size]="16" /> Feed</h2>
+                @if (v.unreadFeedCount) {
+                  <span class="unread">{{ v.unreadFeedCount }} new</span>
+                }
+                <span class="eb-spacer"></span>
+                <a routerLink="/feed" class="eb-btn eb-btn--ghost eb-btn--sm">Open <eb-icon name="arrow-right" [size]="14" /></a>
+              </div>
+              <ul role="list" class="feed-list">
+                @for (f of v.feedPreview; track f.id) {
+                  <li>
+                    <a routerLink="/feed" class="feed-row" [class.is-unread]="!f.read">
+                      <span class="feed-icon" [attr.data-tone]="tones[f.severity]"><eb-icon [name]="feedIcons[f.type]" [size]="15" /></span>
+                      <span class="feed-text">
+                        <span class="feed-title">{{ f.title }}</span>
+                        <span class="item-meta">
+                          <span class="eb-visually-hidden">{{ severityLabels[f.severity] }}, </span>
+                          <span [title]="f.createdAt | ebDateTime">{{ f.createdAt | ebAgo }}</span>
+                          @if (!f.read) {
+                            <span class="eb-visually-hidden">, unread</span>
+                          }
+                        </span>
+                      </span>
+                    </a>
+                  </li>
+                } @empty {
+                  <li class="none">Nothing new. Follow reports or set up a routine to get updates here.</li>
+                }
+              </ul>
+            </section>
+          }
+
+          @if (aiOn() || v.recentConversations.length) {
+            <section aria-labelledby="conv-heading" class="eb-card side-card" data-test="home-conversations">
+              <div class="side-head">
+                <h2 id="conv-heading"><eb-icon name="messages" [size]="16" /> Conversations</h2>
+                <span class="eb-spacer"></span>
+                @if (aiOn()) {
+                  <a routerLink="/ask" class="eb-btn eb-btn--ghost eb-btn--sm">New <eb-icon name="plus" [size]="14" /></a>
+                }
+              </div>
+              <ul role="list" class="feed-list">
+                @for (c of v.recentConversations; track c.id) {
+                  <li>
+                    <a [routerLink]="['/ask', c.id]" class="feed-row">
+                      <span class="feed-icon" data-tone="ai"><eb-icon name="sparkles" [size]="15" /></span>
+                      <span class="feed-text">
+                        <span class="feed-title">{{ c.title }}</span>
+                        <span class="item-meta">{{ c.workspaceName }} · <span [title]="c.updatedAt | ebDateTime">{{ c.updatedAt | ebAgo }}</span></span>
+                      </span>
+                    </a>
+                  </li>
+                } @empty {
+                  <li class="none">Your questions are kept here so you can pick them up again.</li>
+                }
+              </ul>
+            </section>
+          }
+        </aside>
+      </div>
+    }
+
+    @if (canReadCatalog()) {
+      <section aria-labelledby="catalog-heading" class="block">
+        <div class="section-head">
+          <h2 id="catalog-heading">Data catalog</h2>
+          <a routerLink="/catalog" class="eb-btn eb-btn--ghost eb-btn--sm">Open catalog <eb-icon name="arrow-right" [size]="14" /></a>
+        </div>
+        @if (overview.error()) {
+          <eb-error-state [error]="overview.error()" title="Could not load the catalog overview" (retry)="overview.reload()" />
+        } @else {
+          @let o = overview.value();
+          <div class="tiles">
+            <eb-stat-tile label="Schemas" icon="layers" [value]="o ? count(o.schemas) : null" link="/catalog" />
+            <eb-stat-tile label="Tables" icon="table" [value]="o ? count(o.tables) : null" link="/catalog" />
+            <eb-stat-tile label="Views" icon="view" [value]="o ? count(o.views) : null" />
+            <eb-stat-tile label="Columns" icon="columns" [value]="o ? count(o.columns) : null" />
+            <eb-stat-tile label="Foreign keys" icon="link" [value]="o ? count(o.foreignKeys) : null" />
+            <eb-stat-tile label="AI-described tables" icon="sparkles" [value]="o ? count(o.aiDescribed) : null" hint="Suggestions awaiting review" />
+          </div>
+          <div class="eb-card scan-card">
+            <div class="eb-card__header">
+              <eb-icon name="scan" />
+              <h3>Last metadata scan</h3>
+              <span class="eb-spacer"></span>
+              @if (canScan()) {
+                <a routerLink="/scans" class="eb-btn eb-btn--sm">Scans</a>
+              }
+            </div>
+            <div class="eb-card__body">
+              @if (overview.isLoading() && !o) {
+                <eb-skeleton [rows]="2" />
+              } @else {
+                @if (o?.lastScan; as scan) {
+                  <div class="scan-line">
+                    <eb-status-pill [status]="scan.status" />
+                    <span>{{ scan.type === 'FULL' ? 'Full' : 'Incremental' }} scan</span>
+                    <span class="eb-muted" [title]="scan.finishedAt | ebDateTime">{{ (scan.finishedAt ?? scan.startedAt) | ebAgo }}</span>
+                    <span class="eb-subtle">took {{ scan.startedAt | ebDuration: scan.finishedAt }}, by {{ scan.triggeredBy }}</span>
+                  </div>
+                  @if (scan.status === 'SUCCEEDED') {
+                    <p class="eb-muted counts eb-num">
+                      {{ count(scan.tables) }} tables checked: {{ count(scan.added) }} added, {{ count(scan.changed) }} changed,
+                      {{ count(scan.removed) }} removed.
+                    </p>
+                  } @else if (scan.error) {
+                    <p class="eb-field__error">{{ scan.error }}</p>
+                  }
+                } @else {
+                  <p class="eb-muted">The catalog has not been scanned yet.</p>
+                }
+              }
+            </div>
+          </div>
+        }
+      </section>
+    }
+  </div>
+</div>

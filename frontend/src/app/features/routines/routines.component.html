@@ -1,0 +1,109 @@
+<div class="eb-page routines-page">
+  <eb-page-header title="Routines" subtitle="Scheduled checks on your reports. Each run posts to your feed; add a condition to hear only when it matters.">
+    <ng-container actions>
+      <button type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New routine</button>
+    </ng-container>
+  </eb-page-header>
+
+  @if (routines.error()) {
+    <eb-error-state [error]="routines.error()" title="Could not load your routines" (retry)="routines.reload()" />
+  } @else if (!routines.value()) {
+    <div class="list" aria-busy="true">
+      @for (i of [1, 2]; track i) {
+        <div class="card"><eb-skeleton [rows]="3" /></div>
+      }
+    </div>
+  } @else if (!list().length) {
+    <div class="card">
+      <eb-empty-state
+        icon="repeat"
+        title="Let EasyBI check your reports for you"
+        message="A routine runs a report every hour, day or week and posts the result to your feed. Add a condition, like “open tasks above 40”, to be alerted only when it matters."
+      >
+        <button type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New routine</button>
+      </eb-empty-state>
+    </div>
+  } @else {
+    <p class="count eb-subtle" data-test="routine-count">{{ list().length }} of {{ max }} routines</p>
+    <ul class="list" role="list">
+      @for (r of list(); track r.id) {
+        <li>
+          <article class="card routine" [class.paused]="!r.enabled" [attr.aria-labelledby]="'routine-' + r.id" data-test="routine-card">
+            <div class="head">
+              <span class="icon-tile" aria-hidden="true"><eb-icon name="repeat" [size]="18" /></span>
+              <div class="titles">
+                <h2 class="name" [id]="'routine-' + r.id">{{ r.name }}</h2>
+                <a class="report" [routerLink]="['/reports', r.reportId]"><eb-icon name="report" [size]="14" /> {{ r.reportName }}</a>
+              </div>
+              <label class="eb-switch toggle">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  [checked]="r.enabled"
+                  [disabled]="toggling().has(r.id)"
+                  [attr.aria-describedby]="'routine-' + r.id"
+                  (change)="toggle(r, $any($event.target).checked); $any($event.target).checked = r.enabled"
+                />
+                <span>{{ r.enabled ? 'On' : 'Paused' }}</span>
+              </label>
+            </div>
+
+            <dl class="facts">
+              <div>
+                <dt>Schedule</dt>
+                <dd><eb-icon name="clock" [size]="14" /> {{ schedule(r.schedule) }}</dd>
+              </div>
+              <div>
+                <dt>Condition</dt>
+                <dd><eb-icon name="bell" [size]="14" /> {{ condition(r.condition) }}</dd>
+              </div>
+              <div>
+                <dt>Next run</dt>
+                <dd>
+                  @if (r.enabled && r.nextRunAt) {
+                    <time [attr.datetime]="r.nextRunAt" [title]="r.nextRunAt | ebDateTime">{{ when(r.nextRunAt) }}</time>
+                  } @else {
+                    <span class="eb-subtle">Paused</span>
+                  }
+                </dd>
+              </div>
+              <div>
+                <dt>Last run</dt>
+                <dd>
+                  @if (r.lastRunAt) {
+                    <eb-status-pill [status]="r.lastStatus === 'FAILED' ? 'FAILED' : 'SUCCEEDED'" />
+                    <time [attr.datetime]="r.lastRunAt" [title]="r.lastRunAt | ebDateTime">{{ r.lastRunAt | ebAgo }}</time>
+                  } @else {
+                    <span class="eb-subtle">Not run yet</span>
+                  }
+                </dd>
+              </div>
+            </dl>
+
+            @if (r.consecutiveFailures > 0) {
+              <p class="eb-banner eb-banner--warning failures">
+                <eb-icon name="alert" [size]="14" />
+                Failed {{ r.consecutiveFailures }} {{ r.consecutiveFailures === 1 ? 'time' : 'times' }} in a row. After 5 failures in a row the routine is paused.
+              </p>
+            }
+
+            <div class="actions">
+              <button type="button" class="eb-btn eb-btn--sm" (click)="runNow(r)" [disabled]="running().has(r.id)" [attr.aria-describedby]="'routine-' + r.id">
+                @if (running().has(r.id)) {
+                  <eb-spinner [size]="12" label="Running" />
+                } @else {
+                  <eb-icon name="play" [size]="14" />
+                }
+                Run now
+              </button>
+              <button type="button" class="eb-btn eb-btn--sm" (click)="history(r)" [attr.aria-describedby]="'routine-' + r.id"><eb-icon name="history" [size]="14" /> History</button>
+              <button type="button" class="eb-btn eb-btn--sm" (click)="edit(r)" [attr.aria-describedby]="'routine-' + r.id"><eb-icon name="edit" [size]="14" /> Edit</button>
+              <span class="spacer"></span>
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="remove(r)" [attr.aria-describedby]="'routine-' + r.id"><eb-icon name="trash" [size]="14" /> Delete</button>
+            </div>
+          </article>
+        </li>
+      }
+    </ul>
+  }
+</div>
