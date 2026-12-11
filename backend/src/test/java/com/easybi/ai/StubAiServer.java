@@ -142,4 +142,59 @@ public final class StubAiServer implements AutoCloseable {
         }
         return s.append('"').toString();
     }
+
+    /** Dimension of the vectors {@link #embeddings} returns. */
+    public static final int EMBEDDING_DIMENSION = 64;
+
+    /** Words the stub embedder treats as meaning the same (so a question can match by meaning, not by words). */
+    private static final Map<String, String> SAME_MEANING = Map.of("purchase", "order", "purchases", "order",
+            "area", "region", "areas", "region", "territory", "region");
+
+    /**
+     * An OpenAI embeddings answer for a request body: a deterministic bag-of-words vector per input text (words
+     * hashed into {@value #EMBEDDING_DIMENSION} buckets, a few synonyms folded together, normalised), in order.
+     */
+    public static String embeddings(String requestBody) {
+        tools.jackson.databind.JsonNode body = tools.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(requestBody);
+        StringBuilder out = new StringBuilder("{\"object\":\"list\",\"model\":\"stub-embed\",\"data\":[");
+        int i = 0;
+        for (tools.jackson.databind.JsonNode input : body.path("input")) {
+            float[] v = bagOfWords(input.asString());
+            out.append(i == 0 ? "" : ",").append("{\"object\":\"embedding\",\"index\":").append(i)
+                    .append(",\"embedding\":[");
+            for (int d = 0; d < v.length; d++) {
+                out.append(d == 0 ? "" : ",").append(v[d]);
+            }
+            out.append("]}");
+            i++;
+        }
+        return out.append("]}").toString();
+    }
+
+    static float[] bagOfWords(String text) {
+        float[] v = new float[EMBEDDING_DIMENSION];
+        for (String raw : text.toLowerCase(java.util.Locale.ROOT).split("[^a-z0-9]+")) {
+            if (raw.length() < 2) {
+                continue;
+            }
+            String word = SAME_MEANING.getOrDefault(raw, raw);
+            if (word.length() > 3 && word.endsWith("s") && !word.endsWith("ss") && !word.endsWith("us")) {
+                word = word.substring(0, word.length() - 1);
+            }
+            v[Math.floorMod(word.hashCode(), EMBEDDING_DIMENSION)] += 1;
+        }
+        double norm = 0;
+        for (float x : v) {
+            norm += x * x;
+        }
+        if (norm == 0) {
+            v[0] = 1;
+            return v;
+        }
+        for (int d = 0; d < v.length; d++) {
+            v[d] = (float) (v[d] / Math.sqrt(norm));
+        }
+        return v;
+    }
 }

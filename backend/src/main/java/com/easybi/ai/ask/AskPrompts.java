@@ -4,8 +4,10 @@ import com.easybi.ai.PromptData;
 import com.easybi.dataset.DatasetModel.Aggregation;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.query.QueryDefinition.Direction;
+import com.easybi.query.QueryDefinition.ModifierType;
 import com.easybi.query.QueryDefinition.Operator;
 import com.easybi.query.QueryDefinition.TimeGrain;
+import com.easybi.query.QueryDefinition.TopDirection;
 import com.easybi.query.RelativeDates;
 import com.easybi.report.ReportApi.VisualType;
 import java.time.LocalDate;
@@ -25,13 +27,31 @@ final class AskPrompts {
     private AskPrompts() {
     }
 
+    /**
+     * Version of the Ask prompts and answer schemas, recorded with every eval run. Change it whenever a prompt or
+     * schema changes. 2: calculated fields, measure modifiers, HAVING and top N; repairs quote the errors[] list.
+     */
+    static final String VERSION = "ask-2";
+
+    /** Operators a HAVING condition accepts. */
+    static final List<String> HAVING_OPERATORS = List.of("EQ", "NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN",
+            "NOT_IN", "IS_NULL", "IS_NOT_NULL");
+
+    static final Map<String, Object> MODIFIER_SCHEMA = object(Map.of(
+            "type", enumOf(names(ModifierType.values())),
+            "along", string(),
+            "partitionBy", array(string()),
+            "periods", Map.of("type", "integer"),
+            "direction", enumOf(names(Direction.values()))), List.of("type"));
+
     static final Map<String, Object> QUERY_SCHEMA = object(Map.of(
             "dimensions", array(object(Map.of(
                     "field", string(),
                     "timeGrain", enumOf(names(TimeGrain.values()))), List.of("field"))),
             "measures", array(object(Map.of(
                     "field", string(),
-                    "aggregation", enumOf(names(aggregations()))), List.of("aggregation"))),
+                    "aggregation", enumOf(names(Aggregation.values())),
+                    "modifier", MODIFIER_SCHEMA), List.of())),
             "filters", array(object(Map.of(
                     "field", string(),
                     "operator", enumOf(names(Operator.values())),
@@ -39,7 +59,24 @@ final class AskPrompts {
             "sort", array(object(Map.of(
                     "field", string(),
                     "direction", enumOf(names(Direction.values()))), List.of("field"))),
-            "limit", Map.of("type", "integer")), List.of("dimensions", "measures", "filters"));
+            "limit", Map.of("type", "integer"),
+            "calculatedFields", array(object(Map.of(
+                    "name", string(),
+                    "expression", string(),
+                    "label", string()), List.of("name", "expression"))),
+            "having", array(object(Map.of(
+                    "field", string(),
+                    "aggregation", enumOf(names(Aggregation.values())),
+                    "operator", enumOf(HAVING_OPERATORS),
+                    "values", array(string())), List.of("field", "operator", "values"))),
+            "topN", object(Map.of(
+                    "field", string(),
+                    "aggregation", enumOf(names(Aggregation.values())),
+                    "n", Map.of("type", "integer"),
+                    "direction", enumOf(names(TopDirection.values())),
+                    "partitionBy", array(string()),
+                    "others", Map.of("type", "boolean")), List.of("field", "n"))),
+            List.of("dimensions", "measures", "filters"));
 
     static final Map<String, Object> VISUAL_SCHEMA = object(Map.of(
             "type", enumOf(names(VisualType.values())),
@@ -92,17 +129,49 @@ final class AskPrompts {
             (one value); IN, NOT_IN (one or more values); BETWEEN (two values, inclusive); CONTAINS, STARTS_WITH \
             (one text value); IS_NULL, IS_NOT_NULL (no values); RELATIVE_DATE on date fields with one of %s. \
             Values are strings; dates as YYYY-MM-DD.
-            - "sort": {"field": "<field name>", "direction": "ASC|DESC"}; "limit": number of rows (default 500, \
-            at most 10000). Use a sort and a limit for "top N" questions.
+            - "sort": {"field": "<field name or result column>", "direction": "ASC|DESC"}; "limit": number of rows \
+            (default 500, at most 10000).
             - At least one dimension or measure. Use field names exactly as listed in the data; never invent one.
             - Fields marked "masked" can only be counted (COUNT or COUNT_DISTINCT), never grouped by period or \
-            filtered by RELATIVE_DATE.
+            filtered by RELATIVE_DATE, and never used in a formula except as the direct argument of COUNT or \
+            COUNT_DISTINCT.
+            - Result columns: a dimension is named after its field; a measure "<field>__<aggregation in lower \
+            case>" (e.g. "amount__sum"), the row count "row_count"; a measure with a modifier adds \
+            "__<modifier in lower case>" (e.g. "amount__sum__running_total"). HAVING, topN and sort may name them.
+            Advanced analysis (all optional; leave them out when the question does not need them):
+            - "calculatedFields": [{"name": "<a-z0-9_ name>", "expression": "<formula>", "label": "..."}], for \
+            values no field holds (ratios, differences, durations, conditional counts). Use the name like a field. \
+            Formula language: fields as [field name]; numbers; 'text' in single quotes; + - * / (dividing by zero \
+            gives empty); = <> < <= > >=; AND OR NOT; IS NULL, IS NOT NULL; IN (...); CASE WHEN ... THEN ... ELSE \
+            ... END; functions IF(cond, a, b), COALESCE, NULLIF, CONCAT, UPPER, LOWER, TRIM, LENGTH, LEFT, RIGHT, \
+            YEAR, QUARTER, MONTH, DAY, DATE_TRUNC('month', [date]), DATEDIFF('day', [start], [end]), TODAY(), \
+            ROUND(x, digits), ABS, FLOOR, CEIL, and the aggregates SUM, AVG, MIN, MAX, COUNT([x]), COUNT(), \
+            COUNT_DISTINCT. Units: 'day', 'week', 'month', 'quarter', 'year'. A formula is either row-level (no \
+            aggregate: use it as a dimension, or as a measure with an aggregation) or aggregate (e.g. \
+            SUM([profit]) / NULLIF(SUM([revenue]), 0): only as a measure, with "aggregation": "NONE"). Never nest \
+            an aggregate inside another, never mix aggregated and plain fields outside an aggregate.
+            - "modifier" on a measure turns the aggregated value into: PERCENT_OF_TOTAL (share of the total; \
+            "partitionBy": [dimension fields] for the share within each group), RUNNING_TOTAL (cumulative, \
+            "along" a dimension, by default the date dimension), RANK or DENSE_RANK ("direction" DESC ranks the \
+            largest 1; "partitionBy" ranks within groups), MOVING_AVERAGE ("periods": 2-366), \
+            PREVIOUS_PERIOD_VALUE, PREVIOUS_PERIOD_DIFFERENCE, PREVIOUS_PERIOD_PERCENT_CHANGE (against the previous \
+            period: needs a date dimension with a timeGrain), LAST_YEAR_VALUE, LAST_YEAR_DIFFERENCE, \
+            LAST_YEAR_PERCENT_CHANGE (against the same period a year earlier). Add the same measure without a \
+            modifier too when the question wants the value as well as its change or share.
+            - "having": conditions on aggregated values, e.g. "customers with more than 5 orders": \
+            [{"field": "<result column of a measure, or a field>", "aggregation": "<when naming a field>", \
+            "operator": "%s", "values": [...]}].
+            - "topN": {"field": "<result column of a measure, or a field>", "aggregation": "<when naming a \
+            field>", "n": 1-1000, "direction": "TOP|BOTTOM", "partitionBy": [dimension fields, for the top N \
+            within each group], "others": true to add one "Others" row for the rest (one dimension only)}. Use \
+            topN for "top/bottom N" and "best/worst N" questions.
             Visual ("visual"): {"type": "<%s>", "options": {"title": "..."}}. LINE or AREA for trends over time, \
             BAR or COLUMN to compare categories, PIE or DONUT only for a few parts of a whole, KPI for one number, \
             TABLE for detailed lists.
             Also give "title" (a short chart title), "explanation" (one or two sentences: what the chart shows and \
             how it answers the question) and "assumptions" (how you interpreted anything ambiguous; empty if none).
-            """.formatted(Arrays.toString(RelativeDates.Period.values()), String.join("|", names(VisualType.values())));
+            """.formatted(Arrays.toString(RelativeDates.Period.values()), String.join("|", HAVING_OPERATORS),
+            String.join("|", names(VisualType.values())));
 
     static String datasetSystem(LocalDate today) {
         return """
@@ -224,10 +293,6 @@ final class AskPrompts {
 
     static List<String> names(Enum<?>[] values) {
         return Arrays.stream(values).map(Enum::name).toList();
-    }
-
-    private static Aggregation[] aggregations() {
-        return Arrays.stream(Aggregation.values()).filter(a -> a != Aggregation.NONE).toArray(Aggregation[]::new);
     }
 
     private static Map<String, Object> merge(Map<String, Object> a, Map<String, Object> b) {

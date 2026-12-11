@@ -20,7 +20,7 @@ The API key is never logged, never returned by any endpoint and never put in a U
 | `easybi.ai.base-url` | `EASYBI_AI_BASE_URL` | per provider | Always overrides the preset. Required for `OPENAI_COMPATIBLE`. |
 | `easybi.ai.api-key` | `EASYBI_AI_API_KEY` | none | Required for `OPENAI` and `GEMINI`, optional for `OPENAI_COMPATIBLE`. |
 | `easybi.ai.model` | `EASYBI_AI_MODEL` | none | Required. There is no default model. |
-| `easybi.ai.embedding-model` | `EASYBI_AI_EMBEDDING_MODEL` | none | Reserved; retrieval is lexical and works without it. |
+| `easybi.ai.embedding-model` | `EASYBI_AI_EMBEDDING_MODEL` | none | Embedding model for hybrid retrieval (see [Hybrid retrieval](#hybrid-retrieval-and-embeddings)). None: Ask is keyword-only. |
 | `easybi.ai.timeout-seconds` | `EASYBI_AI_TIMEOUT_SECONDS` | `60` | Per-request timeout. A timeout returns 504. |
 | `easybi.ai.max-output-tokens` | `EASYBI_AI_MAX_OUTPUT_TOKENS` | `2048` | Output token limit sent to the provider. |
 | `easybi.ai.temperature` | `EASYBI_AI_TEMPERATURE` | per provider | A number 0–2, or `none` to leave it out. |
@@ -155,6 +155,189 @@ How the proposal is made (the model never writes SQL and never gives joins):
 If the table pick cannot be read (no JSON, or no `tableIds`), Ask falls back to the earlier behaviour: the best
 `max-candidate-tables` tables by search, offered with their foreign keys, and a warning says so. Each step is one AI
 request audited as `AI_REQUEST` (the pick with `step: tableSelection`).
+
+### Ask prompt and query schema (`ask-2`)
+
+The Ask prompt is versioned: `AskService.PROMPT_VERSION` (now `ask-2`) is recorded with every eval run. Version
+`ask-2` teaches the model the full query definition of [Queries](#queries), in the structured output schema and in
+the rules:
+
+- `measures[].modifier`: `{type, along, partitionBy, periods, direction}` (percent of total, running total, rank,
+  moving average, previous period and same period last year).
+- `calculatedFields`: `[{name, expression, label, format}]` in the [formula language](#formula-language), usable by
+  name in dimensions, measures, filters, HAVING, top N and sort. A measure on an aggregate formula uses aggregation
+  `NONE`.
+- `having`: `[{field, aggregation, operator, values}]`; `field` is a result column (`row_count`,
+  `<field>__<aggregation>`, with a modifier suffix) or a field with an aggregation.
+- `topN`: `{field, aggregation, n, direction: TOP|BOTTOM, partitionBy, others}`.
+
+Empty optional values the model sends (`""`, `"NONE"`, `null` for a modifier, aggregation, `having`, `topN`,
+`calculatedFields` or `sort`) are dropped before the query is read. When EasyBi rejects an answer, the repair round
+sends the message plus the machine-readable `errors[]` of
+[Errors for clients](#errors-for-clients-and-the-ai-repair-loop) as JSON: `code`, `message`, `path` (inside the
+answer's `query`, or its `dataset`), `field`, and for formulas `position`, `length` and the `excerpt` of the
+expression they point at (at most 10 errors). Two-step table selection, verified joins, clarifications, security
+as the caller and the bounded number of repair rounds are unchanged.
+
+### Hybrid retrieval and embeddings
+
+Ask finds candidate tables and datasets with three ranked lists, fused by reciprocal rank (each list adds
+`weight / (k + rank)` to an item):
+
+1. **Keywords**: full-text and trigram search over table and column names and descriptions (always on).
+2. **Embedding similarity** (when embeddings are on): the question is embedded and compared, by cosine distance in
+   pgvector, with the embedded tables, columns and approved glossary terms; a column or term hit counts for its
+   table (a term through its mappings). Datasets are compared through their own text and their fields.
+3. **Glossary pins**: tables mapped to approved glossary terms found in the question. Their weight (3 by default)
+   keeps them first.
+
+Without an embedding model, or when embedding the question fails, Ask uses lists 1 and 3 only; nothing breaks and
+`GET /api/ai/embeddings/status` says why (`retrievalMode: KEYWORD_ONLY` with a `reason`).
+
+**What is embedded.** Active catalog tables (name, words of the name, description, up to 120 column names),
+columns (name, table, type, description), approved glossary terms (name, synonyms, definition), datasets (name,
+description) and dataset fields and calculated fields (label, name, description, formula). Rejected AI
+descriptions are left out. Each text is capped at `max-text-chars`. `scope-schemas` limits tables and columns to
+some schemas (dev: `bpa_final_1`); terms and datasets are always included.
+
+**Storage.** Table `ai_embedding` (Flyway V24) keeps, per object and model, the vector, the model name, its
+dimension and a SHA-256 hash of the text. A rebuild embeds only objects that are new or whose text (hash) or
+dimension changed, removes the vectors of objects that are gone and of other models, and creates a partial vector
+index per dimension: HNSW by default (`vector(n)` up to 2,000 dimensions, `halfvec(n)` up to 4,000; above that,
+search is exact). The migration enables the `vector` extension when the database allows it. Without pgvector,
+embeddings are unavailable and Ask stays keyword-only. The platform image `pgvector/pgvector:pg17` has it.
+
+**Jobs.** A rebuild is a background job (one at a time). Texts are sent in batches of `batch-size`, at most
+`requests-per-minute` requests, with `max-retries` retries and growing pauses on errors. Bad credentials, a
+rejected request or an unsupported model stop the job at once, and so do 3 failed batches in a row (`lastError`
+starts with `Stopped: `). Every request is audited as `AI_REQUEST` with feature `EMBEDDING` (provider, model,
+number of texts and characters; never the texts). A job running when the application stops is marked `FAILED` at
+the next start.
+
+Providers (the model is `EASYBI_AI_EMBEDDING_MODEL`, with the same provider, address and key as the chat model):
+
+| Provider | Request | Notes |
+|---|---|---|
+| `OPENAI` | `POST https://api.openai.com/v1/embeddings` (`model`, `input[]`, optional `dimensions`) | For example `text-embedding-3-small` (1536). |
+| `GEMINI` | `POST {base}/{embeddings.gemini-api-version}/models/{model}:batchEmbedContents` | `gemini-embedding-2` (3072 by default) gets the documented task prefixes (`task: search result \| query: …` for questions, `title: none \| text: …` for documents); `gemini-embedding-001` and older models get `taskType` `RETRIEVAL_QUERY` / `RETRIEVAL_DOCUMENT`. `dimensions` is sent as `outputDimensionality`. |
+| `OPENAI_COMPATIBLE` | `POST {base-url}/embeddings` | Any server with an OpenAI-style embeddings endpoint (vLLM, Ollama and others). |
+
+```sh
+# OpenAI
+export EASYBI_AI_EMBEDDING_MODEL=text-embedding-3-small
+# Gemini
+export EASYBI_AI_EMBEDDING_MODEL=gemini-embedding-2
+export EASYBI_AI_EMBEDDINGS_DIMENSIONS=1536      # optional: smaller vectors, indexable as vector(1536)
+# Self-hosted
+export EASYBI_AI_EMBEDDING_MODEL=<the embedding model the server serves>
+```
+
+Changing the model or the dimension needs a rebuild; until then, Ask stays keyword-only for the new model.
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.ai.embeddings.dimensions` | `EASYBI_AI_EMBEDDINGS_DIMENSIONS` | model default | Vector length to ask for (OpenAI `dimensions`, Gemini `outputDimensionality`). |
+| `easybi.ai.embeddings.batch-size` | `EASYBI_AI_EMBEDDINGS_BATCH_SIZE` | `64` | Texts per request (at most 256). |
+| `easybi.ai.embeddings.requests-per-minute` | `EASYBI_AI_EMBEDDINGS_REQUESTS_PER_MINUTE` | `60` | Pace of a rebuild job. |
+| `easybi.ai.embeddings.max-retries` | `EASYBI_AI_EMBEDDINGS_MAX_RETRIES` | `3` | Retries per batch (at most 10). |
+| `easybi.ai.embeddings.scope-schemas` | `EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS` | all | Comma-separated schemas whose tables and columns are embedded. |
+| `easybi.ai.embeddings.index-type` | `EASYBI_AI_EMBEDDINGS_INDEX_TYPE` | `HNSW` | `HNSW`, `IVFFLAT` or `NONE`. |
+| `easybi.ai.embeddings.gemini-api-version` | `EASYBI_AI_EMBEDDINGS_GEMINI_API_VERSION` | `v1beta` | Path version of Gemini's embeddings API. |
+| `easybi.ai.embeddings.max-text-chars` | `EASYBI_AI_EMBEDDINGS_MAX_TEXT_CHARS` | `2000` | Characters per embedded text (100–8000). |
+| `easybi.ai.retrieval.rrf-k` | `EASYBI_AI_RETRIEVAL_RRF_K` | `60` | `k` of reciprocal-rank fusion. |
+| `easybi.ai.retrieval.keyword-weight` | `EASYBI_AI_RETRIEVAL_KEYWORD_WEIGHT` | `1.0` | Weight of the keyword list. |
+| `easybi.ai.retrieval.vector-weight` | `EASYBI_AI_RETRIEVAL_VECTOR_WEIGHT` | `1.0` | Weight of the embedding list. |
+| `easybi.ai.retrieval.glossary-weight` | `EASYBI_AI_RETRIEVAL_GLOSSARY_WEIGHT` | `3.0` | Weight of glossary pins. |
+| `easybi.ai.retrieval.vector-pool` | `EASYBI_AI_RETRIEVAL_VECTOR_POOL` | `60` | Nearest embedded objects looked at per question (at most 500). |
+| `easybi.ai.retrieval.min-dataset-similarity` | `EASYBI_AI_RETRIEVAL_MIN_DATASET_SIMILARITY` | `0.5` | Cosine similarity a dataset needs to be ranked by meaning. |
+
+Endpoints (`PLATFORM_ADMIN` or `DATA_ADMIN`):
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/ai/embeddings/status` | `{available, retrievalMode: HYBRID\|KEYWORD_ONLY, reason, message, provider, model, configuredDimensions, dimension, pgvector, indexType, indexPresent, scopeSchemas, objects: [{type, total, embedded}], lastJob, retrieval: {rrfK, keywordWeight, vectorWeight, glossaryWeight, vectorPool, minDatasetSimilarity}}`. `reason`: `AI_DISABLED`, `NO_EMBEDDING_MODEL`, `PROVIDER_UNSUPPORTED`, `PGVECTOR_MISSING`, `NOT_EMBEDDED` or null. `type`: `TABLE`, `COLUMN`, `GLOSSARY_TERM`, `DATASET`, `DATASET_FIELD`. |
+| `POST /api/ai/embeddings/rebuild` | Body optional `{"full": true}` (re-embed everything). 202 with the job: `{id, status: RUNNING\|SUCCEEDED\|FAILED\|CANCELLED, model, fullRebuild, triggeredBy, total, processed, embedded, unchanged, removed, failed, requests, dimension, cancelRequested, startedAt, finishedAt, lastError}`. 409 when a job is running, no embedding model is configured or pgvector is missing; 503 when the assistant is off. |
+| `GET /api/ai/embeddings/jobs?limit=20` | Latest jobs, newest first. |
+| `GET /api/ai/embeddings/jobs/{id}` | One job (404 if unknown). |
+| `POST /api/ai/embeddings/jobs/{id}/cancel` | Asks a running job to stop after its current batch (409 if not running). |
+
+### Eval harness (Ask accuracy)
+
+A **gold set** is a versioned JSON file of questions with the expected answer at the level of the query
+definition. EasyBi ships `src/main/resources/eval/bpa_final_1.v1.json`: 68 questions on the `bpa_final_1` schema
+(18 easy, 30 medium, 20 hard). They cover single tables, counts and groups, filters, relative dates, time grains,
+1–3 hop joins, per-group and overall top N, HAVING, measure modifiers (percent of total, running total, rank,
+previous period, moving average), calculated fields (ratios, date differences, CASE) and distinct counts. Extra
+gold sets can be put in `easybi.ai.eval.gold-set-dir`. The tests use `src/test/resources/eval/fixture_sales.v1.json`.
+
+```json
+{"id": "bpa_final_1.v1", "version": 1, "name": "…", "schema": "bpa_final_1",
+ "questions": [{"id": "q55", "question": "What share of audit log entries does each category have?",
+   "difficulty": "HARD", "categories": ["single-table", "modifier", "percent-of-total"],
+   "expected": {"tables": ["act_audit_log"], "dimensions": [{"column": "act_audit_log.category"}],
+                "measures": [{"column": null, "aggregation": "COUNT", "modifier": "PERCENT_OF_TOTAL"}]},
+   "result": {"rowCount": 11}}]}
+```
+
+The file name (without `.json`) must equal `id`. Columns are written `table.column`; a schema may be put in front
+and is then compared only in strict mode. `expected.filters[].values: null` accepts any values;
+`having[].column: null` is the row count; `topN` is `{n, direction, perGroup}`; `calculated: [{columns, aggregate}]`
+asks for a formula that reads those columns (`aggregate` true, false, or null for either). `result` (optional)
+checks the executed rows: `rowCount`, `minRows`, `maxRows`, `scalar` (a number in the first row, within
+`tolerance`, default 0.01) and `containsValues`. Broken files are skipped with a warning.
+
+**A run** asks every question through Ask: as the user who started it, with their row and column security, outside
+the per-user rate limit, and in draft mode so nothing is saved. It then scores each draft:
+
+- `recallAtK`: the share of the expected tables among the top `k` tables retrieval offers (default 10).
+- `tableRecall`: the share of the expected tables in the draft's dataset (existing or proposed).
+- `definitionScore`: the mean F1 over the components that are expected or drafted (dimensions with time grain,
+  measures with aggregation and modifier, filters, HAVING, top N, calculated fields). Field names do not matter:
+  fields are resolved to their source columns, and formulas are followed. A top N answered as a sort plus a limit
+  counts.
+- `exactMatch`: table recall 1 and every component F1 1.
+- With `execute` (default true) the draft's query runs, and `executionOk` and (when the question has `result`
+  checks) `resultMatch` are recorded. A proposed dataset is compiled with the caller's security and run read-only,
+  audited as `AI_EVAL_QUERY`, and never saved.
+
+Each result has the `outcome` `ANSWERED`, `CLARIFICATION`, `NO_ANSWER` (Ask answered 422) or `ERROR`. The metrics,
+overall and `byDifficulty` and `byCategory`, are: `questions`, `answered`, `clarifications`, `noAnswer`, `errors`,
+`meanRecallAtK`, `meanTableRecall` and `meanDefinitionScore` (unanswered questions count as 0), `exactMatchRate`,
+`executed`, `executionSuccessRate`, `resultChecks` and `resultMatchRate`. Each run records the provider, model,
+embedding model, prompt version, options and retrieval settings (with `mode` `HYBRID` or `KEYWORD_ONLY`). Provider
+configuration failures (bad credentials, rejected requests) stop the run as `FAILED`.
+
+Endpoints (`PLATFORM_ADMIN` or `DATA_ADMIN`; one run at a time):
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/ai/eval/gold-sets` | `[{id, version, name, description, schema, questions, difficulties: {EASY: n, …}, categories: {join: n, …}}]` |
+| `GET /api/ai/eval/gold-sets/{id}` | The whole gold set. |
+| `POST /api/ai/eval/runs` | Body `{goldSetId, workspaceId, questionIds?, limit?, k?, execute?, strictSchema?}`. 202 with the run: `{id, goldSetId, goldSetVersion, status: RUNNING\|SUCCEEDED\|FAILED\|CANCELLED, workspaceId, triggeredBy, provider, model, embeddingModel, promptVersion, options, retrievalConfig, total, processed, metrics, startedAt, finishedAt, lastError, results}`. 400 bad input, 404 unknown gold set, 409 a run is already running, 503 assistant off. |
+| `GET /api/ai/eval/runs?goldSetId=&limit=50` | Runs, newest first (without results). |
+| `GET /api/ai/eval/runs/{id}` | The run with `results[]`: `{ordinal, questionId, question, difficulty, categories, outcome, retrievedTables, recallAtK, tableRecall, definitionScore, exactMatch, executed, executionOk, resultMatch, repairRounds, millis, components: {dimensions: {expected, drafted, matched, f1}, …}, draft: {datasetId, proposedDataset, query, title, clarification?}, error}`. |
+| `POST /api/ai/eval/runs/{id}/cancel` | Stops a running run after the current question (409 if not running). |
+
+**From a terminal or CI.** This needs a configured provider and calls the real model:
+
+```sh
+java -jar target/easybi-backend-*.jar --spring.main.web-application-type=none \
+  --easybi.ai.eval.cli.gold-set=bpa_final_1.v1 --easybi.ai.eval.cli.username=bi.admin \
+  --easybi.ai.eval.cli.workspace-id=1 --easybi.ai.eval.cli.output=eval-run.json \
+  --easybi.ai.eval.cli.min-definition-score=0.6   # optional; so are cli.k and cli.execute
+```
+
+It exits with 0 when the run succeeded (and met the minimum score), 1 when it did not, and 2 when it could not
+start. The run is also stored and listed by the API.
+
+**In the build.** `./mvnw -Peval verify` runs only `AskEvalIT`: the fixture gold set against the stub AI (never a
+real model), written to `target/eval/fixture_sales.v1.json`. The same test is part of `./mvnw verify`.
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.ai.eval.gold-set-dir` | `EASYBI_AI_EVAL_GOLD_SET_DIR` | none | Folder of extra gold sets (`*.json`). |
+| `easybi.ai.eval.question-delay-millis` | `EASYBI_AI_EVAL_QUESTION_DELAY_MILLIS` | `0` | Pause between questions (provider rate limits). |
+| `easybi.ai.eval.cli.*` | | none | The command-line run above; off unless `gold-set` is set. |
 
 ## Datasets
 

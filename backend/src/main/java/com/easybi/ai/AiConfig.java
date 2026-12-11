@@ -1,5 +1,6 @@
 package com.easybi.ai;
 
+import com.easybi.ai.embedding.EmbeddingProperties;
 import com.easybi.ai.provider.AiException;
 import com.easybi.ai.provider.AiProvider;
 import com.easybi.ai.provider.AiPrompt;
@@ -41,13 +42,14 @@ public class AiConfig {
     }
 
     @Bean
-    AiProvider aiProvider(AiSettings settings, JsonMapper json) {
+    AiProvider aiProvider(AiSettings settings, JsonMapper json, EmbeddingProperties embeddings) {
         if (!settings.enabled()) {
             return (AiPrompt prompt) -> {
                 throw AiException.notConfigured();
             };
         }
-        return settings.provider() == AiProviderType.GEMINI ? new GeminiInteractionsProvider(settings, json)
+        return settings.provider() == AiProviderType.GEMINI
+                ? new GeminiInteractionsProvider(settings, json, embeddings.geminiApiVersion())
                 : new OpenAiCompatibleProvider(settings, json);
     }
 }
