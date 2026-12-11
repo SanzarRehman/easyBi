@@ -1,8 +1,10 @@
 package com.easybi.ai.embedding;
 
 import com.easybi.ai.AiGateway;
+import com.easybi.ai.AiGateway.Feature;
 import com.easybi.ai.embedding.EmbeddingApi.ObjectCount;
 import com.easybi.ai.embedding.EmbeddingApi.Status;
+import com.easybi.ai.provider.AiSettings;
 import com.easybi.ai.provider.EmbeddingTask;
 import com.easybi.common.ApiException;
 import java.util.ArrayList;
@@ -61,28 +63,55 @@ public class EmbeddingService {
         return retrieval;
     }
 
-    /** The embedding model in use, or null when embeddings are off. */
+    /** The metadata channel's embedding model, or null when embeddings are off. */
     public String model() {
-        return ai.embeddingsConfigured() ? ai.settings().embeddingModel() : null;
+        return ai.embeddingModel();
     }
 
-    /** Whether questions can be searched by meaning right now (model, pgvector and stored embeddings). */
+    /** Whether questions can be searched by meaning right now (model, pgvector and usable stored embeddings). */
     public boolean searchable() {
-        String model = model();
-        return model != null && vectors.available() && store.dimension(model) != null;
+        return searchableDimension(model()) != null;
     }
 
-    /** The question as a vector, or empty when embedding search is not possible (never an error). */
+    /**
+     * The dimension of the embeddings stored under {@code model}, when they can be compared with a new question:
+     * null when nothing is stored, or when they were made with another vector length than
+     * {@code easybi.ai.embeddings.dimensions} asks for (they need a rebuild).
+     */
+    private Integer searchableDimension(String model) {
+        if (model == null || !vectors.available()) {
+            return null;
+        }
+        Integer stored = store.dimension(model);
+        return stored != null && dimensionMatches(stored) ? stored : null;
+    }
+
+    private boolean dimensionMatches(int stored) {
+        return properties.dimensions() == null || properties.dimensions() == stored;
+    }
+
+    /**
+     * The question as a vector, or empty when embedding search is not possible (never an error). The question is
+     * embedded on the same channel and model as the stored documents (the metadata channel), and a vector whose
+     * length differs from theirs is dropped rather than compared.
+     */
     public Optional<QuestionVector> embedQuestion(String actor, String question) {
-        if (!searchable()) {
+        String model = model();
+        Integer dimension = searchableDimension(model);
+        if (dimension == null) {
             return Optional.empty();
         }
-        String model = model();
         try {
             List<float[]> result = ai.embed(actor, List.of(question), EmbeddingTask.QUERY, properties.dimensions(),
                     Map.of("purpose", "question"));
-            return Optional.of(new QuestionVector(model, result.getFirst()));
-        } catch (ApiException | IllegalStateException e) {
+            float[] vector = result.getFirst();
+            if (vector.length != dimension) {
+                log.warn("The question vector has {} dimensions but the stored embeddings of {} have {}; rebuild the "
+                        + "embeddings. Using keyword retrieval only", vector.length, model, dimension);
+                return Optional.empty();
+            }
+            return Optional.of(new QuestionVector(model, vector));
+        } catch (ApiException | IllegalStateException | java.util.NoSuchElementException e) {
             log.warn("Embedding the question failed ({}); using keyword retrieval only", e.getMessage());
             return Optional.empty();
         }
@@ -155,34 +184,48 @@ public class EmbeddingService {
         String reason = null;
         String message;
         boolean pgvector = vectors.available();
-        if (!ai.settings().enabled()) {
+        AiSettings settings = ai.settings(Feature.EMBEDDING);
+        if (!settings.enabled()) {
             reason = "AI_DISABLED";
-            message = "The AI assistant is off (easybi.ai.enabled=false): Ask uses keyword retrieval only";
-        } else if (ai.settings().embeddingModel() == null) {
+            message = "The metadata AI channel is off (easybi.ai.metadata.enabled, or easybi.ai.enabled when that is "
+                    + "blank): Ask uses keyword retrieval only";
+        } else if (settings.embeddingModel() == null) {
             reason = "NO_EMBEDDING_MODEL";
-            message = "No embedding model is configured (easybi.ai.embedding-model): Ask uses keyword retrieval only";
+            message = "No embedding model is configured (easybi.ai.metadata.embedding-model or "
+                    + "easybi.ai.embedding-model): Ask uses keyword retrieval only";
         } else if (!ai.embeddingsConfigured()) {
             reason = "PROVIDER_UNSUPPORTED";
-            message = "The AI provider cannot embed: Ask uses keyword retrieval only";
+            message = "The metadata channel's AI provider cannot embed: Ask uses keyword retrieval only";
         } else if (!pgvector) {
             reason = "PGVECTOR_MISSING";
             message = "The platform database has no pgvector extension: Ask uses keyword retrieval only";
         } else {
             message = "Embeddings are configured";
         }
-        String model = ai.settings().enabled() ? ai.settings().embeddingModel() : null;
+        String model = settings.enabled() ? settings.embeddingModel() : null;
         Integer dimension = pgvector ? store.dimension(model) : null;
         boolean available = reason == null;
         if (available && dimension == null) {
-            reason = "NOT_EMBEDDED";
-            message = "Nothing is embedded yet: start a rebuild (POST /api/ai/embeddings/rebuild)";
+            List<String> others = store.otherModels(model);
+            if (others.isEmpty()) {
+                reason = "NOT_EMBEDDED";
+                message = "Nothing is embedded yet: start a rebuild (POST /api/ai/embeddings/rebuild)";
+            } else {
+                reason = "REINDEX_REQUIRED";
+                message = "The stored embeddings were made by another model (" + String.join(", ", others)
+                        + ") and are ignored: rebuild to embed with " + model;
+            }
+        } else if (available && !dimensionMatches(dimension)) {
+            reason = "REINDEX_REQUIRED";
+            message = "The stored embeddings have " + dimension + " dimensions but easybi.ai.embeddings.dimensions "
+                    + "is " + properties.dimensions() + "; they are ignored: rebuild to embed them again";
         }
-        boolean hybrid = available && dimension != null;
+        boolean hybrid = available && reason == null;
         if (hybrid) {
             message = "Ask combines keyword search, embedding similarity and glossary terms";
         }
         return new Status(available, hybrid ? "HYBRID" : "KEYWORD_ONLY", reason, message,
-                ai.settings().enabled() ? ai.settings().provider().name() : null, model, properties.dimensions(),
+                settings.enabled() ? settings.provider().name() : null, model, properties.dimensions(),
                 dimension, pgvector, properties.indexType().name(),
                 dimension != null && vectors.indexPresent(dimension), properties.scopeSchemas(),
                 counts(pgvector ? model : null), jobs.latest(), retrieval.describe());

@@ -1,6 +1,7 @@
 package com.easybi.conversation;
 
 import com.easybi.ai.AiGateway;
+import com.easybi.ai.AiGateway.Feature;
 import com.easybi.ai.ask.AskApi.AskRequest;
 import com.easybi.ai.ask.AskApi.AskResponse;
 import com.easybi.ai.ask.AskApi.PriorTurn;
@@ -102,7 +103,7 @@ public class ConversationService {
     }
 
     public ConversationDetail create(AppUser user, CreateRequest request) {
-        ai.requireEnabled();
+        ai.requireEnabled(Feature.ASK);
         if (request == null || request.workspaceId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the workspace to ask in (workspaceId)");
         }
@@ -122,7 +123,7 @@ public class ConversationService {
     }
 
     public ConversationDetail post(AppUser user, long id, MessageRequest request) {
-        ai.requireEnabled();
+        ai.requireEnabled(Feature.ASK);
         ConversationRow conversation = owned(user, id);
         String question = question(request == null ? null : request.question());
         access.require(user, conversation.workspaceId(), MemberRole.VIEWER, "Workspace");

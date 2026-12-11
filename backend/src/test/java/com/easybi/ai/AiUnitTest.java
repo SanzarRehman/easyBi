@@ -97,11 +97,14 @@ class AiUnitTest {
     void enabledButMisconfiguredAssistantRefusesToStart() {
         AiProperties p = new AiProperties(true, AiProviderType.OPENAI, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null);
-        assertThatThrownBy(() -> new AiConfig().aiSettings(p)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("api-key").hasMessageContaining("model");
+        JsonMapper json = JsonMapper.builder().build();
+        assertThatThrownBy(() -> AiConfig.channels(p, null, json, "v1beta", Clock.systemUTC()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("easybi.ai.api-key").hasMessageContaining("easybi.ai.model");
         AiProperties off = new AiProperties(false, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null);
-        assertThat(new AiConfig().aiSettings(off).enabled()).isFalse();
+        assertThat(AiConfig.channels(off, null, json, "v1beta", Clock.systemUTC()).interactive().enabled())
+                .isFalse();
         assertThat(off.ask().repairRounds()).isEqualTo(2);
         assertThat(off.explain().sendResultData()).isTrue();
         assertThat(off.gemini().apiVersion()).isEqualTo("v1");

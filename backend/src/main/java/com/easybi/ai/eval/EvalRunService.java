@@ -1,6 +1,7 @@
 package com.easybi.ai.eval;
 
 import com.easybi.ai.AiGateway;
+import com.easybi.ai.AiGateway.Feature;
 import com.easybi.ai.ask.AskApi.AskRequest;
 import com.easybi.ai.ask.AskApi.AskResponse;
 import com.easybi.ai.ask.AskService;
@@ -123,7 +124,7 @@ public class EvalRunService {
     }
 
     private Prepared prepare(AppUser user, RunRequest request) {
-        ai.requireEnabled();
+        ai.requireEnabled(Feature.ASK);
         if (request == null || request.goldSetId() == null || request.workspaceId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Name the gold set (goldSetId) and the workspace "
                     + "(workspaceId) to ask in");
@@ -150,8 +151,8 @@ public class EvalRunService {
                             returning id""")
                     .param("goldSet", set.id()).param("version", set.version())
                     .param("workspace", request.workspaceId()).param("by", user.username())
-                    .param("userId", user.id()).param("provider", ai.settings().provider().name())
-                    .param("model", ai.settings().model()).param("embeddingModel", embeddings.model())
+                    .param("userId", user.id()).param("provider", ai.settings(Feature.ASK).provider().name())
+                    .param("model", ai.settings(Feature.ASK).model()).param("embeddingModel", embeddings.model())
                     .param("prompt", AskService.PROMPT_VERSION)
                     .param("options", json.writeValueAsString(options.describe()))
                     .param("retrieval", json.writeValueAsString(retrievalConfig()))
@@ -161,7 +162,7 @@ public class EvalRunService {
             throw new ApiException(HttpStatus.CONFLICT, "An eval run is already running");
         }
         audit.record(user.username(), "AI_EVAL_RUN_STARTED", "AI_EVAL_RUN", id, Map.of("goldSet", set.id(),
-                "questions", questions.size(), "model", String.valueOf(ai.settings().model())));
+                "questions", questions.size(), "model", String.valueOf(ai.settings(Feature.ASK).model())));
         return new Prepared(id, user, request.workspaceId(), set, questions, options);
     }
 

@@ -129,7 +129,7 @@ public class ExplainService {
      * then use their own deterministic text.
      */
     public Optional<String> narrate(AppUser user, Long reportId, String title, QueryResult result, String focus) {
-        if (!ai.settings().enabled()) {
+        if (!ai.enabled(Feature.EXPLAIN)) {
             return Optional.empty();
         }
         try {
@@ -148,7 +148,7 @@ public class ExplainService {
 
     /** A one or two sentence summary of the day's feed updates (their titles), as the user; empty when off. */
     public Optional<String> briefing(AppUser user, List<String> updates) {
-        if (!ai.settings().enabled() || updates.isEmpty()) {
+        if (!ai.enabled(Feature.EXPLAIN) || updates.isEmpty()) {
             return Optional.empty();
         }
         try {

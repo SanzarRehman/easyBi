@@ -167,7 +167,7 @@ public class AskService {
      * caller with the same security, but outside the interactive per-user rate limit (the job paces itself).
      */
     public AskResponse askInBackground(AppUser user, AskRequest request) {
-        ai.requireEnabled();
+        ai.requireEnabled(Feature.ASK);
         return answer(user, request, List.of());
     }
 

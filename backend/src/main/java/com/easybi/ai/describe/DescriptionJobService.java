@@ -1,6 +1,7 @@
 package com.easybi.ai.describe;
 
 import com.easybi.ai.AiGateway;
+import com.easybi.ai.AiGateway.Feature;
 import com.easybi.ai.describe.DescriptionApi.JobView;
 import com.easybi.ai.provider.AiException;
 import com.easybi.audit.AuditService;
@@ -55,7 +56,7 @@ public class DescriptionJobService {
     }
 
     public long start(AppUser user, Long schemaId, Boolean onlyWithoutComment) {
-        ai.requireEnabled();
+        ai.requireEnabled(Feature.TABLE_DESCRIPTION);
         boolean uncommentedOnly = onlyWithoutComment == null || onlyWithoutComment;
         if (schemaId != null && !jdbc.sql("select exists (select 1 from bi_schema where id = ? and status = 'ACTIVE')")
                 .param(schemaId).query(Boolean.class).single()) {

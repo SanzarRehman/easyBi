@@ -4,8 +4,9 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Embeddings for hybrid retrieval ({@code easybi.ai.embeddings.*}). The provider and model come from
- * {@code easybi.ai.provider} and {@code easybi.ai.embedding-model}; without a model retrieval stays keyword-only.
+ * Embeddings for hybrid retrieval ({@code easybi.ai.embeddings.*}). Embeddings run on the metadata AI channel:
+ * its provider, and {@code easybi.ai.metadata.embedding-model} (falling back to {@code easybi.ai.embedding-model});
+ * without a model retrieval stays keyword-only. Ask's questions are embedded on the same channel and model.
  *
  * @param dimensions          vector length to ask the model for (OpenAI {@code dimensions}, Gemini
  *                            {@code outputDimensionality}); blank: the model's own length

@@ -80,6 +80,15 @@ public class EmbeddingStore {
         return counts;
     }
 
+    /** Models other than {@code model} with stored rows: they are never searched, and a rebuild removes them. */
+    public List<String> otherModels(String model) {
+        if (model == null) {
+            return jdbc.sql("select distinct model from ai_embedding order by model").query(String.class).list();
+        }
+        return jdbc.sql("select distinct model from ai_embedding where model <> ? order by model").param(model)
+                .query(String.class).list();
+    }
+
     /** The most common dimension stored under the model, or null when nothing is stored. */
     public Integer dimension(String model) {
         if (model == null) {

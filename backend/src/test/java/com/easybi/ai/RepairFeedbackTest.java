@@ -92,12 +92,10 @@ class RepairFeedbackTest {
         List<AiPrompt> prompts = new ArrayList<>();
         AiSettings settings = AiSettings.resolve(true, AiProviderType.OPENAI_COMPATIBLE, "http://stub", null, "m",
                 null, null, null, null, null, null, null, null, null);
-        AiProperties properties = new AiProperties(true, null, null, null, "m", null, null, null, null, null, null,
-                30, null, null, null, null);
-        AiGateway gateway = new AiGateway(settings, prompt -> {
+        AiGateway gateway = new AiGateway(AiChannels.shared(settings, prompt -> {
             prompts.add(prompt);
             return new AiCompletion(replies.removeFirst(), null, new AiCompletion.Usage(1, 1, 2), "stop", "m");
-        }, mock(AuditService.class), json, properties);
+        }, 30), mock(AuditService.class), json);
         RepairLoop.Outcome<Boolean> outcome = RepairLoop.run(gateway, new RepairLoop.Request("alice",
                 AiGateway.Feature.ASK, "system", "question", "s", null, Map.of(), 2, "Could not"), a -> {
                     if (!a.path("query").path("ok").asBoolean()) {
@@ -118,9 +116,7 @@ class RepairFeedbackTest {
                                        AuditService audit) {
         AiSettings settings = AiSettings.resolve(enabled, AiProviderType.OPENAI_COMPATIBLE, "http://stub", null, "m",
                 embeddingModel, null, null, null, null, null, null, null, null);
-        AiProperties properties = new AiProperties(enabled, null, null, null, "m", embeddingModel, null, null, null,
-                null, null, 30, null, null, null, null);
-        return new AiGateway(settings, provider, audit, json, properties);
+        return new AiGateway(AiChannels.shared(settings, provider, 30), audit, json);
     }
 
     private static AiProvider embedder(java.util.function.Function<List<String>, List<float[]>> embed) {
