@@ -69,7 +69,7 @@ abstract class MySqlFamilySupport extends ConnectionTestSupport {
         JsonNode table = body(get(admin, "/api/catalog/tables/" + orders), 200);
         assertThat(table.toString()).contains("fk_orders_customer").contains("PRIMARY_KEY");
         assertThat(body(get(admin, "/api/catalog/tables/" + tableOf(key, "shop", "customer")), 200)
-                .get("summary").get("comment").asString()).isEqualTo("Customers");
+                .get("table").get("comment").asString()).isEqualTo("Customers");
         assertThat(tableOf(key, "shop", "big_orders")).isPositive();
         assertThat(body(get(admin, "/api/connections/" + id), 200).get("tableCount").asLong()).isEqualTo(3);
 

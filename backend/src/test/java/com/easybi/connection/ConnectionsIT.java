@@ -25,6 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ConnectionsIT extends ConnectionTestSupport {
 
     static final String DATABASE = "second_fixture";
+    static final String READER = "wh_reader";
+    static final String PASSWORD = "wh-Secret-7731"; // LOCAL ONLY test role
     private static boolean created;
 
     @Autowired
@@ -47,6 +49,9 @@ class ConnectionsIT extends ConnectionTestSupport {
                         insert into warehouse.orders values (1, 1, '2024-01-15', 100.00, 'rush'),
                             (2, 1, '2024-02-10', 50.00, null), (3, 2, '2024-01-20', 70.00, '50% off'),
                             (4, 3, '2024-02-05', 30.00, 'gift_wrap');
+                        create role wh_reader login password 'wh-Secret-7731';
+                        grant usage on schema warehouse to wh_reader;
+                        grant select on all tables in schema warehouse to wh_reader;
                         """);
                 created = true;
             }
@@ -66,7 +71,7 @@ class ConnectionsIT extends ConnectionTestSupport {
 
     private Map<String, Object> config(Object... extra) {
         Map<String, Object> config = new HashMap<>(Map.of("host", postgres.getHost(), "port",
-                postgres.getMappedPort(5432), "database", DATABASE, "username", postgres.getUsername(),
+                postgres.getMappedPort(5432), "database", DATABASE, "username", READER,
                 "sslMode", "disable", "includeSchemas", List.of("warehouse")));
         for (int i = 0; i < extra.length; i += 2) {
             config.put((String) extra[i], extra[i + 1]);
@@ -75,7 +80,7 @@ class ConnectionsIT extends ConnectionTestSupport {
     }
 
     private JsonNode warehouse(String name) {
-        return createConnection("POSTGRESQL", name, config(), Map.of("password", postgres.getPassword()));
+        return createConnection("POSTGRESQL", name, config(), Map.of("password", PASSWORD));
     }
 
     @Test
@@ -93,7 +98,8 @@ class ConnectionsIT extends ConnectionTestSupport {
         assertThat(bootstrap.get("editable").asBoolean()).isFalse();
         assertThat(bootstrap.get("tableCount").asLong()).isPositive();
         assertThat(bootstrap.get("config").get("database").asString()).isEqualTo("source_fixture");
-        assertThat(list.toString()).doesNotContain("jdbc:").doesNotContain(sourceFixture.password());
+        assertThat(list.toString()).doesNotContain("jdbc:").doesNotContain(PASSWORD)
+                .doesNotContain("\"password\":\"");
         long id = bootstrap.get("id").asLong();
         assertThat(body(post(admin, "/api/connections/" + id + "/test", Map.of()), 200).get("ok").asBoolean())
                 .isTrue();
@@ -133,12 +139,12 @@ class ConnectionsIT extends ConnectionTestSupport {
         long id = created.get("id").asLong();
         String key = created.get("key").asString();
         assertThat(created.get("secretsSet").get("password").asBoolean()).isTrue();
-        assertThat(created.toString()).doesNotContain(postgres.getPassword());
-        assertThat(body(get(admin, "/api/connections/" + id), 200).toString()).doesNotContain(postgres.getPassword());
+        assertThat(created.toString()).doesNotContain(PASSWORD);
+        assertThat(body(get(admin, "/api/connections/" + id), 200).toString()).doesNotContain(PASSWORD);
         assertThat(platform.sql("select secrets from data_connection where id = ?").param(id).query(String.class)
-                .single()).isNotBlank().doesNotContain(postgres.getPassword());
+                .single()).isNotBlank().doesNotContain(PASSWORD);
         assertThat(platform.sql("select count(*) from audit_event where action like 'CONNECTION_%' "
-                + "and details::text like ?").param("%" + postgres.getPassword() + "%").query(Long.class).single())
+                + "and details::text like ?").param("%" + PASSWORD + "%").query(Long.class).single())
                 .isZero();
         assertThat(countAudit("CONNECTION_CREATED", id)).isEqualTo(1);
 
@@ -163,7 +169,7 @@ class ConnectionsIT extends ConnectionTestSupport {
 
         // Unsaved tests may reuse the stored secrets of a saved connection.
         Map<String, Object> unsaved = new HashMap<>(Map.of("type", "POSTGRESQL", "config", config(),
-                "secrets", Map.of("password", postgres.getPassword())));
+                "secrets", Map.of("password", PASSWORD)));
         assertThat(body(post(admin, "/api/connections/test", unsaved), 200).get("ok").asBoolean()).isTrue();
         unsaved.put("config", config("port", 1));
         JsonNode refused = body(post(admin, "/api/connections/test", unsaved), 200);
@@ -199,7 +205,8 @@ class ConnectionsIT extends ConnectionTestSupport {
         JsonNode c = warehouse(unique("Wh"));
         long id = c.get("id").asLong();
         String key = c.get("key").asString();
-        assertThat(post(admin, "/api/connections/" + id + "/scan", Map.of("type", "FULL"))).hasStatus(202);
+        assertThat(body(post(admin, "/api/connections/" + id + "/scan", Map.of("type", "FULL")), 202).get("id")
+                .asLong()).isPositive();
         securedQueriesWorkOn(key, "warehouse");
 
         JsonNode schemas = body(get(admin, "/api/catalog/schemas?connectionId=" + id), 200);

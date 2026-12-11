@@ -78,8 +78,28 @@ public abstract class ConnectionTestSupport extends SemanticTestSupport {
     }
 
     /** The shared scenario. {@code schema} is the schema (MySQL: database) holding the fixture tables. */
+    /** Scans a connection now, waiting while another scan (e.g. one started through the API) finishes. */
+    protected void scanNow(String key) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                scans.runScanNow(key, ScanType.INCREMENTAL, "test");
+                return;
+            } catch (com.easybi.catalog.scan.ScanService.ScanAlreadyRunningException e) {
+                if (attempt > 100) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
     protected void securedQueriesWorkOn(String key, String schema) {
-        scans.runScanNow(key, ScanType.INCREMENTAL, "test");
+        scanNow(key);
         long customer = tableOf(key, schema, "customer");
         long orders = tableOf(key, schema, "orders");
 
@@ -118,7 +138,7 @@ public abstract class ConnectionTestSupport extends SemanticTestSupport {
         cases.put(filter("region", "IN", "NORTH", "WEST"), 3);
         cases.put(filter("cust_name", "CONTAINS", "AN"), 2);
         cases.put(filter("cust_name", "EQ", "x' or '1'='1"), 0);
-        cases.forEach((f, expected) -> assertThat(count(ordersDs, f)).as(f.toString()).isEqualTo(expected));
+        cases.forEach((f, expected) -> assertThat(count(ordersDs, f)).as(f.toString()).isEqualTo(expected.longValue()));
         assertThat(detail(post(admin, "/api/query", q(ordersDs, List.of(), List.of(ROW_COUNT),
                 List.of(filter("amount", "EQ", "abc")))), 400)).contains("does not match the type");
 
