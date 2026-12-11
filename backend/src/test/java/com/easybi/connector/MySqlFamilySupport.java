@@ -65,6 +65,10 @@ abstract class MySqlFamilySupport extends ConnectionTestSupport {
 
         securedQueriesWorkOn(key, "shop");
         analyticQueriesWorkOn(key, "shop");
+        customSqlTablesWorkOn(id, key, "shop", """
+                # orders with the customer's region
+                select o.order_id, c.`region`, o.amount
+                from orders o join customer c on c.cust_id = o.customer_ref -- trailing comment""");
 
         long orders = tableOf(key, "shop", "orders");
         JsonNode table = body(get(admin, "/api/catalog/tables/" + orders), 200);

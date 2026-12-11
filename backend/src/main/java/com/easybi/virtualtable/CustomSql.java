@@ -42,8 +42,12 @@ public final class CustomSql {
 
     public static final int MAX_LENGTH = 20_000;
 
-    /** {@code sql}: the text as it will be embedded (trimmed, no trailing semicolons); {@code tables} it reads. */
-    public record Checked(String sql, List<String> tables) {
+    /**
+     * {@code sql}: the text as written (no trailing semicolons), kept for people; {@code runnable}: the same text
+     * with every comment blanked out, which is what EasyBI embeds and runs (so no comment style the engine knows
+     * and EasyBI's parameter binding does not, such as MySQL {@code #}, can hide anything); {@code tables} it reads.
+     */
+    public record Checked(String sql, String runnable, List<String> tables) {
     }
 
     private static final Set<String> STATEMENT_WORDS = Set.of("insert", "update", "delete", "merge", "truncate",
@@ -85,8 +89,22 @@ public final class CustomSql {
         }
         Flavor flavor = flavor(dialect);
         String text = withoutTrailingSemicolons(sql);
-        // A reading in which a quote or comment never closes cannot be the engine's (it would refuse the text), so
-        // it is skipped; every reading that does tokenize must pass.
+        checkReadings(text, flavor);
+        String runnable = withoutComments(text, flavor).stripTrailing();
+        if (runnable.isBlank()) {
+            throw error("EMPTY_SQL", "Write the SELECT statement of the custom SQL table", null);
+        }
+        checkReadings(runnable, flavor);
+        checkParameters(runnable);
+        List<String> tables = parse(runnable, flavor);
+        return new Checked(text, runnable, tables);
+    }
+
+    /**
+     * Every reading of the text (with and without backslash escapes) passes the token checks. A reading in which
+     * a quote or comment never closes cannot be the engine's (it would refuse the text), so it is skipped.
+     */
+    private static void checkReadings(String text, Flavor flavor) {
         ApiErrorsException unreadable = null;
         int readable = 0;
         for (boolean backslash : new boolean[] {false, true}) {
@@ -106,9 +124,6 @@ public final class CustomSql {
         if (readable == 0) {
             throw unreadable;
         }
-        checkParameters(text);
-        List<String> tables = parse(withoutComments(text, flavor), flavor);
-        return new Checked(text, tables);
     }
 
     // ---- tokens -------------------------------------------------------------------------------------------------

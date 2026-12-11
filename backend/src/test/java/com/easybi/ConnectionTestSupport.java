@@ -289,4 +289,51 @@ public abstract class ConnectionTestSupport extends SemanticTestSupport {
         assertThat(body(get(admin, "/api/catalog/tables/" + orders + "/preview?rows=3"), 200).get("rows"))
                 .hasSize(3);
     }
+
+    /**
+     * A custom SQL table on the connection ({@code sql} reads the fixture and returns order_id, region and
+     * amount), joined by hand to the real orders table, with a row policy on the custom table.
+     */
+    protected void customSqlTablesWorkOn(long connectionId, String key, String schema, String sql) {
+        scanNow(key);
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("connectionId", connectionId);
+        request.put("name", "order_regions");
+        request.put("description", "Orders with the customer's region");
+        request.put("sql", sql);
+        JsonNode created = body(post(admin, "/api/virtual-tables", request), 201);
+        assertThat(created.get("columns")).extracting(c -> c.get("name").asString())
+                .containsExactly("order_id", "region", "amount");
+        long table = created.get("catalogTableId").asLong();
+        long dataset = createDataset(admin, Map.of("workspaceId", workspace, "name", unique("Regions"), "tables",
+                List.of(Map.of("alias", "regions", "tableId", table),
+                        Map.of("alias", "orders", "tableId", tableOf(key, schema, "orders"),
+                                "parentAlias", "regions", "joinType", "INNER", "cardinality", "ONE_TO_ONE",
+                                "joinColumns", List.of(Map.of("parentColumn", "order_id",
+                                        "childColumn", "order_id"))))));
+        assertThat(post(admin, "/api/datasets/" + dataset + "/publish",
+                Map.of("acknowledgeUnverifiedJoins", true))).hasStatus(204);
+        Map<String, Object> byRegion = q(dataset, List.of(dim("region")),
+                List.of(Map.of("field", "amount", "aggregation", "SUM")), List.of());
+        byRegion.put("sort", List.of(Map.of("field", "region", "direction", "ASC")));
+        assertThat(plainRows(query(admin, byRegion))).containsExactly(List.of("NORTH", "180"),
+                List.of("SOUTH", "70"));
+
+        long region = id(post(admin, "/api/access/attributes", Map.of("name", unique("sqlregion"),
+                "sourceType", "MANUAL")), 201);
+        id(post(admin, "/api/access/row-policies", Map.of("tableId", table, "column", "region",
+                "attributeId", region, "exemptRoles", List.of("PLATFORM_ADMIN"))), 201);
+        MockHttpSession analyst = member("VIEWER", "ANALYST");
+        setValues(userId(analyst), region, List.of("SOUTH"));
+        assertThat(plainRows(query(analyst, byRegion))).containsExactly(List.of("SOUTH", "70"));
+        assertThat(body(get(analyst, "/api/catalog/tables/" + table + "/preview"), 200).get("rows")).hasSize(1);
+
+        long id = created.get("id").asLong();
+        assertThat(body(post(admin, "/api/virtual-tables/" + id + "/refresh", Map.of()), 200)
+                .get("status").asString()).isEqualTo("OK");
+        scanNow(key);
+        assertThat(body(get(admin, "/api/catalog/tables/" + table), 200).get("status").asString())
+                .as("scans leave custom SQL tables alone").isEqualTo("ACTIVE");
+        assertThat(delete(admin, "/api/virtual-tables/" + id + "?force=true")).hasStatus(204);
+    }
 }

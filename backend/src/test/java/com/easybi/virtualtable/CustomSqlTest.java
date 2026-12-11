@@ -36,6 +36,11 @@ class CustomSqlTest {
                 from recent r -- trailing comment
                 ;""", PG);
         assertThat(checked.sql()).endsWith("-- trailing comment").doesNotEndWith(";");
+        assertThat(checked.runnable()).as("comments are blanked out of what runs, strings kept")
+                .doesNotContain("trailing comment").contains("'a;b -- not a comment'").endsWith("from recent r");
+        CustomSql.Checked hash = CustomSql.check("# the customer's orders\nselect o.id /* it's */ from shop.orders o",
+                MySqlDialect.INSTANCE);
+        assertThat(hash.runnable()).isEqualTo("                       \nselect o.id            from shop.orders o");
         assertThat(checked.tables()).contains("sales.orders", "sales.customer").doesNotContain("recent");
         assertThat(code("select $$it is; delete$$ as t, \"Update\" from x", PG)).isEqualTo("OK");
         assertThat(code("select $$it's$$ as t from x", PG)).isEqualTo("UNSUPPORTED_QUOTING");

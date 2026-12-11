@@ -75,13 +75,13 @@ public class AccessPlanner {
 
     public TableAccessPlan plan(AppUser user, long tableId) {
         TableRef table = jdbc.sql("""
-                        select t.canonical_id, s.name as schema_name, t.name, t.object_type, v.sql_text
+                        select t.canonical_id, s.name as schema_name, t.name, t.object_type, v.run_sql
                         from bi_table t join bi_schema s on s.id = t.schema_id
                         left join bi_virtual_table v on v.catalog_table_id = t.id
                         where t.id = ? and t.status = 'ACTIVE'""")
                 .param(tableId)
                 .query((rs, i) -> new TableRef(rs.getString("canonical_id"), rs.getString("schema_name"),
-                        rs.getString("name"), rs.getString("object_type"), rs.getString("sql_text")))
+                        rs.getString("name"), rs.getString("object_type"), rs.getString("run_sql")))
                 .optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Table not found"));
         if ("VIRTUAL".equals(table.objectType()) && table.sql() == null) {

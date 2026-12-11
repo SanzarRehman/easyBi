@@ -86,7 +86,7 @@ public class VirtualTableService {
         }
         DataConnection connection = connection(request.connectionId());
         CustomSql.Checked checked = check(connection, request.sql());
-        List<Column> columns = discovery.discover(connection, checked.sql());
+        List<Column> columns = discovery.discover(connection, checked.runnable());
         return new Validation(columns, checked.tables(), warnings(connection, checked.tables()));
     }
 
@@ -109,8 +109,8 @@ public class VirtualTableService {
                     + name + "'");
         }
         CustomSql.Checked checked = check(connection, request.sql());
-        List<Column> columns = discovery.discover(connection, checked.sql());
-        long id = repository.insert(connection.id(), name, description, checked.sql(), columns, user.username());
+        List<Column> columns = discovery.discover(connection, checked.runnable());
+        long id = repository.insert(connection.id(), name, description, checked, columns, user.username());
         repository.linkCatalog(id, catalog.write(connection.key(), name, description, columns));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("connection", connection.key());
@@ -130,8 +130,8 @@ public class VirtualTableService {
         DataConnection connection = connection(current.connectionId());
         String description = description(request.description());
         CustomSql.Checked checked = check(connection, request.sql() == null ? current.sql() : request.sql());
-        List<Column> columns = discovery.discover(connection, checked.sql());
-        repository.update(id, description, checked.sql(), columns, user.username());
+        List<Column> columns = discovery.discover(connection, checked.runnable());
+        repository.update(id, description, checked, columns, user.username());
         repository.linkCatalog(id, catalog.write(connection.key(), current.name(), description, columns));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("connection", connection.key());
@@ -157,7 +157,7 @@ public class VirtualTableService {
         details.put("connection", connection.key());
         details.put("name", current.name());
         try {
-            List<Column> columns = discovery.discover(connection, current.sql());
+            List<Column> columns = discovery.discover(connection, check(connection, current.sql()).runnable());
             Drift drift = drift(current.columns(), columns);
             if (drift.empty()) {
                 repository.refreshed(id, Status.OK, columns, current.drift(), null);

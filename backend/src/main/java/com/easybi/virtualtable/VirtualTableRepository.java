@@ -52,24 +52,26 @@ public class VirtualTableRepository {
                 .query(this::map).optional();
     }
 
-    public long insert(long connectionId, String name, String description, String sql, List<Column> columns,
-                       String actor) {
+    public long insert(long connectionId, String name, String description, CustomSql.Checked sql,
+                       List<Column> columns, String actor) {
         return jdbc.sql("""
-                        insert into bi_virtual_table (connection_id, name, description, sql_text, columns, checked_at,
-                                                      created_by, updated_by)
-                        values (?, ?, ?, ?, cast(? as jsonb), now(), ?, ?) returning id""")
-                .params(connectionId, name, description, sql, json.writeValueAsString(columns), actor, actor)
+                        insert into bi_virtual_table (connection_id, name, description, sql_text, run_sql, columns,
+                                                      checked_at, created_by, updated_by)
+                        values (?, ?, ?, ?, ?, cast(? as jsonb), now(), ?, ?) returning id""")
+                .params(connectionId, name, description, sql.sql(), sql.runnable(), json.writeValueAsString(columns),
+                        actor, actor)
                 .query(Long.class).single();
     }
 
     /** A save by an author: new text and columns, status back to OK. */
-    public void update(long id, String description, String sql, List<Column> columns, String actor) {
+    public void update(long id, String description, CustomSql.Checked sql, List<Column> columns, String actor) {
         jdbc.sql("""
-                        update bi_virtual_table set description = ?, sql_text = ?, columns = cast(? as jsonb),
-                               status = 'OK', drift = null, last_error = null, checked_at = now(), updated_by = ?,
-                               updated_at = now()
+                        update bi_virtual_table set description = ?, sql_text = ?, run_sql = ?,
+                               columns = cast(? as jsonb), status = 'OK', drift = null, last_error = null,
+                               checked_at = now(), updated_by = ?, updated_at = now()
                         where id = ?""")
-                .params(description, sql, json.writeValueAsString(columns), actor, id).update();
+                .params(description, sql.sql(), sql.runnable(), json.writeValueAsString(columns), actor, id)
+                .update();
     }
 
     /** The outcome of a refresh. */
