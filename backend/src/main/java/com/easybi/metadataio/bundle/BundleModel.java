@@ -1,0 +1,131 @@
+package com.easybi.metadataio.bundle;
+
+import com.easybi.access.AccessAttributeService.SourceType;
+import com.easybi.access.AccessPolicyService.ColumnAction;
+import com.easybi.dashboard.DashboardApi.TileType;
+import com.easybi.dataset.DatasetModel.Aggregation;
+import com.easybi.dataset.DatasetModel.Cardinality;
+import com.easybi.dataset.DatasetModel.FieldFormat;
+import com.easybi.dataset.DatasetModel.FieldRole;
+import com.easybi.dataset.DatasetModel.JoinColumn;
+import com.easybi.dataset.DatasetModel.JoinType;
+import com.easybi.dataset.DatasetModel.Status;
+import com.easybi.identity.Role;
+import com.easybi.query.QueryDefinition;
+import com.easybi.query.QueryDefinition.Operator;
+import com.easybi.report.ReportApi.VisualSpec;
+import com.easybi.workspace.WorkspaceService.MemberRole;
+import com.easybi.workspace.WorkspaceService.SpaceColor;
+import com.easybi.workspace.WorkspaceService.SpaceIcon;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * The environment bundle: a versioned JSON document that moves EasyBI's configuration between environments.
+ * Everything refers to everything else by stable key (workspaces, datasets, reports, dashboards, glossary domains
+ * and terms), by name (access attributes, users) or by connection key, schema and table (catalog objects). It never
+ * holds secrets, connection settings, numeric ids or data.
+ */
+public final class BundleModel {
+
+    public static final String FORMAT = "easybi-bundle";
+    public static final int VERSION = 1;
+
+    private BundleModel() {
+    }
+
+    /** What a bundle can hold; an export may leave sections out. */
+    public enum Section { GLOSSARY, WORKSPACES, DATASETS, REPORTS, DASHBOARDS, ACCESS }
+
+    public record Bundle(String format, Integer version, OffsetDateTime exportedAt, String exportedBy,
+                         List<Section> sections, List<ConnectionRef> connections, Glossary glossary,
+                         List<Workspace> workspaces, List<Dataset> datasets, List<Report> reports,
+                         List<Dashboard> dashboards, Access access) {
+    }
+
+    /** A connection the bundle's objects use. It must already exist in the target, with the same key. */
+    public record ConnectionRef(String key, String name, String type) {
+    }
+
+    // ---- glossary -----------------------------------------------------------------------------------------------
+
+    public record Glossary(List<Domain> domains, List<Term> terms, List<Mapping> mappings) {
+    }
+
+    public record Domain(String key, String name, String description, String parentKey, String owner) {
+    }
+
+    /** {@code status} is for information; an import never sets it (see asApproved). */
+    public record Term(String key, String name, String definition, String domainKey, String owner, Boolean certified,
+                       List<String> synonyms, String status) {
+    }
+
+    /** Catalog targets by connection, schema, table (and column); datasets by key (and field). */
+    public record Mapping(String termKey, String targetType, String connection, String schema, String table,
+                          String column, String dataset, String field) {
+    }
+
+    // ---- workspaces and content ---------------------------------------------------------------------------------
+
+    /** {@code members} is only exported (and imported) when asked for. */
+    public record Workspace(String key, String name, String description, SpaceColor color, SpaceIcon icon,
+                            List<Member> members) {
+    }
+
+    public record Member(String username, MemberRole role) {
+    }
+
+    public record Dataset(String key, String workspace, String name, String description, Status status,
+                          List<DatasetTable> tables, List<Field> fields) {
+    }
+
+    /** The first table is the base table; joined tables name their parent by alias. */
+    public record DatasetTable(String alias, String connection, String schema, String table, String parentAlias,
+                               JoinType joinType, Cardinality cardinality, List<JoinColumn> joinColumns) {
+    }
+
+    public record Field(String name, String tableAlias, String column, String label, String description,
+                        FieldRole role, Aggregation aggregation, FieldFormat format) {
+    }
+
+    /** The report's latest version. {@code query} has no datasetId: {@code dataset} is the dataset's key. */
+    public record Report(String key, String workspace, String name, String description, String dataset,
+                         VisualSpec visual, QueryDefinition query, boolean published) {
+    }
+
+    public record Dashboard(String key, String workspace, String name, String description, List<Tile> tiles,
+                            List<Filter> filters, boolean published) {
+    }
+
+    /** A grid tile; REPORT tiles name their report by key. */
+    public record Tile(String id, TileType type, String report, Integer x, Integer y, Integer w, Integer h,
+                       String titleOverride, String markdown) {
+    }
+
+    /** A dashboard filter; {@code appliesTo} lists dataset keys. */
+    public record Filter(String id, String label, String field, Operator operator, List<Object> values,
+                         List<String> appliesTo) {
+    }
+
+    // ---- access ---------------------------------------------------------------------------------------------------
+
+    public record Access(List<Attribute> attributes, List<RowPolicy> rowPolicies,
+                         List<ColumnPolicy> columnPolicies) {
+    }
+
+    /** Matched by name. Users' attribute values are not part of a bundle. */
+    public record Attribute(String name, String description, SourceType sourceType, String claimPath,
+                            String valuePrefix) {
+    }
+
+    /** Matched by table, column and attribute. */
+    public record RowPolicy(String connection, String schema, String table, String column, String attribute,
+                            Set<Role> exemptRoles, Boolean enabled, String description) {
+    }
+
+    /** Matched by table and column. */
+    public record ColumnPolicy(String connection, String schema, String table, String column, ColumnAction action,
+                               Set<Role> exemptRoles, Boolean enabled, String description) {
+    }
+}
