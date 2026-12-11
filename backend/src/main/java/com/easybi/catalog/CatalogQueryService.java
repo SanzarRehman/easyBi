@@ -86,7 +86,10 @@ public class CatalogQueryService {
         return schemas(null);
     }
 
-    /** Active schemas of every connection, or of one ({@code connectionId}). */
+    /**
+     * Active schemas of every connection, or of one ({@code connectionId}). The custom SQL schema is left out while it
+     * holds no custom SQL table.
+     */
     public List<SchemaView> schemas(Long connectionId) {
         String key = connectionKey(connectionId);
         return jdbc.sql("""
@@ -101,8 +104,10 @@ public class CatalogQueryService {
                 left join data_connection dc on dc.key = s.source_id
                 where s.status = 'ACTIVE' and (cast(:key as text) is null or s.source_id = cast(:key as text))
                 group by s.id, dc.id
+                having s.name <> :virtualSchema or count(t.id) filter (where t.status = 'ACTIVE') > 0
                 order by dc.name nulls last, s.name""")
                 .param("key", key)
+                .param("virtualSchema", com.easybi.catalog.scan.SourceSnapshot.VIRTUAL_SCHEMA)
                 .query((rs, i) -> new SchemaView(rs.getLong("id"), rs.getString("name"), rs.getString("db_comment"),
                         rs.getLong("tables"), rs.getLong("views"), nullableLong(rs, "connection_id"),
                         rs.getString("connection_name"), rs.getString("connection_type"),

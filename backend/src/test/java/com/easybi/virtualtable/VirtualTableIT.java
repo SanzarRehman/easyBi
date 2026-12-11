@@ -45,6 +45,7 @@ class VirtualTableIT extends SemanticTestSupport {
                 .asString()).containsExactly("account_id:integer", "region:text", "account_number:text",
                 "balance:numeric", "band:text");
         assertThat(countAudit("VIRTUAL_TABLE_CREATED", id)).isEqualTo(1);
+        assertThat(body(get(admin, "/api/catalog/schemas"), 200).toString()).contains("\"easybi_virtual\"");
 
         JsonNode catalog = body(get(admin, "/api/catalog/tables/" + tableId), 200);
         assertThat(catalog.get("table").get("objectType").asString()).isEqualTo("VIRTUAL");
@@ -117,6 +118,16 @@ class VirtualTableIT extends SemanticTestSupport {
         assertThat(delete(admin, "/api/virtual-tables/" + id + "?force=true")).hasStatus(204);
         assertThat(countAudit("VIRTUAL_TABLE_DELETED", id)).isEqualTo(1);
         assertThat(body(post(admin, "/api/query", byBand), 409).toString()).contains("no longer exists");
+
+        // The custom SQL schema only shows while it holds a custom SQL table (other tests may still have some).
+        long remaining = platform.sql("select count(*) from bi_table where object_type = 'VIRTUAL' and status = 'ACTIVE'")
+                .query(Long.class).single();
+        String schemas = body(get(admin, "/api/catalog/schemas"), 200).toString();
+        if (remaining == 0) {
+            assertThat(schemas).doesNotContain("\"easybi_virtual\"");
+        } else {
+            assertThat(schemas).contains("\"easybi_virtual\"");
+        }
     }
 
     @Test
