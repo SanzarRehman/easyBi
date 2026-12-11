@@ -34,10 +34,12 @@ The API key is never logged, never returned by any endpoint and never put in a U
 | `easybi.ai.explain.send-result-data` | `EASYBI_AI_EXPLAIN_SEND_RESULT_DATA` | `true` | Send result rows (already secured for the user) when explaining a result. |
 | `easybi.ai.explain.max-rows` | `EASYBI_AI_EXPLAIN_MAX_ROWS` | `200` | Rows sent when explaining. |
 | `easybi.ai.explain.max-cell-length` | `EASYBI_AI_EXPLAIN_MAX_CELL_LENGTH` | `200` | Characters per cell sent when explaining. |
-| `easybi.ai.ask.max-candidate-tables` | `EASYBI_AI_ASK_MAX_TABLES` | `8` | Catalog tables offered when no dataset fits. |
+| `easybi.ai.ask.max-candidate-tables` | `EASYBI_AI_ASK_MAX_TABLES` | `8` | Catalog tables described in full (with columns) when no dataset fits. When search finds more, the model first picks from a compact list. |
 | `easybi.ai.ask.max-columns-per-table` | `EASYBI_AI_ASK_MAX_COLUMNS` | `40` | Columns per candidate table. |
 | `easybi.ai.ask.max-candidate-datasets` | `EASYBI_AI_ASK_MAX_DATASETS` | `5` | Datasets offered to the model. |
 | `easybi.ai.ask.repair-rounds` | `EASYBI_AI_ASK_REPAIR_ROUNDS` | `2` | Times the model may fix an answer EasyBi could not use. |
+| `easybi.ai.ask.selection-tables` | `EASYBI_AI_ASK_SELECTION_TABLES` | `40` | Tables in the compact list of the first step (name and a one-line description; at most 80). |
+| `easybi.ai.ask.max-chosen-tables` | `EASYBI_AI_ASK_MAX_CHOSEN_TABLES` | `8` | Tables the model may pick from that list. |
 
 Provider presets (any of them can be overridden by the properties above):
 
@@ -129,6 +131,30 @@ description.
 When no dataset fits a question, `POST /api/ai/ask` may return a `proposedDataset`. Every table alias and field
 name in it is filled in, and they are the names the returned `query` uses. Send the proposal unchanged to
 `POST /api/datasets`, set the new id as `query.datasetId`, and `POST /api/query` runs it.
+
+How the proposal is made (the model never writes SQL and never gives joins):
+
+1. **Table pick.** Search ranks up to `selection-tables` catalog tables. If there are more than
+   `max-candidate-tables`, the model first gets a compact list (`tableId`, `schema.table`, one-line description of at
+   most 120 characters, no columns) and answers `{"tableIds": [...]}` (at most `max-chosen-tables`; ids not in the
+   list are ignored). With fewer tables this step is skipped.
+2. **Fields.** Only the chosen tables are described in full: their columns, without the caller's hidden columns,
+   masked ones marked. The model names the tables (`alias`, `tableId`, base table first) and the fields.
+3. **Joins.** EasyBi builds the join tree from the base table along **verified** relationships only, through the
+   join-path service (Neo4j when configured, else the platform database). Tables between them that the model did
+   not name (bridge tables) are added, with a warning such as `Joined sales.order_line to link inventory.product`.
+   - Several equally short paths: when exactly one uses only tables already named or joined, it is used.
+     Otherwise the answer is a question back: `clarification: {question, options: ["a.x → b.id, then …", …]}`,
+     with no query and no proposed dataset; `explanation` repeats the question.
+   - No verified path: a table no field uses is left out with a warning (`… was left out: no verified relationship
+     links it to …`); a table the fields use is sent back to the model for correction (repair rounds), and the
+     final error says that no verified relationship links the tables.
+4. The resolver and the query compiler then check the proposal as the caller (row and column security included),
+   and their errors go back to the model as before.
+
+If the table pick cannot be read (no JSON, or no `tableIds`), Ask falls back to the earlier behaviour: the best
+`max-candidate-tables` tables by search, offered with their foreign keys, and a warning says so. Each step is one AI
+request audited as `AI_REQUEST` (the pick with `step: tableSelection`).
 
 ## Datasets
 
@@ -535,6 +561,14 @@ Each step runs in order and is idempotent. A failing step is logged and never fa
    - Name inference proposes `NAME_INFERENCE` candidates, always `PENDING_REVIEW` with confidence 0.30–0.95. The
      rules are `customer_id` → `customer(id)` (singular forms, and Camunda-style `act_xx_` prefixes:
      `proc_def_id_` → `act_re_procdef`) and same-name specific keys such as `employee_no`.
+   - The target column is always a key of its table: the single-column primary key or a column that is unique on
+     its own. A same-name match is not proposed when that name is a key of more than one table (ambiguous), when
+     the source column is its own table's primary key too, or between tables that are copies of each other (at
+     least 3 and 60% of their column names in common, such as `x` and `x_migration`). Same-name matches on names
+     that do not look like identifiers (`process_key`, unlike `legacy_id` or `employee_no`) start at confidence
+     0.35 instead of 0.65. Candidates under `inference.min-confidence` (0.5) are not proposed.
+   - On a synthetic catalog shaped like a 125-table process database with 47 foreign keys
+     (`NameInferenceNoiseTest`), this cut the candidates from 626 to 184, all of them `*_id`-style references.
    - A candidate never duplicates a declared key, and is never re-proposed once a reviewer has decided on it.
    - Inference is skipped above `inference.max-tables` in-scope tables, and is capped at `inference.max-candidates`.
    - Candidates and keys that disappeared from the source are removed. Rejected and human-defined rows are kept.
@@ -650,6 +684,7 @@ object marks the row `RESOLVED`.
 | `easybi.graph.sync.health-cache-seconds` | `EASYBI_GRAPH_HEALTH_CACHE_SECONDS` | `15` | How long a reachability check is trusted. |
 | `easybi.graph.inference.max-tables` | `EASYBI_GRAPH_INFERENCE_MAX_TABLES` | `2000` | Inference is skipped for larger scopes. |
 | `easybi.graph.inference.max-candidates` | `EASYBI_GRAPH_INFERENCE_MAX_CANDIDATES` | `2000` | Candidates per connection and run. |
+| `easybi.graph.inference.min-confidence` | `EASYBI_GRAPH_INFERENCE_MIN_CONFIDENCE` | `0.5` | Candidates with a lower confidence are not proposed (0–0.95). |
 | `easybi.graph.content-poll-millis` | `EASYBI_GRAPH_CONTENT_POLL_MILLIS` | `60000` | Content change check. |
 
 ### Development setup
@@ -706,3 +741,188 @@ explain gaps: `POLICY`, `HIGH_CARDINALITY`, `UNSUPPORTED_TYPE` or `NOT_ORDERABLE
 | `easybi.profile.low-cardinality-max` | `EASYBI_PROFILE_LOW_CARDINALITY_MAX` | `50` |
 | `easybi.profile.max-value-length` | `EASYBI_PROFILE_MAX_VALUE_LENGTH` | `100` |
 | `easybi.profile.max-tables-per-job` | `EASYBI_PROFILE_MAX_TABLES_PER_JOB` | `200` |
+
+## Metadata import and export
+
+Business metadata moves in and out as files: the glossary (XLSX or CSV), catalog annotations (XLSX), relationships
+(CSV) and environment bundles (JSON) for moving a configuration from one environment to another (dev → prod). Only
+metadata: never data rows, never secrets. Everything refers to everything else by a **stable key** or name, never by
+numeric id:
+
+- Workspaces, datasets, reports, dashboards, glossary domains and terms have a `key` matching
+  `[a-z][a-z0-9_.-]{0,79}`. Flyway V14 added it where it was missing, filled from the name: a workspace's key is its
+  name in snake case (`Sales Team` → `sales_team`), content keys are `<workspace key>.<name>` (`sales_team.orders`),
+  with `_2`, `_3` … when taken. New objects get one the same way. Renaming does not change a key.
+- Catalog objects by connection key, schema, table (and column). Users by username. Access attributes by name.
+- Relationships by their own `key`, and are matched by their direction-independent signature.
+
+There are no catalog tags in EasyBI yet, so no file carries tags.
+
+### Imports: dry run, apply, history
+
+Every import is `multipart/form-data` with the file in part `file`, and answers `200` with an import job:
+
+- `mode=DRY_RUN` (the default) works out the full plan and changes nothing. It really runs every row inside a
+  transaction that is rolled back, so the plan is exactly what applying would do.
+- `mode=APPLY` carries the plan out in **one transaction**. It commits only when no row has a conflict or error;
+  otherwise nothing changes and the job is `FAILED`. With `skipErrors=true` the other rows are applied.
+- Imports are **idempotent and additive**: an unchanged row writes nothing (and gets no new version or audit
+  event); a blank cell means "no change"; synonyms, mappings, policies, members and objects that a file does not
+  mention are kept. Nothing is ever deleted or unpublished.
+- Each row runs in its own savepoint. A row that answers `409` (or clashes with a unique constraint) is a
+  `CONFLICT`; a row that answers any other `4xx` (unknown object, bad value) is an `ERROR`. Rows are planned in the
+  order they are carried out (for a glossary: domains, parents first, then terms, then mappings).
+- A file that cannot be read at all answers `400` (a problem with `detail`), more than
+  `easybi.metadata.max-import-mb` answers `413`, more rows than `max-import-rows` answers `400`. These attempts are
+  stored as `FAILED` jobs too (except an empty upload or a file over the size limit, which are refused first).
+- Every attempt is audited as `METADATA_IMPORT` (job id, artifact, format, mode, status, applied, file name, counts).
+  The audit events of the rows themselves (`GLOSSARY_TERM_CREATED`, `DATASET_CHANGED`, …) are written only when the
+  changes are committed.
+
+The job (`ImportJob`):
+
+```json
+{"id": 12, "artifact": "GLOSSARY|CATALOG|RELATIONSHIPS|BUNDLE", "format": "XLSX|CSV|JSON",
+ "mode": "DRY_RUN|APPLY", "status": "SUCCEEDED|FAILED", "applied": false,
+ "fileName": "glossary.xlsx", "fileSize": 10422, "fileSha256": "…",
+ "options": {"asApproved": false, "skipErrors": false},
+ "counts": {"total": 7, "create": 3, "update": 1, "unchanged": 2, "conflict": 0, "error": 1},
+ "error": null, "username": "bi.admin", "startedAt": "…", "finishedAt": "…",
+ "plan": [{"sheet": "Terms", "row": 2, "objectType": "TERM", "ref": "net_revenue",
+           "action": "CREATE|UPDATE|UNCHANGED|CONFLICT|ERROR", "reason": "…", "changes": ["definition"]}]}
+```
+
+`row` is the 1-based data row under the header (for bundles, the position in its list); `changes` lists what an
+`UPDATE` changes; `reason` explains a conflict or error, or adds a note (`Approved on import`, `Left as a draft: …`).
+`error` says why a whole import did not apply. A `FAILED` apply has `applied: false`.
+
+| Method and path | Roles | Notes |
+|---|---|---|
+| `GET /api/metadata/glossary/export?format=xlsx\|csv` | catalog readers | Default `xlsx`. |
+| `POST /api/metadata/glossary/import` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` | `mode`, `asApproved=false`, `skipErrors=false`, `format=xlsx\|csv` (default from the file name). |
+| `GET /api/metadata/catalog/export?connection=<key>&schema=<name>` | catalog readers | XLSX. `connection` is required (`404` unknown), `schema` optional. |
+| `POST /api/metadata/catalog/import` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` | XLSX. `mode`, `skipErrors`. |
+| `GET /api/metadata/relationships/export?connection=&schema=&state=` | catalog readers | CSV. `state`: `VERIFIED` (default), `PENDING_REVIEW`, `INFERRED`, `REJECTED` or `ALL`. |
+| `POST /api/metadata/relationships/import` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` (reviewers) | CSV. `mode`, `skipErrors`. |
+| `GET /api/metadata/bundle/export?sections=&workspaces=&includeMembers=false` | catalog readers | JSON. See below. |
+| `POST /api/metadata/bundle/import` | `PLATFORM_ADMIN` | JSON. `mode`, `includeMembers=false`, `asApproved=false`, `skipErrors=false`. |
+| `GET /api/metadata/imports?artifact=&page=0&size=20` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` | Newest first, `{items, page, size, total}` without plans. Platform administrators see every job; others their own. |
+| `GET /api/metadata/imports/{id}` | same | The job with its plan; `404` for someone else's job (unless platform administrator). |
+
+Catalog readers are `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`, `BI_DEVELOPER`, `ANALYST` and `AUDITOR`
+(`VIEWER` gets `403`). Exports are file downloads (`Content-Disposition: attachment`) and are audited as
+`METADATA_EXPORT` (artifact, format, file name, counts, scope). An export with more rows than
+`easybi.metadata.max-export-rows` answers `400` and asks to narrow it down.
+
+**Spreadsheet safety.** A cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is written with a leading
+`'` so that spreadsheet programs do not run it as a formula; an import removes that `'` again.
+
+### Glossary files
+
+XLSX: sheets `Domains`, `Terms` and `Mappings` (any may be missing). CSV: one file with every column and a `record`
+column (`DOMAIN`, `TERM` or `MAPPING`) saying which columns a row uses. Header names are case-insensitive; lists in a
+cell are separated by `|`.
+
+| Sheet | Columns (required in bold) |
+|---|---|
+| Domains | **key**, **name**, description, parent_key, owner (username) |
+| Terms | **key**, **name**, **definition**, domain_key, owner, certified (`true/false/yes/no/1/0`), synonyms (`a\|b`), status (export only) |
+| Mappings | **term_key**, **target_type** (`TABLE`, `COLUMN`, `DATASET`, `DATASET_FIELD`), connection, schema, table, column, dataset (key), field |
+
+CSV columns: `record, key, name, description, definition, parent_key, domain_key, owner, certified, synonyms, status,
+term_key, target_type, connection, schema, table, column, dataset, field`.
+
+- New terms are created as `DRAFT` (comment `Imported`). With `asApproved=true` an importer who may approve (a
+  steward) gets them submitted and approved in the same import, still versioned and audited; when
+  `easybi.glossary.require-different-approver` is on they are only submitted.
+- A changed `APPROVED` term becomes a pending revision, as in the app (`asApproved` approves it). A `DEPRECATED` term
+  with changes is a `CONFLICT`. Missing synonyms are added; none are removed.
+- Export: domains parents first, terms with their live text (not a pending revision), mappings to datasets the
+  caller cannot read are left out.
+
+### Catalog annotation files
+
+XLSX with sheets `Tables` (`connection, schema, table, object_type, description, source_comment, terms`) and
+`Columns` (`connection, schema, table, column, data_type, description, source_comment, terms`). The export holds the
+active tables and columns of one connection (optionally one schema): the business description (an approved
+description, empty otherwise), the source's own comment (read-only), and the glossary term keys mapped to the object.
+
+On import only `description` and `terms` are read. A description (at most 1000 characters for tables, 500 for
+columns; whitespace collapsed) is stored as the approved business description, exactly as approving one in the app
+(audited). Listed terms are mapped when not mapped yet. Unknown connections, tables or columns are an `ERROR` row:
+an import never creates catalog objects.
+
+### Relationship files
+
+CSV with columns `key, connection, source_schema, source_table, source_columns, target_schema, target_table,
+target_columns, cardinality, state, method, note` (`source_columns`/`target_columns` are `|`-separated, in the same
+order). On import `key`, `state` and `method` are ignored:
+
+- An unknown join is created as `HUMAN_DEFINED` and `VERIFIED` by the importer (cardinality default `MANY_TO_ONE`).
+- A known `PENDING_REVIEW` or `INFERRED` one is approved (note as the review note); a different `cardinality` is
+  changed (a row written in the other direction is understood).
+- A `REJECTED` one is a `CONFLICT`: approve it in the app if it is right after all.
+
+Only reviewers (`PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`) may import (`403` for others).
+
+### Environment bundles
+
+A JSON document (`easybi-bundle.json`), written without empty values:
+
+```json
+{"format": "easybi-bundle", "version": 1, "exportedAt": "…", "exportedBy": "bi.admin",
+ "sections": ["GLOSSARY", "WORKSPACES", "DATASETS", "REPORTS", "DASHBOARDS", "ACCESS"],
+ "connections": [{"key": "sales_db", "name": "Sales", "type": "POSTGRES"}],
+ "glossary": {"domains": [{"key", "name", "description", "parentKey", "owner"}],
+              "terms": [{"key", "name", "definition", "domainKey", "owner", "certified", "synonyms": [], "status"}],
+              "mappings": [{"termKey", "targetType", "connection", "schema", "table", "column", "dataset", "field"}]},
+ "workspaces": [{"key", "name", "description", "color", "icon", "members": [{"username", "role"}]}],
+ "datasets": [{"key", "workspace", "name", "description", "status",
+               "tables": [{"alias", "connection", "schema", "table", "parentAlias", "joinType", "cardinality",
+                           "joinColumns": [{"parentColumn", "childColumn"}]}],
+               "fields": [{"name", "tableAlias", "column", "label", "description", "role", "aggregation", "format"}]}],
+ "reports": [{"key", "workspace", "name", "description", "dataset": "<dataset key>", "visual": {…},
+              "query": {… without datasetId}, "published": true}],
+ "dashboards": [{"key", "workspace", "name", "description",
+                 "tiles": [{"id", "type", "report": "<report key>", "x", "y", "w", "h", "titleOverride", "markdown"}],
+                 "filters": [{"id", "label", "field", "operator", "values", "appliesTo": ["<dataset key>"]}],
+                 "published": true}],
+ "access": {"attributes": [{"name", "description", "sourceType", "claimPath", "valuePrefix"}],
+            "rowPolicies": [{"connection", "schema", "table", "column", "attribute", "exemptRoles", "enabled",
+                             "description"}],
+            "columnPolicies": [{"connection", "schema", "table", "column", "action", "exemptRoles", "enabled",
+                                "description"}]}}
+```
+
+**Export** (`sections` is a comma-separated list, default all the caller may export; `workspaces` a list of
+workspace keys, default all visible):
+- Only what the caller can see: their workspaces (every workspace for platform administrators), the datasets,
+  reports and dashboards they can read there (editors get the latest version, viewers the published one;
+  `published` says whether that version is the published one), and the glossary.
+- `ACCESS` only for `PLATFORM_ADMIN` and `DATA_ADMIN` (asking for it otherwise is `403`). Users' attribute values
+  are never exported.
+- `members` only with `includeMembers=true`, and only for workspaces the caller administers.
+- **Never** connection settings, passwords, API keys, tokens or numeric ids. `connections` lists the keys the bundle
+  uses, with name and type for information.
+
+**Import** (`PLATFORM_ADMIN` only), in this order: connections (checked only), glossary domains and terms,
+attributes, row policies, column policies, workspaces (and members with `includeMembers=true`), datasets, reports,
+dashboards, glossary mappings.
+- A connection that does not exist in the target with the same key (or has another type) is an `ERROR` row
+  (`Create it under Data → Get data with the key '…' first`); objects using it fail too. Bundles never create
+  connections.
+- Objects are matched by key. A new one is created and given the bundle's key; an existing one gets a new revision
+  (dataset) or version (report, dashboard) only when it differs, and must be in the same workspace (else
+  `CONFLICT`). A different object with the same name is a `CONFLICT`.
+- `published` objects are published after import. A dataset whose joins no verified relationship backs is left as a
+  draft with a note (`Left as a draft: …`), since publishing it would need an acknowledgement in the app.
+- Glossary terms follow the glossary rules (`asApproved`). Policies are matched by table, column (and attribute)
+  and brought in line with the bundle.
+
+### Properties
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.metadata.max-import-mb` | `EASYBI_METADATA_MAX_IMPORT_MB` | `20` | Largest import file (at most 100). Larger answers `413`. |
+| `easybi.metadata.max-import-rows` | `EASYBI_METADATA_MAX_IMPORT_ROWS` | `10000` | Data rows (all sheets) or bundle objects one import accepts. |
+| `easybi.metadata.max-export-rows` | `EASYBI_METADATA_MAX_EXPORT_ROWS` | `100000` | Rows one export may write. |
