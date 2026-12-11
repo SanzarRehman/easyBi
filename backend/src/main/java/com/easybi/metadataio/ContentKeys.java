@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Stable keys of workspaces, datasets, reports and dashboards (added by V14) and of glossary domains and terms:
+ * Stable keys of workspaces, datasets, reports and dashboards (added by V21) and of glossary domains and terms:
  * lookups by key, and setting the key an imported object must carry.
  */
 @Component

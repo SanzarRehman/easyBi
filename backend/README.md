@@ -750,7 +750,7 @@ metadata: never data rows, never secrets. Everything refers to everything else b
 numeric id:
 
 - Workspaces, datasets, reports, dashboards, glossary domains and terms have a `key` matching
-  `[a-z][a-z0-9_.-]{0,79}`. Flyway V14 added it where it was missing, filled from the name: a workspace's key is its
+  `[a-z][a-z0-9_.-]{0,79}`. Flyway V21 added it where it was missing, filled from the name: a workspace's key is its
   name in snake case (`Sales Team` → `sales_team`), content keys are `<workspace key>.<name>` (`sales_team.orders`),
   with `_2`, `_3` … when taken. New objects get one the same way. Renaming does not change a key.
 - Catalog objects by connection key, schema, table (and column). Users by username. Access attributes by name.

@@ -16,6 +16,7 @@ import com.easybi.metadataio.io.TabularWriter.SheetData;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
 import tools.jackson.databind.JsonNode;
@@ -41,6 +42,15 @@ class GlossaryImportIT extends SemanticTestSupport {
     private static List<String> mapping(String term, String type, String schema, String table, String column) {
         return row("MAPPING", null, null, null, null, null, null, null, null, null, null, term, type, "test",
                 schema, table, column, null, null);
+    }
+
+    /** Other glossary tests count the terms on sales tables, so this class leaves no catalog mappings behind. */
+    @AfterEach
+    void removeCatalogMappings() {
+        platform.sql("""
+                delete from glossary_term_mapping where target_type in ('TABLE', 'COLUMN') and term_id in
+                  (select id from glossary_term where key like 'net\\_revenue\\_%' or key like 'margin\\_%')""")
+                .update();
     }
 
     private JsonNode importCsv(MockHttpSession session, String query, List<List<String>> rows, int status) {
