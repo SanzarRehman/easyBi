@@ -6,6 +6,7 @@ import com.easybi.ai.provider.AiJson;
 import com.easybi.ai.provider.AiPrompt;
 import com.easybi.ai.provider.AiProvider;
 import com.easybi.ai.provider.AiSettings;
+import com.easybi.ai.provider.EmbeddingTask;
 import com.easybi.audit.AuditService;
 import com.easybi.common.ApiException;
 import com.easybi.identity.AppUser;
@@ -33,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class AiGateway {
 
-    public enum Feature { TABLE_DESCRIPTION, ASK, EXPLAIN, GLOSSARY_DRAFT }
+    public enum Feature { TABLE_DESCRIPTION, ASK, EXPLAIN, GLOSSARY_DRAFT, EMBEDDING }
 
     public record AiStatus(boolean enabled, String provider, String model, List<String> features) {
     }
@@ -115,6 +116,58 @@ public class AiGateway {
             details.put("millis", Duration.between(start, Instant.now()).toMillis());
             details.put("reason", "UNEXPECTED");
             audit.record(actor, "AI_REQUEST", "AI_FEATURE", feature.name(), AuditService.Outcome.FAILURE, details);
+            throw AiException.providerFailed();
+        }
+    }
+
+    /** True when the assistant is on, an embedding model is configured and the provider can embed. */
+    public boolean embeddingsConfigured() {
+        return settings.enabled() && settings.embeddingModel() != null && provider.supportsEmbeddings();
+    }
+
+    /**
+     * Embeds texts with the configured embedding model, audited like every model call ({@code AI_REQUEST}, feature
+     * EMBEDDING: provider, model, number of texts, characters, time and outcome; never the texts).
+     */
+    public List<float[]> embed(String actor, List<String> texts, EmbeddingTask task, Integer dimensions,
+                               Map<String, ?> context) {
+        if (!embeddingsConfigured()) {
+            throw settings.enabled() ? AiException.unsupported("No embedding model is configured "
+                    + "(easybi.ai.embedding-model)") : AiException.notConfigured();
+        }
+        Instant start = Instant.now();
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("feature", Feature.EMBEDDING.name());
+        details.put("provider", settings.provider().name());
+        details.put("model", settings.embeddingModel());
+        details.put("task", task.name());
+        details.put("texts", texts.size());
+        details.put("chars", texts.stream().mapToInt(String::length).sum());
+        if (context != null) {
+            context.forEach((k, v) -> {
+                if (v != null) {
+                    details.put(k, v);
+                }
+            });
+        }
+        try {
+            List<float[]> vectors = provider.embed(texts, task, dimensions);
+            details.put("millis", Duration.between(start, Instant.now()).toMillis());
+            details.put("dimension", vectors.isEmpty() ? 0 : vectors.getFirst().length);
+            audit.record(actor, "AI_REQUEST", "AI_FEATURE", Feature.EMBEDDING.name(), AuditService.Outcome.SUCCESS,
+                    details);
+            return vectors;
+        } catch (ApiException e) {
+            details.put("millis", Duration.between(start, Instant.now()).toMillis());
+            details.put("reason", e instanceof AiException ai ? ai.reason() : e.status().name());
+            audit.record(actor, "AI_REQUEST", "AI_FEATURE", Feature.EMBEDDING.name(), AuditService.Outcome.FAILURE,
+                    details);
+            throw e;
+        } catch (RuntimeException e) {
+            details.put("millis", Duration.between(start, Instant.now()).toMillis());
+            details.put("reason", "UNEXPECTED");
+            audit.record(actor, "AI_REQUEST", "AI_FEATURE", Feature.EMBEDDING.name(), AuditService.Outcome.FAILURE,
+                    details);
             throw AiException.providerFailed();
         }
     }

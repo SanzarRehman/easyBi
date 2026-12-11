@@ -17,6 +17,9 @@ import com.easybi.ai.ask.AskApi.PriorTurn;
 import com.easybi.ai.ask.CatalogRetriever.Candidate;
 import com.easybi.ai.ask.JoinPlanner.Plan;
 import com.easybi.ai.ask.JoinPlanner.Requested;
+import com.easybi.ai.embedding.EmbeddingService;
+import com.easybi.ai.embedding.EmbeddingService.QuestionVector;
+import com.easybi.ai.embedding.RetrievalProperties;
 import com.easybi.common.ApiException;
 import com.easybi.dataset.CatalogLookup;
 import com.easybi.dataset.CatalogLookup.ColumnInfo;
@@ -65,6 +68,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
@@ -108,12 +112,13 @@ public class AskService {
     private final GlossaryLookup glossary;
     private final TableSelection selection;
     private final JoinPlanner joins;
+    private final EmbeddingService embeddings;
     private final Clock clock = Clock.systemDefaultZone();
 
     public AskService(AiGateway ai, AiProperties properties, DatasetService datasets, DatasetResolver resolver,
                       CatalogLookup catalog, CatalogRetriever retriever, AccessPlanner planner,
                       WorkspaceAccess access, QueryService queries, JsonMapper json, GlossaryLookup glossary,
-                      TableSelection selection, JoinPlanner joins) {
+                      TableSelection selection, JoinPlanner joins, EmbeddingService embeddings) {
         this.ai = ai;
         this.settings = properties.ask();
         this.datasets = datasets;
@@ -127,7 +132,11 @@ public class AskService {
         this.glossary = glossary;
         this.selection = selection;
         this.joins = joins;
+        this.embeddings = embeddings;
     }
+
+    /** Version of the prompts and answer schemas Ask uses; eval runs record it. */
+    public static final String PROMPT_VERSION = AskPrompts.VERSION;
 
     /** What the model's answer turned into. {@code dataset} is null when it said no dataset fits. */
     record Draft(Dataset dataset, DatasetRequest proposal, QueryDefinition query, VisualSpec visual, String title,
@@ -150,6 +159,30 @@ public class AskService {
      */
     public AskResponse ask(AppUser user, AskRequest request, List<PriorTurn> history) {
         ai.admit(user, Feature.ASK);
+        return answer(user, request, history);
+    }
+
+    /**
+     * Ask for a background job (the eval harness): the same as {@link #ask(AppUser, AskRequest)}, as the same
+     * caller with the same security, but outside the interactive per-user rate limit (the job paces itself).
+     */
+    public AskResponse askInBackground(AppUser user, AskRequest request) {
+        ai.requireEnabled();
+        return answer(user, request, List.of());
+    }
+
+    /**
+     * The catalog tables retrieval would offer for a question, best first (glossary pins, keyword and embedding
+     * similarity, fused): what the eval harness measures recall on.
+     */
+    public List<Candidate> retrieve(AppUser user, String question, int max) {
+        AskHints hints = glossary.forQuestion(question);
+        List<Long> nearest = embeddings.embedQuestion(user.username(), question)
+                .map(q -> embeddings.nearestTables(q, embeddings.retrieval().vectorPool())).orElse(List.of());
+        return retriever.shortlist(QuestionWords.of(question), max, hints.tableIds(), nearest);
+    }
+
+    private AskResponse answer(AppUser user, AskRequest request, List<PriorTurn> history) {
         if (request == null || request.workspaceId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the workspace to ask in (workspaceId)");
         }
@@ -182,8 +215,9 @@ public class AskService {
             return respond(user, outcome, run);
         }
 
+        Optional<QuestionVector> vector = embeddings.embedQuestion(user.username(), question);
         List<Dataset> candidates = withEarlierDatasets(user, workspaceId, turns,
-                rankDatasets(user, workspaceId, words, hints.datasetIds()));
+                rankDatasets(user, workspaceId, words, hints.datasetIds(), vector));
         if (!candidates.isEmpty()) {
             Outcome<Draft> outcome = askDatasets(user, question, context, candidates, plans);
             if (outcome.value().dataset() != null) {
@@ -195,7 +229,9 @@ public class AskService {
                     ? "There is no dataset in this workspace you can ask about yet; ask a dataset author to create one"
                     : "None of the datasets you can use in this workspace can answer this question");
         }
-        return respond(user, propose(user, workspaceId, question, context, words, hints, plans), run);
+        List<Long> nearest = vector.map(q -> embeddings.nearestTables(q, embeddings.retrieval().vectorPool()))
+                .orElse(List.of());
+        return respond(user, propose(user, workspaceId, question, context, words, hints, nearest, plans), run);
     }
 
     /** The conversation so far as a data block, or "" without history. */
@@ -253,11 +289,17 @@ public class AskService {
 
     /** Readable datasets of the workspace, best word matches first; all of them when there are only a few. */
     List<Dataset> rankDatasets(AppUser user, long workspaceId, List<String> words) {
-        return rankDatasets(user, workspaceId, words, Set.of());
+        return rankDatasets(user, workspaceId, words, Set.of(), Optional.empty());
     }
 
-    /** As above; datasets in {@code boosted} (mapped to approved glossary terms of the question) rank higher. */
-    List<Dataset> rankDatasets(AppUser user, long workspaceId, List<String> words, Set<Long> boosted) {
+    /**
+     * As above; datasets in {@code boosted} (mapped to approved glossary terms of the question) rank higher. With an
+     * embedded question, the word ranking and the embedding-similarity ranking are fused (RRF), and a dataset whose
+     * meaning is close enough ({@code easybi.ai.retrieval.min-dataset-similarity}) is offered even without a word in
+     * common.
+     */
+    List<Dataset> rankDatasets(AppUser user, long workspaceId, List<String> words, Set<Long> boosted,
+                               Optional<QuestionVector> vector) {
         List<DatasetSummary> summaries = datasets.list(user, workspaceId, null);
         int max = settings.maxCandidateDatasets();
         List<Dataset> loaded = summaries.stream().limit(MAX_DATASETS_SCANNED).map(s -> datasets.load(s.id()))
@@ -269,9 +311,27 @@ public class AskService {
         for (Dataset d : loaded) {
             scores.put(d.id(), score(d, words) + (boosted.contains(d.id()) ? GLOSSARY_BOOST : 0));
         }
-        return loaded.stream().filter(d -> scores.get(d.id()) > 0)
-                .sorted(Comparator.comparing((Dataset d) -> -scores.get(d.id())))
-                .limit(max).toList();
+        Map<Long, Double> similar = vector.map(q -> embeddings.datasetSimilarities(q,
+                loaded.stream().map(Dataset::id).toList())).orElse(Map.of());
+        return fuseDatasets(loaded, scores, similar, embeddings.retrieval(), max);
+    }
+
+    /**
+     * Datasets with a word score above 0 or a similarity of at least the minimum, by fused rank (word ranking and,
+     * when present, similarity ranking), at most {@code max}.
+     */
+    static List<Dataset> fuseDatasets(List<Dataset> loaded, Map<Long, Integer> scores, Map<Long, Double> similar,
+                                      RetrievalProperties retrieval, int max) {
+        List<Long> byWords = loaded.stream().filter(d -> scores.get(d.id()) > 0)
+                .sorted(Comparator.comparing((Dataset d) -> -scores.get(d.id()))).map(Dataset::id).toList();
+        List<Long> byMeaning = similar.entrySet().stream()
+                .filter(e -> e.getValue() >= retrieval.minDatasetSimilarity())
+                .sorted(Map.Entry.<Long, Double>comparingByValue().reversed()).map(Map.Entry::getKey).toList();
+        Map<Long, Double> fused = CatalogRetriever.fuse(List.of(byWords, byMeaning),
+                new double[] {retrieval.keywordWeight(), retrieval.vectorWeight()}, retrieval.rrfK());
+        Map<Long, Dataset> byId = new HashMap<>();
+        loaded.forEach(d -> byId.put(d.id(), d));
+        return fused.keySet().stream().map(byId::get).limit(max).toList();
     }
 
     /** Score added to a dataset mapped to a glossary term of the question. */
@@ -366,9 +426,9 @@ public class AskService {
      * pick falls back to the best-ranked tables and their foreign keys.
      */
     private Outcome<Draft> propose(AppUser user, long workspaceId, String question, String context,
-                                   List<String> words, AskHints hints, Plans plans) {
+                                   List<String> words, AskHints hints, List<Long> nearest, Plans plans) {
         List<Candidate> pool = retriever.shortlist(words,
-                Math.max(settings.selectionTables(), settings.maxCandidateTables()), hints.tableIds());
+                Math.max(settings.selectionTables(), settings.maxCandidateTables()), hints.tableIds(), nearest);
         if (pool.isEmpty()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "No dataset or catalog table matches the "
                     + "question; try other words, or build a dataset by hand");
@@ -698,9 +758,33 @@ public class AskService {
             }
         }
         for (JsonNode m : query.path("measures")) {
-            if (m instanceof ObjectNode o && blankOrNone(o.path("field"))) {
-                o.remove("field");
+            if (m instanceof ObjectNode o) {
+                if (blankOrNone(o.path("field"))) {
+                    o.remove("field");
+                }
+                // NONE is what an aggregate formula needs, and what no aggregation means for any field.
+                if (blankOrNone(o.path("aggregation"))) {
+                    o.remove("aggregation");
+                }
+                JsonNode modifier = o.path("modifier");
+                if (modifier.isNull() || modifier.isObject() && blankOrNone(modifier.path("type"))
+                        || modifier.isString() && blankOrNone(modifier)) {
+                    o.remove("modifier");
+                }
             }
+        }
+        for (JsonNode h : query.path("having")) {
+            if (h instanceof ObjectNode o && blankOrNone(o.path("aggregation"))) {
+                o.remove("aggregation");
+            }
+        }
+        for (String optional : List.of("calculatedFields", "having", "topN", "sort")) {
+            if (query.path(optional).isNull()) {
+                query.remove(optional);
+            }
+        }
+        if (query.path("topN") instanceof ObjectNode top && blankOrNone(top.path("aggregation"))) {
+            top.remove("aggregation");
         }
         if (query.path("limit").isNull() || query.path("limit").isNumber() && query.path("limit").asInt() <= 0) {
             query.remove("limit");

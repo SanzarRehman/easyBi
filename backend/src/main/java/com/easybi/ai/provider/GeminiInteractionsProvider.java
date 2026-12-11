@@ -1,6 +1,7 @@
 package com.easybi.ai.provider;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,9 +45,83 @@ public class GeminiInteractionsProvider implements AiProvider {
     /** Until a call succeeds, a 404 on {@code v1} may mean the API is only served on another version. */
     private final AtomicBoolean versionHintDue = new AtomicBoolean(true);
 
+    private final String embeddingApiVersion;
+
     public GeminiInteractionsProvider(AiSettings settings, JsonMapper json) {
+        this(settings, json, null);
+    }
+
+    /** @param embeddingApiVersion path version of the embeddings API (blank: {@code v1beta}, where Google serves it) */
+    public GeminiInteractionsProvider(AiSettings settings, JsonMapper json, String embeddingApiVersion) {
         this.settings = settings;
         this.http = new ProviderHttp(settings, json);
+        this.embeddingApiVersion = embeddingApiVersion == null || embeddingApiVersion.isBlank() ? "v1beta"
+                : embeddingApiVersion.trim();
+    }
+
+    @Override
+    public boolean supportsEmbeddings() {
+        return settings.embeddingModel() != null;
+    }
+
+    /**
+     * Gemini embeddings ({@code POST {baseUrl}/{version}/models/{model}:batchEmbedContents}, a separate API from
+     * Interactions): one request item per text, {@code {model: "models/<m>", content: {parts: [{text}]}}}, plus
+     * {@code outputDimensionality} when configured. {@code gemini-embedding-001} (and the older text-embedding
+     * models) take {@code taskType} RETRIEVAL_DOCUMENT or RETRIEVAL_QUERY; newer models take no task type but the
+     * documented text prefixes ({@code "task: search result | query: "} for questions,
+     * {@code "title: none | text: "} for documents). Vectors come from {@code embeddings[].values}.
+     */
+    @Override
+    public List<float[]> embed(List<String> texts, EmbeddingTask task, Integer dimensions) {
+        if (!supportsEmbeddings()) {
+            return AiProvider.super.embed(texts, task, dimensions);
+        }
+        JsonNode response = http.post(embeddingUrl(), headers(), embeddingBody(texts, task, dimensions));
+        float[][] ordered = new float[texts.size()][];
+        int i = 0;
+        for (JsonNode item : response.path("embeddings")) {
+            if (i >= ordered.length) {
+                throw AiException.providerFailed();
+            }
+            ordered[i++] = OpenAiCompatibleProvider.vector(item.path("values"));
+        }
+        return OpenAiCompatibleProvider.complete(ordered, texts.size(), i);
+    }
+
+    String embeddingUrl() {
+        return settings.baseUrl() + "/" + embeddingApiVersion + "/models/" + bareModel() + ":batchEmbedContents";
+    }
+
+    private String bareModel() {
+        String model = settings.embeddingModel();
+        return model.startsWith("models/") ? model.substring("models/".length()) : model;
+    }
+
+    /** Whether the model takes a {@code taskType} (older models) instead of text prefixes (gemini-embedding-2+). */
+    boolean usesTaskType() {
+        String model = bareModel();
+        return model.contains("embedding-001") || model.startsWith("text-embedding") || model.startsWith("embedding-");
+    }
+
+    Map<String, Object> embeddingBody(List<String> texts, EmbeddingTask task, Integer dimensions) {
+        boolean taskType = usesTaskType();
+        List<Map<String, Object>> requests = new java.util.ArrayList<>();
+        for (String text : texts) {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("model", "models/" + bareModel());
+            String content = taskType ? text : task == EmbeddingTask.QUERY ? "task: search result | query: " + text
+                    : "title: none | text: " + text;
+            request.put("content", Map.of("parts", List.of(Map.of("text", content))));
+            if (taskType) {
+                request.put("taskType", task == EmbeddingTask.QUERY ? "RETRIEVAL_QUERY" : "RETRIEVAL_DOCUMENT");
+            }
+            if (dimensions != null) {
+                request.put("outputDimensionality", dimensions);
+            }
+            requests.add(request);
+        }
+        return Map.of("requests", requests);
     }
 
     @Override

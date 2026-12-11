@@ -57,15 +57,18 @@ public final class RepairLoop {
         for (int round = 0; round <= request.repairRounds(); round++) {
             AiCompletion completion = ai.complete(request.actor(), request.feature(), new AiPrompt(request.system(),
                     messages, request.schemaName(), request.schema()), request.auditContext());
+            String feedback;
             if (completion.json() == null) {
                 lastUnreadable = true;
                 lastError = "Your answer did not contain a JSON object.";
+                feedback = lastError;
             } else {
                 try {
                     return new Outcome<>(interpreter.interpret(completion.json()), round);
                 } catch (Invalid e) {
                     lastUnreadable = false;
                     lastError = e.getMessage();
+                    feedback = lastError;
                 } catch (AiException e) {
                     throw e;
                 } catch (ApiException e) {
@@ -74,10 +77,11 @@ public final class RepairLoop {
                     }
                     lastUnreadable = false;
                     lastError = e.getMessage();
+                    feedback = RepairFeedback.describe(e, completion.json());
                 }
             }
             messages.add(AiMessage.assistant(PromptData.cap(completion.text(), MAX_ECHOED_ANSWER)));
-            messages.add(AiMessage.user("EasyBi could not use your answer: " + lastError
+            messages.add(AiMessage.user("EasyBi could not use your answer: " + feedback
                     + "\nCorrect it and answer again with the complete JSON object only."));
         }
         if (lastUnreadable) {

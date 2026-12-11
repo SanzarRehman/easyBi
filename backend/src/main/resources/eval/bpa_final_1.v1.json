@@ -1,0 +1,2080 @@
+{
+ "id": "bpa_final_1.v1",
+ "version": 1,
+ "name": "BPM workflow schema (bpa_final_1)",
+ "description": "Questions about the Flowable-style BPM workflow schema bpa_final_1: runtime and history of process instances, tasks, jobs, variables and identity links, deployments, the audit log, alerts, SLA clocks and integration calls. Result checks were read from the dev source on 2026-12-11 and assume that data.",
+ "schema": "bpa_final_1",
+ "questions": [
+  {
+   "id": "q01",
+   "question": "How many open user tasks are there?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "count"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task"
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "scalar": 45
+   }
+  },
+  {
+   "id": "q02",
+   "question": "How many open tasks are there per task name?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task"
+    ],
+    "dimensions": [
+     {
+      "column": "act_ru_task.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 24
+   }
+  },
+  {
+   "id": "q03",
+   "question": "How many process instances have been started in total?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "count"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "scalar": 136
+   }
+  },
+  {
+   "id": "q04",
+   "question": "Number of audit log entries by category",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.category"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 11,
+    "containsValues": [
+     "CONFIG",
+     "SECURITY"
+    ]
+   }
+  },
+  {
+   "id": "q05",
+   "question": "How many process definitions are deployed per category?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.category_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 5
+   }
+  },
+  {
+   "id": "q06",
+   "question": "Count the historic activity instances by activity type",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_actinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_actinst.act_type_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 13,
+    "containsValues": [
+     "serviceTask",
+     "417"
+    ]
+   }
+  },
+  {
+   "id": "q07",
+   "question": "How many integration calls were made per connector?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 21
+   }
+  },
+  {
+   "id": "q08",
+   "question": "What is the average duration in milliseconds of integration calls?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "average"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "measures": [
+     {
+      "column": "act_integration_call.duration_ms",
+      "aggregation": "AVG"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 1,
+    "scalar": 20.41,
+    "tolerance": 0.01
+   }
+  },
+  {
+   "id": "q09",
+   "question": "How many SLA clocks are in each status?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_sla_clock"
+    ],
+    "dimensions": [
+     {
+      "column": "act_sla_clock.status"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 5,
+    "containsValues": [
+     "MET",
+     "14"
+    ]
+   }
+  },
+  {
+   "id": "q10",
+   "question": "How many workflow versions are there per status?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_wf_version"
+    ],
+    "dimensions": [
+     {
+      "column": "act_wf_version.status"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 6,
+    "containsValues": [
+     "PUBLISHED",
+     "13"
+    ]
+   }
+  },
+  {
+   "id": "q11",
+   "question": "How many deployments are there?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "count"
+   ],
+   "expected": {
+    "tables": [
+     "act_re_deployment"
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "scalar": 66
+   }
+  },
+  {
+   "id": "q12",
+   "question": "How many runtime process variables exist per variable type?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_variable"
+    ],
+    "dimensions": [
+     {
+      "column": "act_ru_variable.type_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q13",
+   "question": "List the number of runtime identity links by link type",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_identitylink"
+    ],
+    "dimensions": [
+     {
+      "column": "act_ru_identitylink.type_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 3,
+    "containsValues": [
+     "candidate",
+     "62"
+    ]
+   }
+  },
+  {
+   "id": "q14",
+   "question": "What is the average duration of process instances?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "average"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "measures": [
+     {
+      "column": "act_hi_procinst.duration_",
+      "aggregation": "AVG"
+     }
+    ]
+   },
+   "result": {
+    "scalar": 2498.22,
+    "tolerance": 0.05
+   }
+  },
+  {
+   "id": "q15",
+   "question": "How many distinct users have started process instances?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "distinct"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "measures": [
+     {
+      "column": "act_hi_procinst.start_user_id_",
+      "aggregation": "COUNT_DISTINCT"
+     }
+    ]
+   },
+   "result": {
+    "scalar": 10
+   }
+  },
+  {
+   "id": "q16",
+   "question": "How many historic tasks does each assignee have?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_taskinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_taskinst.assignee_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q17",
+   "question": "Number of workflow definitions per module",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_wf_definition"
+    ],
+    "dimensions": [
+     {
+      "column": "act_wf_definition.module"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 2
+   }
+  },
+  {
+   "id": "q18",
+   "question": "What is the highest version of each process definition key?",
+   "difficulty": "EASY",
+   "categories": [
+    "single-table",
+    "max"
+   ],
+   "expected": {
+    "tables": [
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.key_"
+     }
+    ],
+    "measures": [
+     {
+      "column": "act_re_procdef.version_",
+      "aggregation": "MAX"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 62
+   }
+  },
+  {
+   "id": "q19",
+   "question": "How many open tasks are suspended?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task"
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_ru_task.suspension_state_",
+      "operator": "EQ",
+      "values": [
+       "2"
+      ]
+     }
+    ]
+   },
+   "result": {
+    "scalar": 3
+   }
+  },
+  {
+   "id": "q20",
+   "question": "How many open tasks have no assignee?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task"
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_ru_task.assignee_",
+      "operator": "IS_NULL"
+     }
+    ]
+   },
+   "result": {
+    "scalar": 37
+   }
+  },
+  {
+   "id": "q21",
+   "question": "How many process instances are still running (not ended)?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_hi_procinst.end_time_",
+      "operator": "IS_NULL"
+     }
+    ]
+   },
+   "result": {
+    "scalar": 58
+   }
+  },
+  {
+   "id": "q22",
+   "question": "How many completed historic tasks are there per assignee?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_taskinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_taskinst.assignee_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_hi_taskinst.state_",
+      "operator": "EQ",
+      "values": [
+       "completed"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q23",
+   "question": "How many integration calls failed with a technical error, per connector?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_integration_call.outcome",
+      "operator": "EQ",
+      "values": [
+       "TECHNICAL_ERROR"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q24",
+   "question": "Show the open critical alerts by rule name",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_alert"
+    ],
+    "dimensions": [
+     {
+      "column": "act_alert.rule_name"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_alert.severity",
+      "operator": "EQ",
+      "values": [
+       "CRITICAL"
+      ]
+     },
+     {
+      "column": "act_alert.status",
+      "operator": "EQ",
+      "values": [
+       "OPEN"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q25",
+   "question": "How many SECURITY audit log entries does each actor have?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.actor"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_audit_log.category",
+      "operator": "EQ",
+      "values": [
+       "SECURITY"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q26",
+   "question": "How many service task executions were recorded per activity name?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_actinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_actinst.act_name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_hi_actinst.act_type_",
+      "operator": "EQ",
+      "values": [
+       "serviceTask"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q27",
+   "question": "How many audit log entries were written in the last 30 days, per category?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter",
+    "relative-date"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.category"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_audit_log.occurred_at",
+      "operator": "RELATIVE_DATE",
+      "values": [
+       "LAST_30_DAYS"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q28",
+   "question": "How many historic tasks with a priority above 50 are there per task name?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "filter",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_taskinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_taskinst.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_hi_taskinst.priority_",
+      "operator": "GT",
+      "values": [
+       "50"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q29",
+   "question": "How many process instances were started per month?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_procinst.start_time_",
+      "timeGrain": "MONTH"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 1,
+    "containsValues": [
+     "136"
+    ]
+   }
+  },
+  {
+   "id": "q30",
+   "question": "Daily number of audit log entries",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.occurred_at",
+      "timeGrain": "DAY"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q31",
+   "question": "How many historic tasks ended each week?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_taskinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_taskinst.end_time_",
+      "timeGrain": "WEEK"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q32",
+   "question": "Integration calls per day with their average duration",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.occurred_at",
+      "timeGrain": "DAY"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     },
+     {
+      "column": "act_integration_call.duration_ms",
+      "aggregation": "AVG"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q33",
+   "question": "How many alerts were fired per day by severity?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "time-grain",
+    "group"
+   ],
+   "expected": {
+    "tables": [
+     "act_alert"
+    ],
+    "dimensions": [
+     {
+      "column": "act_alert.fired_at",
+      "timeGrain": "DAY"
+     },
+     {
+      "column": "act_alert.severity"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q34",
+   "question": "How many deployments were made per quarter?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_re_deployment"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_deployment.deploy_time_",
+      "timeGrain": "QUARTER"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q35",
+   "question": "Which 5 connectors have the most integration calls?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "top-n"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "topN": {
+     "n": 5,
+     "direction": "TOP"
+    }
+   },
+   "result": {
+    "rowCount": 5
+   }
+  },
+  {
+   "id": "q36",
+   "question": "Top 3 actors by number of audit log entries",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "top-n"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.actor"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "topN": {
+     "n": 3,
+     "direction": "TOP"
+    }
+   },
+   "result": {
+    "rowCount": 3
+   }
+  },
+  {
+   "id": "q37",
+   "question": "Which 10 activities took the longest on average?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "top-n"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_actinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_actinst.act_name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": "act_hi_actinst.duration_",
+      "aggregation": "AVG"
+     }
+    ],
+    "topN": {
+     "n": 10,
+     "direction": "TOP"
+    }
+   }
+  },
+  {
+   "id": "q38",
+   "question": "The 5 connectors with the lowest average call duration",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "top-n"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "measures": [
+     {
+      "column": "act_integration_call.duration_ms",
+      "aggregation": "AVG"
+     }
+    ],
+    "topN": {
+     "n": 5,
+     "direction": "BOTTOM"
+    }
+   },
+   "result": {
+    "rowCount": 5
+   }
+  },
+  {
+   "id": "q39",
+   "question": "Which actors have more than 10 audit log entries?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "having"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.actor"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "having": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "operator": "GT",
+      "values": [
+       "10"
+      ]
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 5
+   }
+  },
+  {
+   "id": "q40",
+   "question": "Which task names have more than one open task?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "having"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task"
+    ],
+    "dimensions": [
+     {
+      "column": "act_ru_task.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "having": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "operator": "GT",
+      "values": [
+       "1"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q41",
+   "question": "Connectors whose average call duration is above 50 ms",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "single-table",
+    "having"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "measures": [
+     {
+      "column": "act_integration_call.duration_ms",
+      "aggregation": "AVG"
+     }
+    ],
+    "having": [
+     {
+      "column": "act_integration_call.duration_ms",
+      "aggregation": "AVG",
+      "operator": "GT",
+      "values": [
+       "50"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q42",
+   "question": "How many open tasks are there per process definition name?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "join"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q43",
+   "question": "How many dead letter jobs are there per process definition key?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "join"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_deadletter_job",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.key_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 6
+   }
+  },
+  {
+   "id": "q44",
+   "question": "Number of active executions per process definition name",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "join",
+    "filter"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_execution",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_ru_execution.is_active_",
+      "operator": "EQ",
+      "values": [
+       "true"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q45",
+   "question": "How many models were created per deployment name?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "join"
+   ],
+   "expected": {
+    "tables": [
+     "act_re_model",
+     "act_re_deployment"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_deployment.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q46",
+   "question": "How many stored resources does each deployment have?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "join"
+   ],
+   "expected": {
+    "tables": [
+     "act_ge_bytearray",
+     "act_re_deployment"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_deployment.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q47",
+   "question": "How many open tasks are there per process definition version?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "join"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.version_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q48",
+   "question": "How many timer jobs are scheduled per process definition key?",
+   "difficulty": "MEDIUM",
+   "categories": [
+    "join"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_timer_job",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.key_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q49",
+   "question": "How many runtime variables does each process definition have?",
+   "difficulty": "HARD",
+   "categories": [
+    "join",
+    "multi-hop"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_variable",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q50",
+   "question": "How many candidate identity links do the open tasks of each process definition have?",
+   "difficulty": "HARD",
+   "categories": [
+    "join",
+    "multi-hop",
+    "filter"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_identitylink",
+     "act_ru_task",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_ru_identitylink.type_",
+      "operator": "EQ",
+      "values": [
+       "candidate"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q51",
+   "question": "How many event subscriptions does each process definition have?",
+   "difficulty": "HARD",
+   "categories": [
+    "join",
+    "multi-hop"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_event_subscr",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q52",
+   "question": "Count the distinct candidate groups per task name and process definition key",
+   "difficulty": "HARD",
+   "categories": [
+    "join",
+    "multi-hop",
+    "distinct"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_identitylink",
+     "act_ru_task",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_ru_task.name_"
+     },
+     {
+      "column": "act_re_procdef.key_"
+     }
+    ],
+    "measures": [
+     {
+      "column": "act_ru_identitylink.group_id_",
+      "aggregation": "COUNT_DISTINCT"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q53",
+   "question": "Which process definition keys have more than 2 dead letter jobs?",
+   "difficulty": "HARD",
+   "categories": [
+    "join",
+    "having"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_deadletter_job",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.key_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "having": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "operator": "GT",
+      "values": [
+       "2"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q54",
+   "question": "Top 3 task names per process definition by number of open tasks",
+   "difficulty": "HARD",
+   "categories": [
+    "join",
+    "top-n",
+    "per-group"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_task",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.name_"
+     },
+     {
+      "column": "act_ru_task.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "topN": {
+     "n": 3,
+     "direction": "TOP",
+     "perGroup": true
+    }
+   }
+  },
+  {
+   "id": "q55",
+   "question": "What share of audit log entries does each category have?",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "modifier",
+    "percent-of-total"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.category"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "PERCENT_OF_TOTAL"
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 11
+   }
+  },
+  {
+   "id": "q56",
+   "question": "Running total of process instances started per day",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "modifier",
+    "running-total",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_procinst.start_time_",
+      "timeGrain": "DAY"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "RUNNING_TOTAL"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q57",
+   "question": "Rank the connectors by number of integration calls",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "modifier",
+    "rank"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "RANK"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q58",
+   "question": "Daily audit log entries and the difference from the previous day",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "modifier",
+    "previous-period",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_audit_log"
+    ],
+    "dimensions": [
+     {
+      "column": "act_audit_log.occurred_at",
+      "timeGrain": "DAY"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     },
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "PREVIOUS_PERIOD_DIFFERENCE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q59",
+   "question": "7-day moving average of integration calls per day",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "modifier",
+    "moving-average",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.occurred_at",
+      "timeGrain": "DAY"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "MOVING_AVERAGE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q60",
+   "question": "Month-over-month percent change in completed historic tasks",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "modifier",
+    "previous-period",
+    "time-grain",
+    "filter"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_taskinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_taskinst.end_time_",
+      "timeGrain": "MONTH"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "PREVIOUS_PERIOD_PERCENT_CHANGE"
+     }
+    ],
+    "filters": [
+     {
+      "column": "act_hi_taskinst.state_",
+      "operator": "EQ",
+      "values": [
+       "completed"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q61",
+   "question": "Monthly running total of deployments",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "modifier",
+    "running-total",
+    "time-grain"
+   ],
+   "expected": {
+    "tables": [
+     "act_re_deployment"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_deployment.deploy_time_",
+      "timeGrain": "MONTH"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "RUNNING_TOTAL"
+     }
+    ]
+   }
+  },
+  {
+   "id": "q62",
+   "question": "Top 5 process definitions by number of runtime variables, with their share of all variables",
+   "difficulty": "HARD",
+   "categories": [
+    "join",
+    "multi-hop",
+    "top-n",
+    "modifier",
+    "percent-of-total"
+   ],
+   "expected": {
+    "tables": [
+     "act_ru_variable",
+     "act_re_procdef"
+    ],
+    "dimensions": [
+     {
+      "column": "act_re_procdef.name_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     },
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "modifier": "PERCENT_OF_TOTAL"
+     }
+    ],
+    "topN": {
+     "n": 5,
+     "direction": "TOP"
+    }
+   }
+  },
+  {
+   "id": "q63",
+   "question": "What is the average process instance duration in minutes?",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "calculated"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "measures": [
+     {
+      "column": "act_hi_procinst.duration_",
+      "aggregation": "AVG"
+     }
+    ],
+    "calculated": [
+     {
+      "columns": [
+       "act_hi_procinst.duration_"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q64",
+   "question": "What percentage of integration calls succeeded, per connector?",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "calculated",
+    "ratio"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "calculated": [
+     {
+      "columns": [
+       "act_integration_call.outcome"
+      ],
+      "aggregate": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "q65",
+   "question": "Average historic task duration in hours per assignee",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "calculated"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_taskinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_taskinst.assignee_"
+     }
+    ],
+    "measures": [
+     {
+      "column": "act_hi_taskinst.duration_",
+      "aggregation": "AVG"
+     }
+    ],
+    "calculated": [
+     {
+      "columns": [
+       "act_hi_taskinst.duration_"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "q66",
+   "question": "On average, how many days pass between the start and the end of a process instance, per process definition?",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "calculated",
+    "date-difference"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_procinst.proc_def_id_"
+     }
+    ],
+    "calculated": [
+     {
+      "columns": [
+       "act_hi_procinst.start_time_",
+       "act_hi_procinst.end_time_"
+      ],
+      "aggregate": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "q67",
+   "question": "Count process instances labelled as running or finished",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "calculated",
+    "case"
+   ],
+   "expected": {
+    "tables": [
+     "act_hi_procinst"
+    ],
+    "dimensions": [
+     {
+      "column": "act_hi_procinst.end_time_"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "calculated": [
+     {
+      "columns": [
+       "act_hi_procinst.end_time_"
+      ],
+      "aggregate": false
+     }
+    ]
+   },
+   "result": {
+    "rowCount": 2,
+    "containsValues": [
+     "58",
+     "78"
+    ]
+   }
+  },
+  {
+   "id": "q68",
+   "question": "Ratio of failed to total integration calls per connector, only for connectors with at least 3 calls",
+   "difficulty": "HARD",
+   "categories": [
+    "single-table",
+    "calculated",
+    "ratio",
+    "having"
+   ],
+   "expected": {
+    "tables": [
+     "act_integration_call"
+    ],
+    "dimensions": [
+     {
+      "column": "act_integration_call.connector_key"
+     }
+    ],
+    "measures": [
+     {
+      "column": null,
+      "aggregation": "COUNT"
+     }
+    ],
+    "having": [
+     {
+      "column": null,
+      "aggregation": "COUNT",
+      "operator": "GTE",
+      "values": [
+       "3"
+      ]
+     }
+    ],
+    "calculated": [
+     {
+      "columns": [
+       "act_integration_call.outcome"
+      ],
+      "aggregate": true
+     }
+    ]
+   }
+  }
+ ]
+}

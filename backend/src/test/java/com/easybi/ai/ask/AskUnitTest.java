@@ -96,7 +96,7 @@ class AskUnitTest {
     void queryAnswersAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null, null, null);
+                json, null, null, null, null);
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"datasetId": 99, "dimensions": [{"field": "d", "timeGrain": ""}, {"field": "e", "timeGrain": "NONE"}],
                  "measures": [{"field": "", "aggregation": "COUNT"}], "filters": [], "limit": 0}"""));
@@ -107,6 +107,59 @@ class AskUnitTest {
         assertThatThrownBy(() -> service.parseQuery(json.readTree("{\"measures\": [{\"aggregation\": \"MEDIAN\"}]}")))
                 .isInstanceOf(RepairLoop.Invalid.class).hasMessageContaining("query format");
         assertThatThrownBy(() -> service.parseQuery(json.readTree("[]"))).isInstanceOf(RepairLoop.Invalid.class);
+    }
+
+    @Test
+    void newConstructsAreTidiedBeforeReading() {
+        AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
+                json, null, null, null, null);
+        QueryDefinition q = service.parseQuery(json.readTree("""
+                {"measures": [{"field": "rev", "aggregation": "NONE", "modifier": {"type": "NONE"}},
+                              {"field": "amount", "aggregation": "SUM", "modifier": null},
+                              {"field": "amount", "aggregation": "SUM", "modifier": ""},
+                              {"field": "amount", "aggregation": "SUM",
+                               "modifier": {"type": "RUNNING_TOTAL", "along": "month"}}],
+                 "calculatedFields": null, "sort": null,
+                 "having": [{"field": "amount", "aggregation": "", "operator": "GT", "values": [5]}],
+                 "topN": {"field": "amount", "aggregation": "NONE", "n": 3, "direction": "TOP"}}"""));
+        assertThat(q.measures().get(0).aggregation()).isNull();
+        assertThat(q.measures().get(0).modifier()).isNull();
+        assertThat(q.measures().get(1).modifier()).isNull();
+        assertThat(q.measures().get(2).modifier()).isNull();
+        assertThat(q.measures().get(3).modifier().type()).isEqualTo(QueryDefinition.ModifierType.RUNNING_TOTAL);
+        assertThat(q.having().getFirst().aggregation()).isNull();
+        assertThat(q.topN().aggregation()).isNull();
+        assertThat(q.topN().n()).isEqualTo(3);
+    }
+
+    @Test
+    void datasetsAreFusedByWordsAndMeaning() {
+        Dataset a = ds(1, "a");
+        Dataset b = ds(2, "b");
+        Dataset c = ds(3, "c");
+        Dataset d = ds(4, "d");
+        var retrieval = com.easybi.ai.embedding.RetrievalProperties.defaults();
+        List<Dataset> words = AskService.fuseDatasets(List.of(a, b, c, d), Map.of(1L, 0, 2L, 4, 3L, 1, 4L, 0),
+                Map.of(), retrieval, 5);
+        assertThat(words).extracting(Dataset::id).containsExactly(2L, 3L);
+        List<Dataset> both = AskService.fuseDatasets(List.of(a, b, c, d), Map.of(1L, 0, 2L, 4, 3L, 1, 4L, 0),
+                Map.of(3L, 0.9, 4L, 0.8, 1L, 0.2), retrieval, 2);
+        assertThat(both).extracting(Dataset::id).containsExactly(3L, 2L);
+    }
+
+    private static Dataset ds(long id, String name) {
+        return new Dataset(id, 1, name, null, Status.PUBLISHED, 1, List.of(), List.of(), "a", null, "a", null, null,
+                null);
+    }
+
+    @Test
+    void theQuerySchemaTeachesTheNewConstructs() {
+        String schema = json.writeValueAsString(AskPrompts.QUERY_SCHEMA);
+        assertThat(schema).contains("calculatedFields", "having", "topN", "modifier", "PERCENT_OF_TOTAL", "BOTTOM");
+        assertThat(AskService.PROMPT_VERSION).isEqualTo(AskPrompts.VERSION).isEqualTo("ask-2");
+        assertThat(AskPrompts.datasetSystem(java.time.LocalDate.of(2026, 1, 2)))
+                .contains("topN").contains("having").contains("__");
     }
 
     @Test

@@ -74,27 +74,62 @@ public class OpenAiCompatibleProvider implements AiProvider {
         return settings.embeddingModel() != null;
     }
 
-    /** {@code POST {baseUrl}/embeddings} with {@code model} and {@code input}; vectors from {@code data[].embedding}. */
+    /**
+     * {@code POST {baseUrl}/embeddings} with {@code model}, {@code input} and, when configured, {@code dimensions}
+     * (OpenAI text-embedding-3 models shorten their vectors; other servers may not support it). Vectors come from
+     * {@code data[].embedding}, put in order by {@code data[].index} when present. The task makes no difference here.
+     */
     @Override
-    public List<float[]> embed(List<String> texts) {
+    public List<float[]> embed(List<String> texts, EmbeddingTask task, Integer dimensions) {
         if (!supportsEmbeddings()) {
-            return AiProvider.super.embed(texts);
+            return AiProvider.super.embed(texts, task, dimensions);
         }
-        JsonNode response = http.post(settings.baseUrl() + "/embeddings", headers(),
-                Map.of("model", settings.embeddingModel(), "input", texts));
-        List<float[]> vectors = new ArrayList<>();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", settings.embeddingModel());
+        body.put("input", texts);
+        if (dimensions != null) {
+            body.put("dimensions", dimensions);
+        }
+        JsonNode response = http.post(settings.baseUrl() + "/embeddings", headers(), body);
+        float[][] ordered = new float[texts.size()][];
+        int position = 0;
         for (JsonNode item : response.path("data")) {
-            JsonNode values = item.path("embedding");
-            float[] vector = new float[values.size()];
-            for (int i = 0; i < vector.length; i++) {
-                vector[i] = (float) values.get(i).asDouble();
+            int index = item.path("index").isNumber() ? item.path("index").asInt() : position;
+            position++;
+            if (index < 0 || index >= ordered.length) {
+                throw AiException.providerFailed();
             }
-            vectors.add(vector);
+            ordered[index] = vector(item.path("embedding"));
         }
-        if (vectors.size() != texts.size()) {
+        return complete(ordered, texts.size(), position);
+    }
+
+    /** The vectors when there is exactly one, non-empty, per text; a provider failure otherwise. */
+    static List<float[]> complete(float[][] ordered, int expected, int received) {
+        if (received != expected) {
             throw AiException.providerFailed();
         }
-        return vectors;
+        for (float[] v : ordered) {
+            if (v == null || v.length == 0) {
+                throw AiException.providerFailed();
+            }
+        }
+        return List.of(ordered);
+    }
+
+    /** The numbers of a JSON array as a vector; anything else is a provider failure. */
+    static float[] vector(JsonNode values) {
+        if (!values.isArray()) {
+            throw AiException.providerFailed();
+        }
+        float[] vector = new float[values.size()];
+        for (int i = 0; i < vector.length; i++) {
+            if (!values.get(i).isNumber()) {
+                throw AiException.providerFailed();
+            }
+            vector[i] = (float) values.get(i).asDouble();
+        }
+        return vector;
     }
 
     private Map<String, String> headers() {

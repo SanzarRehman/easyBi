@@ -253,6 +253,66 @@ class GeminiInteractionsProviderTest {
         assertThatThrownBy(() -> provider.embed(List.of("x"))).isInstanceOf(AiException.class);
     }
 
+    private GeminiInteractionsProvider embedder(String model, String version) {
+        AiSettings settings = AiSettings.resolve(true, AiProviderType.GEMINI, stub.baseUrl(), "g-secret-key",
+                "gemini-test", model, 5, 512, null, null, null, null, null, null);
+        return version == null ? new GeminiInteractionsProvider(settings, json)
+                : new GeminiInteractionsProvider(settings, json, version);
+    }
+
+    @Test
+    void embeddingsUseBatchEmbedContentsWithTaskPrefixesForEmbedding2() {
+        GeminiInteractionsProvider provider = embedder("models/gemini-embedding-2", null);
+        assertThat(provider.supportsEmbeddings()).isTrue();
+        stub.enqueue(Reply.ok("{\"embeddings\":[{\"values\":[0.1,0.2]},{\"values\":[0.3,0.4]}]}"));
+        List<float[]> vectors = provider.embed(List.of("orders", "sales"), EmbeddingTask.DOCUMENT, 768);
+        assertThat(vectors).hasSize(2);
+        assertThat(vectors.get(1)[0]).isEqualTo(0.3f);
+        StubAiServer.Received request = stub.received().getLast();
+        assertThat(request.path()).isEqualTo("/v1beta/models/gemini-embedding-2:batchEmbedContents");
+        assertThat(request.header("x-goog-api-key")).isEqualTo("g-secret-key");
+        assertThat(request.query()).isNull();
+        JsonNode first = json.readTree(request.body()).get("requests").get(0);
+        assertThat(first.get("model").asString()).isEqualTo("models/gemini-embedding-2");
+        assertThat(first.get("content").get("parts").get(0).get("text").asString())
+                .isEqualTo("title: none | text: orders");
+        assertThat(first.has("taskType")).isFalse();
+        assertThat(first.get("outputDimensionality").asInt()).isEqualTo(768);
+
+        stub.enqueue(Reply.ok("{\"embeddings\":[{\"values\":[0.5]}]}"));
+        provider.embed(List.of("how many orders"), EmbeddingTask.QUERY, null);
+        JsonNode query = json.readTree(stub.received().getLast().body()).get("requests").get(0);
+        assertThat(query.get("content").get("parts").get(0).get("text").asString())
+                .isEqualTo("task: search result | query: how many orders");
+        assertThat(query.has("outputDimensionality")).isFalse();
+    }
+
+    @Test
+    void olderEmbeddingModelsUseTaskTypesAndTheConfiguredVersion() {
+        GeminiInteractionsProvider provider = embedder("gemini-embedding-001", "v1");
+        stub.enqueue(Reply.ok("{\"embeddings\":[{\"values\":[0.1]}]}"));
+        provider.embed(List.of("q"), EmbeddingTask.QUERY, null);
+        StubAiServer.Received request = stub.received().getLast();
+        assertThat(request.path()).isEqualTo("/v1/models/gemini-embedding-001:batchEmbedContents");
+        JsonNode first = json.readTree(request.body()).get("requests").get(0);
+        assertThat(first.get("taskType").asString()).isEqualTo("RETRIEVAL_QUERY");
+        assertThat(first.get("content").get("parts").get(0).get("text").asString()).isEqualTo("q");
+        stub.enqueue(Reply.ok("{\"embeddings\":[{\"values\":[0.1]}]}"));
+        provider.embed(List.of("d"));
+        assertThat(json.readTree(stub.received().getLast().body()).get("requests").get(0).get("taskType")
+                .asString()).isEqualTo("RETRIEVAL_DOCUMENT");
+        assertThat(embedder("text-embedding-004", null).usesTaskType()).isTrue();
+        assertThat(embedder("embedding-001", null).usesTaskType()).isTrue();
+
+        stub.enqueue(Reply.ok("{\"embeddings\":[{\"values\":[0.1]},{\"values\":[0.2]}]}"));
+        assertThatThrownBy(() -> provider.embed(List.of("one"))).isInstanceOf(AiException.class);
+        stub.enqueue(Reply.ok("{\"embeddings\":[]}"));
+        assertThatThrownBy(() -> provider.embed(List.of("one"))).isInstanceOf(AiException.class);
+        stub.enqueue(Reply.status(401, "{\"error\":{\"code\":401}}"));
+        assertThatThrownBy(() -> provider.embed(List.of("one"))).isInstanceOfSatisfying(AiException.class,
+                e -> assertThat(e.getMessage()).doesNotContain("g-secret"));
+    }
+
     /** Collects WARN-and-above messages of one logger while open. */
     static final class LogCapture implements AutoCloseable {
         private final Logger logger;

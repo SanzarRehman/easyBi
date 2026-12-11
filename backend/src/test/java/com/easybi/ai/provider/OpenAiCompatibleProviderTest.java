@@ -181,6 +181,28 @@ class OpenAiCompatibleProviderTest {
     }
 
     @Test
+    void embeddingsAskForDimensionsAndAreOrderedByIndex() {
+        stub.enqueue(Reply.ok("{\"data\":[{\"index\":1,\"embedding\":[0.3,0.4]},{\"index\":0,\"embedding\":[0.1,0.2]}]}"));
+        OpenAiCompatibleProvider provider = provider(AiProviderType.OPENAI_COMPATIBLE, null, null, null, 5);
+        List<float[]> vectors = provider.embed(List.of("a", "b"), EmbeddingTask.QUERY, 2);
+        assertThat(vectors.get(0)[0]).isEqualTo(0.1f);
+        assertThat(vectors.get(1)[1]).isEqualTo(0.4f);
+        assertThat(lastBody().get("dimensions").asInt()).isEqualTo(2);
+
+        stub.enqueue(Reply.ok("{\"data\":[{\"index\":5,\"embedding\":[0.1]}]}"));
+        assertThatThrownBy(() -> provider.embed(List.of("a"))).isInstanceOf(AiException.class);
+        stub.enqueue(Reply.ok("{\"data\":[{\"embedding\":\"nope\"}]}"));
+        assertThatThrownBy(() -> provider.embed(List.of("a"))).isInstanceOf(AiException.class);
+        stub.enqueue(Reply.ok("{\"data\":[{\"embedding\":[\"x\"]}]}"));
+        assertThatThrownBy(() -> provider.embed(List.of("a"))).isInstanceOf(AiException.class);
+        stub.enqueue(Reply.ok("{\"data\":[{\"index\":0,\"embedding\":[]}]}"));
+        assertThatThrownBy(() -> provider.embed(List.of("a"))).isInstanceOf(AiException.class);
+        stub.enqueue(Reply.ok("{\"data\":[{\"index\":0,\"embedding\":[1]},{\"index\":0,\"embedding\":[2]}]}"));
+        assertThatThrownBy(() -> provider.embed(List.of("a", "b"))).isInstanceOf(AiException.class);
+        assertThat(lastBody().has("dimensions")).isFalse();
+    }
+
+    @Test
     void ioFailuresAreClassified() {
         assertThat(ProviderHttp.forIoFailure(new RuntimeException(new java.net.ConnectException("x"))).reason())
                 .isEqualTo("PROVIDER_UNREACHABLE");
