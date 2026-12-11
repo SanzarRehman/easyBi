@@ -33,6 +33,8 @@ describe('graph API services', () => {
       req.flush({ items: [], page: 2, size: 100, total: 0 });
       api.list().subscribe();
       expectRequest('GET', '/api/relationships?page=0&size=50').flush({ items: [], page: 0, size: 50, total: 0 });
+      api.list({ state: 'ALL', q: '  task ' }).subscribe();
+      expectRequest('GET', '/api/relationships?state=ALL&q=task&page=0&size=50').flush({ items: [], page: 0, size: 50, total: 0 });
     });
 
     it('reads the pending count from one tiny page', () => {
@@ -131,6 +133,8 @@ describe('graph API services', () => {
       expect(id).toBe(7);
       api.jobs().subscribe();
       expectRequest('GET', '/api/profiles/jobs?limit=20').flush([]);
+      api.jobs(5, 21).subscribe();
+      expectRequest('GET', '/api/profiles/jobs?limit=5&tableId=21').flush([]);
       api.job(7).subscribe();
       expectRequest('GET', '/api/profiles/jobs/7').flush({});
       api.table(21).subscribe();

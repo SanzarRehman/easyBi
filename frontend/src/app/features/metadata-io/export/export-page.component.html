@@ -103,7 +103,7 @@
       @if (workspaces.error()) {
         <eb-error-state [error]="workspaces.error()" title="Could not load your spaces" (retry)="workspaces.reload()" />
       }
-      <eb-bundle-export [workspaces]="workspaces.value() ?? []" [canExportAccess]="canExportAccess()" [busy]="busy() === 'BUNDLE'" (export)="exportBundle($event)" />
+      <eb-bundle-export [workspaces]="workspaces.value() ?? []" [canExportAccess]="canExportAccess()" [canExportVirtualTables]="canExportVirtualTables()" [busy]="busy() === 'BUNDLE'" (export)="exportBundle($event)" />
       @if (errors().BUNDLE; as message) {
         <div class="eb-banner eb-banner--danger" role="alert" data-test="export-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
       }

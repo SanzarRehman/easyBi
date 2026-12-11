@@ -64,7 +64,10 @@ export interface RelationshipPage {
 }
 
 export interface RelationshipQuery {
-  state?: RelState | null;
+  /** `ALL` lists every state (the default without a state is every state too). */
+  state?: RelState | 'ALL' | null;
+  /** Search on schema.table and column names. */
+  q?: string | null;
   method?: RelMethod | null;
   tableId?: number | null;
   schemaId?: number | null;
@@ -224,6 +227,8 @@ export type FailedStatusFilter = 'FAILED' | 'RESOLVED' | 'ALL';
 
 export interface FailedObject {
   id: number;
+  /** The connection to retry on (wave 7b). */
+  connectionId: number;
   connectionKey: string;
   canonicalId: string;
   objectType: 'SCHEMA' | 'TABLE' | 'VIEW';

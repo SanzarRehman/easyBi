@@ -69,8 +69,15 @@ export interface ImportOptions {
 
 export type ImportEvent = { kind: 'progress'; loaded: number; total: number | null } | { kind: 'done'; job: ImportJob };
 
-export type BundleSection = 'GLOSSARY' | 'WORKSPACES' | 'DATASETS' | 'REPORTS' | 'DASHBOARDS' | 'ACCESS';
-export const BUNDLE_SECTIONS: readonly BundleSection[] = ['GLOSSARY', 'WORKSPACES', 'DATASETS', 'REPORTS', 'DASHBOARDS', 'ACCESS'];
+export type BundleSection = 'GLOSSARY' | 'VIRTUAL_TABLES' | 'WORKSPACES' | 'DATASETS' | 'REPORTS' | 'DASHBOARDS' | 'ACCESS';
+export const BUNDLE_SECTIONS: readonly BundleSection[] = ['GLOSSARY', 'VIRTUAL_TABLES', 'WORKSPACES', 'DATASETS', 'REPORTS', 'DASHBOARDS', 'ACCESS'];
+
+/** GET /api/metadata/imports/limits (importers): the configured upload and row limits. */
+export interface ImportLimits {
+  maxImportMb: number;
+  maxImportRows: number;
+  maxExportRows: number;
+}
 
 export type RelationshipExportState = 'VERIFIED' | 'PENDING_REVIEW' | 'INFERRED' | 'REJECTED' | 'ALL';
 

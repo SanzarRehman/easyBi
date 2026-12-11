@@ -6,12 +6,12 @@ import { MetadataIoApi } from '@core/api/metadata-io-api.service';
 import { BundleExportRequest, DownloadedFile, MetadataArtifact, RelationshipExportState } from '@core/api/metadata-io-models';
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { AuthService } from '@core/auth/auth.service';
-import { ACCESS_EXPORTERS, METADATA_IMPORTERS, importRoles } from '@core/metadata/metadata-roles';
+import { ACCESS_EXPORTERS, METADATA_IMPORTERS, VIRTUAL_TABLE_EXPORTERS, importRoles } from '@core/metadata/metadata-roles';
 import { ToastService } from '@core/notify/toast.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { ErrorStateComponent } from '@shared/components/states/error-state.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
-import { Observable, catchError, map, of, switchMap, throwError } from 'rxjs';
+import { Observable, catchError, of, switchMap, throwError } from 'rxjs';
 import { ARTIFACT_META, artifactParam, exportErrorMessage } from '../metadata-meta';
 import { SAVE_FILE } from '../save-file';
 import { BundleExportComponent } from './bundle-export.component';
@@ -54,6 +54,7 @@ export class ExportPageComponent implements AfterViewInit {
   protected readonly workspaces = rxResource({ loader: () => this.workspaceApi.list() });
   protected readonly connections = computed(() => connectionOptions(this.schemas.value() ?? []));
   protected readonly canExportAccess = computed(() => this.auth.hasAnyRole(ACCESS_EXPORTERS));
+  protected readonly canExportVirtualTables = computed(() => this.auth.hasAnyRole(VIRTUAL_TABLE_EXPORTERS));
   protected readonly canImport = computed(() => this.auth.hasAnyRole(METADATA_IMPORTERS));
   protected readonly canBundleImport = computed(() => this.auth.hasAnyRole(importRoles('BUNDLE')));
 
@@ -64,8 +65,6 @@ export class ExportPageComponent implements AfterViewInit {
 
   protected readonly busy = signal<MetadataArtifact | null>(null);
   protected readonly errors = signal<Partial<Record<MetadataArtifact, string>>>({});
-
-  private readonly keys = new Map<number, string>();
 
   ngAfterViewInit(): void {
     const target = this.artifact();
@@ -104,18 +103,10 @@ export class ExportPageComponent implements AfterViewInit {
     this.relState.set((RELATIONSHIP_STATES.find((s) => s.value === value)?.value ?? 'VERIFIED') as RelationshipExportState);
   }
 
-  /** The connection's key (exports refer to connections by key), from its latest scan. */
+  /** The connection's key (exports refer to connections by key), as the catalog schemas give it. */
   private keyOf(connectionId: number): Observable<string> {
-    const known = this.keys.get(connectionId);
-    if (known) return of(known);
-    return this.catalog.scans(1, connectionId).pipe(
-      map((jobs) => jobs.find((j) => j.connectionKey)?.connectionKey ?? null),
-      switchMap((key) => {
-        if (!key) return throwError(() => new Error('This connection has not been scanned yet, so it has no catalog to export.'));
-        this.keys.set(connectionId, key);
-        return of(key);
-      }),
-    );
+    const key = this.connections().find((c) => c.id === connectionId)?.key;
+    return key ? of(key) : throwError(() => new Error('This connection has no catalog to export yet.'));
   }
 
   private run(artifact: MetadataArtifact, download: Observable<DownloadedFile>): void {

@@ -1,6 +1,5 @@
 import { ComponentFixture, TestBed, fakeAsync, flush } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { ConnectionApi } from '@core/api/connection-api.service';
 import { GraphApi } from '@core/api/graph-api.service';
 import { Role } from '@core/api/models';
 import { AuthService } from '@core/auth/auth.service';
@@ -15,14 +14,13 @@ describe('FailedObjectsComponent', () => {
   let fixture: ComponentFixture<FailedObjectsComponent>;
   let el: HTMLElement;
   let api: { failedObjects: jasmine.Spy; retryFailed: jasmine.Spy };
-  let connections: { list: jasmine.Spy };
   let toast: jasmine.SpyObj<ToastService>;
   let retried: number[];
 
   const objects = [
     failed(),
     failed({ id: 2, objectType: 'VIEW', name: 'v_secret', stage: 'VIEW_DEFINITION', reason: null, lastFailedScanId: null }),
-    failed({ id: 3, connectionKey: 'sales', objectType: 'SCHEMA', schema: 'hr', name: null, stage: 'SCHEMA_ACCESS' }),
+    failed({ id: 3, connectionId: 2, connectionKey: 'sales', objectType: 'SCHEMA', schema: 'hr', name: null, stage: 'SCHEMA_ACCESS' }),
     failed({ id: 4, status: 'RESOLVED', resolvedAt: '2026-12-11T09:00:00Z' }),
   ];
 
@@ -31,13 +29,11 @@ describe('FailedObjectsComponent', () => {
       failedObjects: jasmine.createSpy('failedObjects').and.returnValue(of(objects)),
       retryFailed: jasmine.createSpy('retryFailed').and.callFake((id: number, ids: number[] | null) => of({ id: 40 + id, objects: ids?.length ?? 2 })),
     };
-    connections = { list: jasmine.createSpy('list').and.returnValue(of([{ id: 1, key: 'primary' }, { id: 2, key: 'sales' }])) };
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error']);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: GraphApi, useValue: api },
-        { provide: ConnectionApi, useValue: connections },
         { provide: AuthService, useValue: shellAuth(roles) },
         { provide: ToastService, useValue: toast },
       ],
@@ -59,8 +55,8 @@ describe('FailedObjectsComponent', () => {
 
   it('groups ids by connection', () => {
     expect([...groupByConnection(objects)]).toEqual([
-      ['primary', [1, 2, 4]],
-      ['sales', [3]],
+      [1, { key: 'primary', ids: [1, 2, 4] }],
+      [2, { key: 'sales', ids: [3] }],
     ]);
   });
 
@@ -94,7 +90,6 @@ describe('FailedObjectsComponent', () => {
     expect(q('[data-test="retry-selected"]').textContent).toContain('(1)');
     q<HTMLButtonElement>('[data-test="retry-selected"]').click();
     settle();
-    expect(connections.list).not.toHaveBeenCalled();
     expect(api.retryFailed).toHaveBeenCalledWith(1, [2], { silent: true });
     expect(toast.success).toHaveBeenCalledWith('Retrying 1 object. The scan history shows the progress.', 'Retry started');
 
@@ -113,13 +108,12 @@ describe('FailedObjectsComponent', () => {
     expect(q<HTMLButtonElement>('[data-test="retry-selected"]').disabled).toBeTrue();
   }));
 
-  it('cannot retry a connection it cannot find', fakeAsync(() => {
-    setup();
-    connections.list.and.returnValue(throwError(() => new ApiError(403, 'x')));
+  it('retries on the connection id each failure carries, without looking connections up', fakeAsync(() => {
+    setup(['DATA_ADMIN'], 2);
     q<HTMLButtonElement>('[data-test="retry-all"]').click();
     settle();
-    expect(api.retryFailed).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith('Connection “primary” not found', 'Could not retry on primary');
+    expect(api.retryFailed).toHaveBeenCalledWith(1, null, { silent: true });
+    expect(api.retryFailed).toHaveBeenCalledWith(2, null, { silent: true });
   }));
 
   it('readers see the list without retry; resolved ones on request; empty and error states', fakeAsync(() => {

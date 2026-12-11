@@ -34,6 +34,7 @@ export class RelationshipApi {
         state: query.state,
         method: query.method,
         tableId: query.tableId,
+        q: query.q?.trim() || null,
         schemaId: query.schemaId,
         connectionId: query.connectionId,
         minConfidence: query.minConfidence,
@@ -154,8 +155,9 @@ export class ProfileApi {
     return this.http.post<IdResponse>('/api/profiles/jobs', target, { context: writeContext(options) }).pipe(map((r) => r.id));
   }
 
-  jobs(limit = 20): Observable<ProfileJob[]> {
-    return this.http.get<ProfileJob[]>('/api/profiles/jobs', { params: params({ limit }), context: readContext() });
+  /** Latest jobs, newest first; `tableId` keeps one table's jobs. */
+  jobs(limit = 20, tableId: number | null = null): Observable<ProfileJob[]> {
+    return this.http.get<ProfileJob[]>('/api/profiles/jobs', { params: params({ limit, tableId }), context: readContext() });
   }
 
   job(id: number): Observable<ProfileJob> {

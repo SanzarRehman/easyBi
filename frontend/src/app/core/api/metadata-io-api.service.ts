@@ -8,6 +8,7 @@ import {
   ImportEvent,
   ImportJob,
   ImportJobSummary,
+  ImportLimits,
   ImportOptions,
   MetadataArtifact,
   RelationshipExportState,
@@ -116,6 +117,11 @@ export class MetadataIoApi {
       params: params({ artifact: query.artifact, page: query.page ?? 0, size: query.size ?? 20 }),
       context: readContext(),
     });
+  }
+
+  /** The configured limits (importers only). */
+  limits(): Observable<ImportLimits> {
+    return this.http.get<ImportLimits>(`${BASE}/imports/limits`, { context: readContext() });
   }
 
   importJob(id: number): Observable<ImportJob> {

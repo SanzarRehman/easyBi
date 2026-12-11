@@ -7,7 +7,8 @@ import { importRoles } from '@core/metadata/metadata-roles';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { BytesPipe, CountPipe } from '@shared/pipes/format.pipes';
-import { Subscription } from 'rxjs';
+import { Subscription, catchError, of } from 'rxjs';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { ARTIFACT_META, DEFAULT_MAX_IMPORT_MB, DEFAULT_MAX_IMPORT_ROWS, artifactParam, blockingRows, countsSentence, importErrorMessage, nothingToChange } from '../metadata-meta';
 import { PlanTableComponent } from '../plan/plan-table.component';
 import {
@@ -53,8 +54,10 @@ export class ImportWizardComponent {
 
   protected readonly meta = ARTIFACT_META;
   protected readonly steps = WIZARD_STEPS;
-  protected readonly maxMb = DEFAULT_MAX_IMPORT_MB;
-  protected readonly maxRows = DEFAULT_MAX_IMPORT_ROWS;
+  /** The configured limits; the server defaults until they load (or when they cannot be read). */
+  private readonly limits = toSignal(this.api.limits().pipe(catchError(() => of(null))), { initialValue: null });
+  protected readonly maxMb = computed(() => this.limits()?.maxImportMb ?? DEFAULT_MAX_IMPORT_MB);
+  protected readonly maxRows = computed(() => this.limits()?.maxImportRows ?? DEFAULT_MAX_IMPORT_ROWS);
   protected readonly artifacts = computed(() => METADATA_ARTIFACTS.filter((a) => this.auth.hasAnyRole(importRoles(a))));
 
   readonly state = signal<WizardState>(initialState());
@@ -157,7 +160,7 @@ export class ImportWizardComponent {
         this.state.update((x) => finished(x, event.job));
         this.focus(mode === 'DRY_RUN' ? '#import-review-heading' : '#import-result-heading');
       },
-      error: (e: unknown) => this.state.update((x) => failed(x, importErrorMessage(e, artifact))),
+      error: (e: unknown) => this.state.update((x) => failed(x, importErrorMessage(e, artifact, this.limits()?.maxImportMb ?? null))),
     });
   }
 

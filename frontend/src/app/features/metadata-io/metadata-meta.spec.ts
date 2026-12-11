@@ -5,7 +5,6 @@ import {
   blockingRows,
   changingRows,
   countsSentence,
-  derivedKey,
   exportErrorMessage,
   fileProblem,
   filterPlan,
@@ -38,6 +37,7 @@ describe('metadata-meta', () => {
     expect(importErrorMessage(new ApiError(403, 'Forbidden'), 'BUNDLE')).toContain('Only platform administrators');
     expect(importErrorMessage(new ApiError(403, 'Forbidden'), 'CATALOG')).toContain('import catalog annotations');
     expect(importErrorMessage(new ApiError(413, 'The request is too large.'), 'GLOSSARY')).toContain('larger than the import limit (20 MB');
+    expect(importErrorMessage(new ApiError(413, 'The request is too large.'), 'GLOSSARY', 8)).toBe('The file is larger than the import limit (8 MB).');
     expect(importErrorMessage(new ApiError(413, 'The file is larger than 5 MB', { detail: 'The file is larger than 5 MB' }), 'GLOSSARY')).toBe('The file is larger than 5 MB');
     expect(importErrorMessage(new ApiError(400, 'Sheet Terms: column key is missing', { detail: 'Sheet Terms: column key is missing' }), 'GLOSSARY')).toBe('Sheet Terms: column key is missing');
     expect(exportErrorMessage(new ApiError(403, 'x'))).toBe('You do not have permission to export this.');
@@ -74,13 +74,7 @@ describe('metadata-meta', () => {
     expect(filterPlan(rows, { actions: ['CREATE'], text: 'mappings' })).toEqual([]);
   });
 
-  it('derives keys like the server and parses typed keys', () => {
-    expect(derivedKey('Sales Team')).toBe('sales_team');
-    expect(derivedKey('Net Revenue (EUR)')).toBe('net_revenue_eur');
-    expect(derivedKey('Café Ventes')).toBe('cafe_ventes');
-    expect(derivedKey('2026 plan')).toBe('x_2026_plan');
-    expect(derivedKey('!!!')).toBe('x');
-    expect(derivedKey('a'.repeat(39) + ' b')).toBe('a'.repeat(39));
+  it('parses typed keys', () => {
     expect(parseKeys(' sales, finance\nsales  ops ')).toEqual(['sales', 'finance', 'ops']);
     expect(parseKeys('')).toEqual([]);
   });

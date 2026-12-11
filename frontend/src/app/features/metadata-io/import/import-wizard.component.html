@@ -43,7 +43,7 @@
         <input #picker class="eb-visually-hidden" type="file" [attr.accept]="accept()" aria-describedby="import-drop-hint" (change)="onPick(picker)" data-test="import-file-input" />
         <span class="drop-icon" aria-hidden="true"><eb-icon name="upload" [size]="24" /></span>
         <span class="drop-title">Drop a file here or <span class="link">choose one</span></span>
-        <span class="eb-subtle" id="import-drop-hint">{{ meta[s.artifact].formats }} · up to {{ maxMb }} MB and {{ maxRows | ebCount }} rows</span>
+        <span class="eb-subtle" id="import-drop-hint">{{ meta[s.artifact].formats }} · up to {{ maxMb() }} MB and {{ maxRows() | ebCount }} rows</span>
       </label>
     } @else {
       <div class="file-row" data-test="import-file">

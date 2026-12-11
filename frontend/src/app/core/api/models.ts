@@ -124,6 +124,8 @@ export interface SchemaView {
   connectionId?: number | null;
   connectionName?: string | null;
   connectionType?: string | null;
+  /** The connection's key (wave 7b): exports refer to connections by key. */
+  connectionKey?: string | null;
 }
 
 export interface Page<T> {
@@ -318,6 +320,8 @@ export interface WorkspaceView {
   createdAt: string;
   myRole: MemberRole | null;
   memberCount: number;
+  /** Stable key (wave 7b; bundles refer to spaces by key). Optional so older fixtures still type-check. */
+  key?: string;
   // Wave 4 (spaces): optional so older fixtures still type-check.
   color?: SpaceColor | null;
   icon?: SpaceIcon | null;

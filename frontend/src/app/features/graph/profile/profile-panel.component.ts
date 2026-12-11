@@ -82,7 +82,7 @@ export class ProfilePanelComponent {
         this.poll?.unsubscribe();
         this.job.set(null);
         this.problem.set(null);
-        this.api.jobs(20).subscribe({
+        this.api.jobs(5, id).subscribe({
           next: (jobs) => {
             const runningJob = jobs.find((j) => j.tableId === id && j.status === 'RUNNING');
             if (runningJob) this.follow(runningJob.id);

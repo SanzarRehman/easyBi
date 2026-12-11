@@ -89,6 +89,8 @@ export class RelationshipsComponent {
   readonly state = input<string | undefined>();
   readonly method = input<string | undefined>();
   readonly tableId = input<number | null, unknown>(null, { transform: optionalNumber });
+  /** Search on schema.table and column names (`?q=`). */
+  readonly q = input<string | undefined>();
   readonly minConfidence = input<number | null, unknown>(null, { transform: optionalNumber });
   readonly page = input<number, unknown>(0, { transform: (v: unknown) => Math.max(0, optionalNumber(v) ?? 0) });
 
@@ -112,6 +114,7 @@ export class RelationshipsComponent {
     state: this.stateValue(),
     method: this.methodValue(),
     tableId: this.tableId(),
+    q: this.q()?.trim() || null,
     minConfidence: this.minConfidence(),
     page: this.page(),
     size: PAGE_SIZE,
@@ -165,6 +168,17 @@ export class RelationshipsComponent {
 
   setPage(page: number): void {
     void this.router.navigate([], { queryParams: { page: page || null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Typing in the search box: the URL (and the list) follow 300 ms after the last key. */
+  search(text: string): void {
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      this.setFilter({ q: text.trim() || null });
+    }, 300);
   }
 
   pickTable(table: PickedTable | null): void {

@@ -101,7 +101,8 @@ describe('MetadataIoApi', () => {
     api.imports().subscribe();
     api.imports({ artifact: 'CATALOG', page: 2, size: 50 }).subscribe();
     api.importJob(9).subscribe();
-    for (const url of ['/api/metadata/imports?page=0&size=20', '/api/metadata/imports?artifact=CATALOG&page=2&size=50', '/api/metadata/imports/9']) {
+    api.limits().subscribe();
+    for (const url of ['/api/metadata/imports?page=0&size=20', '/api/metadata/imports?artifact=CATALOG&page=2&size=50', '/api/metadata/imports/9', '/api/metadata/imports/limits']) {
       const req = expectRequest('GET', url);
       expect(req.request.context.get(SILENT_ERRORS)).toBeTrue();
       req.flush({});

@@ -102,6 +102,7 @@ describe('ProfilePanelComponent', () => {
     render();
     tick();
     fixture.detectChanges();
+    expect(api.jobs).toHaveBeenCalledWith(5, 21);
     expect(api.job).toHaveBeenCalledWith(6);
     expect(el.querySelector('[data-test="profile-problem"]')!.textContent).toContain('statement timeout');
     api.job.and.returnValue(of(profileJob({ status: 'SUCCEEDED', failed: 1, lastError: null })));
