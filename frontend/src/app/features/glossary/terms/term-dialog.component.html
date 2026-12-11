@@ -1,0 +1,114 @@
+<form class="eb-dialog" (submit)="$event.preventDefault(); save()" aria-labelledby="term-dialog-title" novalidate>
+  <div class="eb-dialog__header">
+    <h2 id="term-dialog-title">{{ editing ? 'Edit “' + data.term!.name + '”' : 'New term' }}</h2>
+  </div>
+  <div class="eb-dialog__body eb-stack">
+    @if (revision) {
+      <div class="eb-banner" role="note" data-test="revision-note">
+        <eb-icon name="info" />
+        <div class="eb-banner__body">This term is approved. Your changes are saved as a revision; the approved text stays live until the revision is approved.</div>
+      </div>
+    }
+    <div class="eb-field">
+      <label for="term-name">Name</label>
+      <input id="term-name" class="eb-input" maxlength="200" required [value]="name()" (input)="name.set($any($event.target).value)" />
+    </div>
+    @if (!editing) {
+      <div class="eb-field">
+        <label for="term-key">Key <span class="eb-subtle">(optional)</span></label>
+        <input id="term-key" class="eb-input eb-mono" maxlength="80" placeholder="Derived from the name" [value]="key()" (input)="key.set($any($event.target).value)" />
+        <span class="eb-field__hint">A stable id for import and export; it cannot change later.</span>
+      </div>
+    }
+    <div class="eb-field">
+      <label for="term-definition">Definition</label>
+      <textarea id="term-definition" class="eb-textarea" rows="5" maxlength="4000" required [value]="definition()" (input)="definition.set($any($event.target).value)"></textarea>
+      @if (editing) {
+        <div class="ai-row">
+          <button type="button" class="eb-btn eb-btn--sm" (click)="draftWithAi()" [disabled]="drafting()" data-test="ai-draft">
+            @if (drafting()) {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="sparkles" [size]="14" />
+            }
+            Draft definition with AI
+          </button>
+          @if (aiNote(); as note) {
+            <span class="eb-badge eb-badge--ai">AI draft</span>
+            <span class="eb-field__hint" role="status">{{ note }}</span>
+          }
+        </div>
+        @if (aiError(); as message) {
+          <div class="eb-banner eb-banner--warning" role="status" data-test="ai-error">
+            <eb-icon name="info" />
+            <div class="eb-banner__body">{{ message }}</div>
+          </div>
+        }
+        @if (suggested().length) {
+          <div class="eb-field">
+            <span class="eb-field__label">Suggested synonyms <span class="eb-subtle">(the ones you pick are added when you save)</span></span>
+            <div class="suggest" role="group" aria-label="Suggested synonyms">
+              @for (s of suggested(); track s) {
+                <button type="button" class="eb-btn eb-btn--sm" [attr.aria-pressed]="picked().has(s)" (click)="togglePick(s)">{{ s }}</button>
+              }
+            </div>
+          </div>
+        }
+      } @else {
+        <span class="eb-field__hint">After the term is created, “Draft definition with AI” is available when editing it.</span>
+      }
+    </div>
+    <div class="eb-form-grid">
+      <div class="eb-field">
+        <label for="term-domain">Domain</label>
+        <select id="term-domain" class="eb-select" (change)="domainId.set(toId($any($event.target).value))">
+          <option value="" [selected]="domainId() === null">No domain</option>
+          @for (o of domainChoices; track o.id) {
+            <option [value]="o.id" [selected]="o.id === domainId()">{{ o.label }}</option>
+          }
+        </select>
+      </div>
+      <div class="eb-field">
+        <label for="term-owner">Owner</label>
+        <eb-user-picker inputId="term-owner" [(value)]="ownerId" placeholder="No owner" />
+        @if (currentOwner(); as owner) {
+          <span class="eb-field__hint">Currently {{ owner }}</span>
+        }
+      </div>
+    </div>
+    @if (!editing) {
+      <div class="eb-field">
+        <label for="term-synonyms">Synonyms <span class="eb-subtle">(optional; one per line or separated by commas)</span></label>
+        <textarea id="term-synonyms" class="eb-textarea" rows="2" [value]="synonyms()" (input)="synonyms.set($any($event.target).value)"></textarea>
+      </div>
+    }
+    <label class="eb-check">
+      <input type="checkbox" [checked]="certified()" (change)="certified.set($any($event.target).checked)" />
+      Certified definition <span class="eb-subtle">(shown as certified once approved)</span>
+    </label>
+    <div class="eb-field">
+      <label for="term-comment">Note for the history <span class="eb-subtle">(optional)</span></label>
+      <input id="term-comment" class="eb-input" maxlength="1000" [value]="comment()" (input)="comment.set($any($event.target).value)" />
+    </div>
+    @if (error(); as message) {
+      <div class="eb-banner eb-banner--danger" role="alert" [attr.data-test]="stale() ? 'stale' : 'error'">
+        <eb-icon name="alert" />
+        <div class="eb-banner__body">
+          @if (stale()) {
+            <div class="eb-banner__title">This term changed</div>
+          }
+          {{ message }}
+        </div>
+      </div>
+    }
+  </div>
+  <div class="eb-dialog__footer">
+    <button type="button" class="eb-btn" (click)="ref.close()">Cancel</button>
+    <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving() || stale()">
+      @if (saving()) {
+        <eb-spinner [size]="12" />
+      }
+      {{ editing ? (revision ? 'Save revision' : 'Save') : 'Create term' }}
+    </button>
+  </div>
+</form>

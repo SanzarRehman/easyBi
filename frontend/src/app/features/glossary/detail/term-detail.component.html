@@ -1,0 +1,241 @@
+<div class="eb-page term-page">
+  @if (term.error(); as error) {
+    @if (isNotFound(error)) {
+      <eb-empty-state icon="book" title="Term not found" message="It may have been deleted while it was a draft.">
+        <a routerLink="/glossary" class="eb-btn">Back to the glossary</a>
+      </eb-empty-state>
+    } @else if (isForbidden(error)) {
+      <eb-empty-state icon="lock" title="The glossary is not available to you" message="Business terms are shown to catalog readers." />
+    } @else {
+      <eb-error-state [error]="error" title="Could not load this term" (retry)="term.reload()" />
+    }
+  } @else if (!term.value()) {
+    <span class="eb-skeleton" style="width: 320px; height: 28px"></span>
+    <eb-skeleton [rows]="6" />
+  } @else {
+    @let t = term.value()!;
+    <header class="head">
+      <div class="titles">
+        <p class="eyebrow">
+          <span>Business term</span>
+          <code class="eb-mono">{{ t.key }}</code>
+          @if (t.domain) {
+            · <a [routerLink]="['/glossary']" [queryParams]="{ domainId: t.domain.id }">{{ t.domain.name }}</a>
+          }
+        </p>
+        <h1>{{ t.name }}</h1>
+        <div class="badges">
+          <eb-term-status [status]="t.status" [certified]="t.certified" />
+          @if (t.pendingRevision; as r) {
+            <span class="eb-badge eb-badge--info" data-test="pending"><eb-icon name="edit" [size]="11" /> {{ revisionLabels[r.status] }}</span>
+          }
+          <span class="eb-subtle small">Version {{ t.version }}</span>
+        </div>
+      </div>
+      @if (actions().length) {
+        <div class="actions" role="group" aria-label="Term actions">
+          @for (a of actions(); track a) {
+            <button
+              type="button"
+              class="eb-btn"
+              [class.eb-btn--primary]="a === primaryAction()"
+              [class.eb-btn--danger-ghost]="a === 'delete' || a === 'discard'"
+              [disabled]="busy()"
+              (click)="run(a)"
+              [attr.data-action]="a"
+            >
+              {{ actionLabel(a, a === 'deprecate' || a === 'delete' ? null : revision()) }}
+            </button>
+          }
+        </div>
+      }
+    </header>
+
+    @if (t.status === 'DEPRECATED') {
+      <div class="eb-banner eb-banner--warning" role="note" data-test="deprecated">
+        <eb-icon name="archive" />
+        <div class="eb-banner__body">
+          This term is deprecated.
+          @if (t.replacement; as r) {
+            Use <a [routerLink]="['/glossary/terms', r.id]">{{ r.name }}</a> instead.
+          }
+        </div>
+      </div>
+    }
+    @if (t.reviewComment) {
+      <div class="eb-banner" role="note" data-test="review-comment">
+        <eb-icon name="message" />
+        <div class="eb-banner__body"><div class="eb-banner__title">Review comment</div>{{ t.reviewComment }}</div>
+      </div>
+    }
+
+    <eb-tabs [tabs]="tabs()" [selected]="activeTab()" (selectedChange)="selectTab($event)" label="Term details" idPrefix="term" />
+
+    <div class="panel" role="tabpanel" [id]="'term-panel-' + activeTab()" [attr.aria-labelledby]="'term-tab-' + activeTab()" tabindex="0">
+      @switch (activeTab()) {
+        @case ('overview') {
+          <div class="grid">
+            <div class="eb-stack">
+              <section class="card" aria-labelledby="definition-heading">
+                <h2 id="definition-heading">Definition</h2>
+                <p class="definition">{{ t.definition }}</p>
+              </section>
+
+              @if (t.pendingRevision; as r) {
+                <section class="card revision" aria-labelledby="revision-heading" data-test="revision">
+                  <h2 id="revision-heading">{{ revisionLabels[r.status] }}</h2>
+                  <p class="eb-subtle small">
+                    Edited by {{ r.updatedBy ?? '—' }} <span [title]="r.updatedAt | ebDateTime">{{ r.updatedAt | ebAgo }}</span>. The approved text stays live until the revision is approved.
+                  </p>
+                  <div class="eb-table-wrap">
+                    <table class="eb-table compare">
+                      <caption class="eb-visually-hidden">Live text and pending revision</caption>
+                      <thead>
+                        <tr><th scope="col">Field</th><th scope="col">Live (approved)</th><th scope="col">Pending</th></tr>
+                      </thead>
+                      <tbody>
+                        @for (row of rows(); track row.label) {
+                          <tr [class.changed]="row.changed">
+                            <th scope="row">
+                              {{ row.label }}
+                              @if (row.changed) {
+                                <span class="eb-badge eb-badge--warning">Changed</span>
+                              }
+                            </th>
+                            <td class="is-wrap">{{ row.live }}</td>
+                            <td class="is-wrap">
+                              @if (row.label === 'Definition' && row.changed) {
+                                <span class="diff" aria-label="Changes to the definition">
+                                  @for (part of definitionDiff(); track $index) {
+                                    @if (part.kind === 'added') {
+                                      <ins>{{ part.text }}</ins>
+                                    } @else if (part.kind === 'removed') {
+                                      <del>{{ part.text }}</del>
+                                    } @else {
+                                      <span>{{ part.text }}</span>
+                                    }
+                                  }
+                                </span>
+                              } @else {
+                                {{ row.pending }}
+                              }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              }
+
+              <section class="card" aria-labelledby="synonyms-heading">
+                <h2 id="synonyms-heading">Synonyms</h2>
+                @if (t.synonyms.length) {
+                  <ul role="list" class="synonyms">
+                    @for (s of t.synonyms; track s.id) {
+                      <li class="synonym" data-test="synonym">
+                        {{ s.synonym }}
+                        @if (editParts()) {
+                          <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [disabled]="busy()" (click)="removeSynonym(s)" [attr.aria-label]="'Remove synonym ' + s.synonym">
+                            <eb-icon name="x" [size]="12" />
+                          </button>
+                        }
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <p class="eb-subtle">No synonyms.</p>
+                }
+                @if (editParts()) {
+                  <form class="add-synonym" (submit)="$event.preventDefault(); addSynonym()">
+                    <label class="eb-visually-hidden" for="new-synonym">New synonym</label>
+                    <input id="new-synonym" class="eb-input" maxlength="200" placeholder="Add a synonym" [value]="synonym()" (input)="synonym.set($any($event.target).value)" />
+                    <button type="submit" class="eb-btn" [disabled]="busy() || !synonym().trim()"><eb-icon name="plus" [size]="14" /> Add</button>
+                  </form>
+                }
+              </section>
+            </div>
+
+            <aside class="card facts" aria-label="Details">
+              <dl class="eb-dl">
+                <dt>Domain</dt>
+                <dd>{{ t.domain?.name ?? '—' }}</dd>
+                <dt>Owner</dt>
+                <dd>{{ t.owner ? t.owner.displayName || t.owner.username : '—' }}</dd>
+                <dt>Created</dt>
+                <dd><span [title]="t.createdAt | ebDateTime">{{ t.createdAt | ebAgo }}</span> by {{ t.createdBy }}</dd>
+                @if (t.submittedAt) {
+                  <dt>Submitted</dt>
+                  <dd><span [title]="t.submittedAt | ebDateTime">{{ t.submittedAt | ebAgo }}</span> by {{ t.submittedBy }}</dd>
+                }
+                @if (t.approvedAt) {
+                  <dt>Approved</dt>
+                  <dd><span [title]="t.approvedAt | ebDateTime">{{ t.approvedAt | ebAgo }}</span> by {{ t.approvedBy }}</dd>
+                }
+                @if (t.updatedAt) {
+                  <dt>Updated</dt>
+                  <dd><span [title]="t.updatedAt | ebDateTime">{{ t.updatedAt | ebAgo }}</span> by {{ t.updatedBy }}</dd>
+                }
+                @if (t.replacement; as r) {
+                  <dt>Replaced by</dt>
+                  <dd><a [routerLink]="['/glossary/terms', r.id]" data-test="replacement">{{ r.name }}</a></dd>
+                }
+                @if (t.replaces.length) {
+                  <dt>Replaces</dt>
+                  <dd class="replaces">
+                    @for (r of t.replaces; track r.id) {
+                      <a [routerLink]="['/glossary/terms', r.id]" data-test="replaces">{{ r.name }}</a>
+                    }
+                  </dd>
+                }
+              </dl>
+            </aside>
+          </div>
+        }
+        @case ('mappings') {
+          <section class="card" aria-labelledby="mappings-heading">
+            <div class="section-head">
+              <h2 id="mappings-heading">Where this term lives in the data</h2>
+              @if (editParts()) {
+                <button type="button" class="eb-btn eb-btn--sm" (click)="addMapping()" [disabled]="busy()" data-test="add-mapping"><eb-icon name="plus" [size]="14" /> Add mapping</button>
+              }
+            </div>
+            @if (t.mappings.length) {
+              <ul role="list" class="mappings">
+                @for (m of t.mappings; track m.id) {
+                  <li class="mapping" data-test="mapping">
+                    <eb-icon [name]="targetMeta[m.targetType].icon" [size]="16" class="type-icon" />
+                    <span class="m-main">
+                      @if (link(m); as l) {
+                        <a class="eb-mono" [routerLink]="l.path" [queryParams]="l.query">{{ m.label }}</a>
+                      } @else {
+                        <span class="eb-mono">{{ m.label }}</span>
+                      }
+                      <span class="eb-subtle small">{{ targetMeta[m.targetType].label }}</span>
+                    </span>
+                    @if (targetStatusLabel(m); as warning) {
+                      <span class="eb-badge eb-badge--danger" [title]="'The mapped object is ' + warning.toLowerCase()" data-test="target-warning">
+                        <eb-icon name="alert" [size]="11" /> {{ warning }}
+                      </span>
+                    }
+                    <span class="eb-spacer"></span>
+                    @if (editParts()) {
+                      <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [disabled]="busy()" (click)="removeMapping(m)" [attr.aria-label]="'Remove mapping ' + m.label">
+                        <eb-icon name="trash" [size]="14" />
+                      </button>
+                    }
+                  </li>
+                }
+              </ul>
+            } @else {
+              <eb-empty-state [compact]="true" icon="link" title="Not mapped yet" [message]="editParts() ? 'Map the term to the tables, columns and datasets that hold it.' : null" />
+            }
+          </section>
+        }
+        @case ('history') {
+          <eb-term-history [termId]="t.id" [revision]="changes()" />
+        }
+      }
+    </div>
+  }
+</div>

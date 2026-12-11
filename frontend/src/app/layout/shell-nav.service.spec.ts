@@ -43,7 +43,7 @@ describe('ShellNav', () => {
   });
 
   it('builds the rail from roles and AI status', () => {
-    expect(nav.top().map((i) => i.id)).toEqual(['home', 'library', 'spaces', 'feed', 'routines', 'data']);
+    expect(nav.top().map((i) => i.id)).toEqual(['home', 'library', 'spaces', 'feed', 'routines', 'data', 'glossary']);
     expect(nav.bottom()).toEqual([]);
     ai.set(['ASK']);
     auth.setRoles(['PLATFORM_ADMIN']);

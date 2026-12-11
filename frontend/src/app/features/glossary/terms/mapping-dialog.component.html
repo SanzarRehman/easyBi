@@ -1,0 +1,75 @@
+<form class="eb-dialog" (submit)="$event.preventDefault(); save()" aria-labelledby="mapping-dialog-title" novalidate>
+  <div class="eb-dialog__header"><h2 id="mapping-dialog-title">Map “{{ data.term.name }}”</h2></div>
+  <div class="eb-dialog__body eb-stack">
+    <div class="types" role="radiogroup" aria-label="Maps to">
+      @for (t of types; track t) {
+        <button type="button" class="type" role="radio" [attr.aria-checked]="type() === t" (click)="setType(t)" [attr.data-type]="t">
+          <eb-icon [name]="meta[t].icon" [size]="14" /> {{ meta[t].label }}
+        </button>
+      }
+    </div>
+
+    @if (chosen(); as c) {
+      <div class="picked" data-test="chosen">
+        <eb-icon [name]="meta[type()].icon" [size]="14" />
+        <span class="eb-mono">{{ c.label }}</span>
+        <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="clearChoice()" [attr.aria-label]="'Clear ' + c.label"><eb-icon name="x" [size]="14" /></button>
+      </div>
+      @if (type() === 'DATASET_FIELD') {
+        <div class="eb-field">
+          <label for="mapping-field">Field</label>
+          @if (fields(); as list) {
+            <select id="mapping-field" class="eb-select" (change)="field.set($any($event.target).value || null)">
+              <option value="" [selected]="field() === null">Choose a field…</option>
+              @for (f of list; track f.name) {
+                <option [value]="f.name">{{ f.label }} ({{ f.name }})</option>
+              }
+            </select>
+          } @else {
+            <span class="eb-subtle"><eb-spinner [size]="12" /> Loading fields…</span>
+          }
+        </div>
+      }
+    } @else {
+      <div class="eb-field">
+        <label for="mapping-search">{{ type() === 'TABLE' || type() === 'COLUMN' ? 'Search the catalog' : 'Search datasets' }}</label>
+        <input id="mapping-search" class="eb-input" type="search" autocomplete="off" [value]="query()" (input)="onQuery($any($event.target).value)"
+          [placeholder]="type() === 'COLUMN' ? 'Column or table name…' : type() === 'TABLE' ? 'Table name or description…' : 'Dataset name…'" />
+      </div>
+      <ul class="options" role="listbox" [attr.aria-label]="meta[type()].label + ' matches'" [attr.aria-busy]="searching()">
+        @for (o of options(); track o.id) {
+          <li role="option" aria-selected="false" tabindex="0" (click)="choose(o)" (keydown.enter)="choose(o)" data-test="mapping-option">
+            <span class="eb-mono label">{{ o.label }}</span>
+            <span class="eb-subtle">{{ o.detail }}</span>
+          </li>
+        } @empty {
+          <li class="none eb-subtle" role="presentation">
+            @if (searching()) {
+              Searching…
+            } @else if ((type() === 'TABLE' || type() === 'COLUMN') && query().trim().length < 2) {
+              Type at least two characters.
+            } @else {
+              Nothing matches.
+            }
+          </li>
+        }
+      </ul>
+    }
+
+    @if (error(); as message) {
+      <div class="eb-banner eb-banner--danger" role="alert">
+        <eb-icon name="alert" />
+        <div class="eb-banner__body">{{ message }}</div>
+      </div>
+    }
+  </div>
+  <div class="eb-dialog__footer">
+    <button type="button" class="eb-btn" (click)="ref.close()">Cancel</button>
+    <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving() || !chosen()">
+      @if (saving()) {
+        <eb-spinner [size]="12" />
+      }
+      Add mapping
+    </button>
+  </div>
+</form>

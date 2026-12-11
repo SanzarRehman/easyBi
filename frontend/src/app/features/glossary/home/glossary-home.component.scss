@@ -1,0 +1,115 @@
+@use '../../data-sources/ds';
+
+.glossary {
+  max-width: 1400px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: var(--eb-space-6);
+  align-items: start;
+
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.side {
+  @include ds.panel;
+  padding: var(--eb-space-3);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--eb-space-3);
+  margin-bottom: var(--eb-space-3);
+}
+
+.search {
+  @include ds.search(300px);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-2);
+}
+
+.chip {
+  @include ds.chip;
+}
+
+.scope {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  margin: 0 0 var(--eb-space-3);
+  font-size: var(--eb-fs-sm);
+}
+
+.card {
+  @include ds.panel;
+
+  &.flush {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  &.is-refreshing {
+    opacity: 0.6;
+  }
+}
+
+.count {
+  margin: 0 0 var(--eb-space-2);
+  font-size: var(--eb-fs-sm);
+}
+
+td {
+  vertical-align: top;
+}
+
+.term {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+  max-width: 420px;
+}
+
+.name {
+  font-weight: var(--eb-fw-semibold);
+}
+
+.def {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: var(--eb-fs-sm);
+}
+
+.status,
+.syn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-1);
+}
+
+.more,
+.updated {
+  font-size: var(--eb-fs-sm);
+  white-space: nowrap;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--eb-space-3);
+  margin-top: var(--eb-space-3);
+}

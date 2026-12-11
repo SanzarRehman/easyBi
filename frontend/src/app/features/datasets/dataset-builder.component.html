@@ -23,6 +23,7 @@
               · published {{ ds.publishedAt | ebAgo }} by {{ ds.publishedBy }}
             }
           </p>
+          <eb-term-chips class="terms" type="DATASET" [targetId]="ds.id" />
         }
       </div>
       <div class="actions">
