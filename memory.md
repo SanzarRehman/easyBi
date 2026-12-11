@@ -98,6 +98,8 @@ over the BRD.
   - Flyway is at V24. Neo4j is healthy and the graph has synced.
   - The graph scope is blank (every schema); limit it with EASYBI_GRAPH_SCOPE_SCHEMAS once a large source is added.
   - AI is still off: there is no provider or key yet.
+  - Local dev has no separate data-store read account, so custom SQL on imported data is refused there (409);
+    the server uses `easybi_reader`, which `deploy.sh` creates.
   - `./deploy.sh deploy --pull` now re-runs the freshly pulled script. Before 8c7c013 the old script kept running
     after a pull, so the first deploy of this version needed a second `./deploy.sh deploy`.
 
@@ -155,8 +157,8 @@ over the BRD.
     - Custom SQL tables, and database copies (import mode) for joining different sources.
     - Hybrid retrieval with embeddings, the accuracy eval harness and pages, and ask-2 (two-step table choice,
       computed joins, clarification, the new query constructs).
-  - **Branch `server/security-fixes` (not merged, not deployed):** the security fixes (see Still to do) plus new
-    dataset join kinds (Flyway V25):
+  - **Security fixes and new dataset join kinds** (branch `server/security-fixes`, merged into `main` on
+    2026-12-12; Flyway V25):
     - Range joins: `parent.col` BETWEEN `child.from` AND `child.to` (start inclusive, end exclusive unless
       `endInclusive`, a NULL end is open-ended) or <, <=, >, >=. Columns only; numbers or dates/timestamps.
     - FULL OUTER: both sides read as row-policy-filtered derived tables, then full-joined on keys. The FULL table
@@ -166,10 +168,10 @@ over the BRD.
       the fan-out warning on both sides, and their columns go through JOIN_KEY_RESTRICTED. The AI still emits only
       verified LEFT equality joins.
     - Bundles carry them; the manual-join dialog in the dataset builder offers FULL, CROSS and range conditions.
-- **Test results (2026-12-11):**
-  - Backend `./mvnw clean verify`: 312 unit and 226 integration tests, about 93% line coverage.
+- **Test results (2026-12-12, after merging `server/security-fixes`):**
+  - Backend `./mvnw clean verify`: 332 unit and 236 integration tests, about 93% line coverage.
     `SqlServerConnectorIT` is skipped on arm64.
-  - Frontend: 1,308 unit tests, 97.1% line coverage.
+  - Frontend: 1,320 unit tests, 97.1% line coverage.
   - Playwright: 52 passed, 2 skipped (the screenshot spec only runs with `E2E_SHOTS=1`).
 - **Known gaps:**
   - Feed items have no connectionId. The DATA_REFRESH_FAILED link matches the connection by name.
@@ -189,10 +191,8 @@ over the BRD.
   - **Run the accuracy gold set against a real model** once the owner chooses an AI provider and key. Until then
     there are no real accuracy numbers.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
-  - Review and merge branch `server/security-fixes` (one merge request: the security fixes plus the FULL, CROSS
-    and range join kinds), then deploy with `./deploy.sh deploy --pull`. It adds Flyway V25.
-  - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed on branch
-    `server/security-fixes` (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
+  - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed (merged
+    from `server/security-fixes`) (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
     XSS, formula expansion DoS, edits of published datasets skipping the join guard, non-reviewers acknowledging
     joins). Still open from that review:
     - No Content-Security-Policy on the app shell.
