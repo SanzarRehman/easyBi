@@ -30,6 +30,7 @@
 		<java.version>25</java.version>
 		<poi.version>5.5.1</poi.version>
 		<commons-csv.version>1.14.1</commons-csv.version>
+		<jsqlparser.version>5.3</jsqlparser.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -98,6 +99,13 @@
 		<dependency>
 			<groupId>com.jayway.jsonpath</groupId>
 			<artifactId>json-path</artifactId>
+		</dependency>
+		<!-- Custom SQL datasets: a real SQL parser (one jar, no runtime dependencies) checks that the text is one
+		     read-only SELECT before it is ever sent to a source. -->
+		<dependency>
+			<groupId>com.github.jsqlparser</groupId>
+			<artifactId>jsqlparser</artifactId>
+			<version>${jsqlparser.version}</version>
 		</dependency>
 		<!-- Relationship graph: Neo4j is a projection of the platform catalog (official driver, no Spring Data). -->
 		<dependency>

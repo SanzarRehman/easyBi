@@ -101,6 +101,10 @@ public class ProfileService {
             if (!table.active()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "The table no longer exists in the source");
             }
+            if ("VIRTUAL".equals(table.objectType())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Custom SQL tables are not profiled; profile the "
+                        + "tables their SQL reads");
+            }
             requireScope(table.schema());
             key = table.sourceId();
             tables = List.of(table.id());
