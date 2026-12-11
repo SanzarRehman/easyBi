@@ -89,9 +89,14 @@ over the BRD.
   `EASYBI_SOURCE_*` in `deploy/.env`.
 - **Images are built without tests.** Run the tests before deploying.
 
-- **Deployed state (2026-12-11):** the server runs `main`, including the data-sources UI.
+- **Deployed state (2026-12-11, evening):** the server runs `main` @ 95f61c1, with waves 6 and 7 and Neo4j.
   - Sign-in through Keycloak was tested end to end as bi.admin.
-  - The old `deploy/stable-ui` branch was a temporary workaround and is no longer used.
+  - The glossary, relationships, graph, embeddings, eval, custom SQL and import-limit APIs answer 200 live.
+  - Flyway is at V24. Neo4j is healthy and the graph has synced.
+  - The graph scope is blank (every schema); limit it with EASYBI_GRAPH_SCOPE_SCHEMAS once a large source is added.
+  - AI is still off: there is no provider or key yet.
+  - `./deploy.sh deploy --pull` now re-runs the freshly pulled script. Before 8c7c013 the old script kept running
+    after a pull, so the first deploy of this version needed a second `./deploy.sh deploy`.
 
 ## Git workflow
 - **GitHub (`origin`):** https://github.com/SanzarRehman/easyBi is the source of truth. **The repository is
