@@ -34,6 +34,10 @@ over the BRD.
   - **Open question for the owner:** tables without a row policy default to ALLOW (configurable to DENY).
 - **AI:** OpenAI, Google Gemini (the native **Interactions API**, `POST /{v1|v1beta}/interactions`) or any
   self-hosted OpenAI-compatible server. Chosen by configuration. Off by default.
+  - **Two AI channels (owner, 2026-12-12), not one central provider:** the interactive app (Ask, Explain, Home,
+    conversations, eval) runs on a hosted API model; ingestion and metadata building (table descriptions,
+    glossary drafts, embeddings) may run on a local model. Each channel has its own provider, URL, key, model and
+    rate limit.
 - **Look and feel:**
   - Features inspired by AWS Quick: chat-first Home, Spaces, Library, Feed, Routines.
   - A Power BI-style left rail with large icons.
@@ -96,24 +100,19 @@ over the BRD.
   the FULL/CROSS/range joins (Flyway V25), the `easybi_reader` data-store account and the Keycloak CSS fix.
   - Ten extra admin test users, `user.test1` to `user.test10` (PLATFORM_ADMIN + DATA_ADMIN), exist in the server's
     Keycloak only (not in the realm file). The owner chose their password; it is not recorded here.
-- **Earlier (2026-12-11, evening):** the server ran `main` @ 95f61c1, with waves 6 and 7 and Neo4j.
-  - Sign-in through Keycloak was tested end to end as bi.admin.
-  - The glossary, relationships, graph, embeddings, eval, custom SQL and import-limit APIs answer 200 live.
-  - Flyway is at V24. Neo4j is healthy and the graph has synced.
+  - Sign-in through Keycloak works end to end. Neo4j is healthy and the graph syncs.
   - The graph scope is blank (every schema); limit it with EASYBI_GRAPH_SCOPE_SCHEMAS once a large source is added.
   - AI is still off: there is no provider or key yet.
   - Local dev has no separate data-store read account, so custom SQL on imported data is refused there (409);
     the server uses `easybi_reader`, which `deploy.sh` creates.
-  - `./deploy.sh deploy --pull` now re-runs the freshly pulled script. Before 8c7c013 the old script kept running
-    after a pull, so the first deploy of this version needed a second `./deploy.sh deploy`.
 
 ## Git workflow
 - **GitHub (`origin`):** https://github.com/SanzarRehman/easyBi is the source of truth. **The repository is
   public**: never commit secrets, customer data or server passwords.
 - **The server folder is a plain `git clone` of GitHub.**
   - Update and redeploy with `./deploy.sh deploy --pull`.
-  - The server has no GitHub push credentials. To push a server branch, set up a deploy key or token first;
-    otherwise the owner fetches the branch from the server over SSH.
+  - The server pushes over SSH with a write deploy key (`/root/.ssh/easybi_github_deploy`, host alias
+    `github-easybi`, set as origin's push URL). Push only `server/<topic>` branches; the owner merges into `main`.
 - `deploy/.env` (the secrets) and `deploy/.deployed-commit` exist only on the server, are untracked, and must be
   kept if the folder is ever re-cloned.
 - `main` is the integration branch.
@@ -195,8 +194,8 @@ over the BRD.
   - **Run the accuracy gold set against a real model** once the owner chooses an AI provider and key. Until then
     there are no real accuracy numbers.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
-  - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed (merged
-    from `server/security-fixes`) (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
+  - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed and merged
+    (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
     XSS, formula expansion DoS, edits of published datasets skipping the join guard, non-reviewers acknowledging
     joins). Still open from that review:
     - No Content-Security-Policy on the app shell.
