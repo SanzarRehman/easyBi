@@ -15,8 +15,10 @@ const rail = (roles: Role[], canAsk = false) => railFor({ roles, canAsk });
 const ids = (roles: Role[], canAsk = false) => rail(roles, canAsk).map((i) => i.id);
 
 describe('railFor', () => {
-  it('analysts see Data but no Admin', () => {
+  it('analysts see Data and the Glossary but no Admin', () => {
     expect(ids(['ANALYST'])).toContain('data');
+    expect(ids(['ANALYST'])).toContain('glossary');
+    expect(activeRailId('/glossary/terms/7', rail(['ANALYST']))).toBe('glossary');
     expect(ids(['ANALYST'])).not.toContain('admin');
   });
 

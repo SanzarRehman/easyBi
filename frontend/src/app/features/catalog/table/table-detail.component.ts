@@ -22,6 +22,7 @@ import { AiStatusService } from '@core/ai/ai-status.service';
 import { AuthService } from '@core/auth/auth.service';
 import { AI_DESCRIPTION_ADMINS } from '@core/auth/roles';
 import { DescriptionReviewComponent } from '@features/ai/descriptions/description-review.component';
+import { TermChipsComponent } from '@features/glossary/term-chips.component';
 import { ApiError } from '@core/http/api-error';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { EmptyStateComponent } from '@shared/components/states/empty-state.component';
@@ -59,6 +60,7 @@ const CONSTRAINT_LABELS: Record<string, string> = {
     DescriptionComponent,
     PreviewPanelComponent,
     DescriptionReviewComponent,
+    TermChipsComponent,
     AgoPipe,
     BytesPipe,
     CountPipe,

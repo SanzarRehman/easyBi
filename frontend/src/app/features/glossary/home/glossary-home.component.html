@@ -1,0 +1,137 @@
+<div class="eb-page glossary">
+  <eb-page-header title="Business glossary" subtitle="Agreed business terms, what they mean and where they live in the data.">
+    <ng-container actions>
+      @if (canManage()) {
+        <button type="button" class="eb-btn eb-btn--primary" (click)="newTerm()" data-test="new-term"><eb-icon name="plus" [size]="14" /> New term</button>
+      }
+    </ng-container>
+  </eb-page-header>
+
+  @if (terms.error() && isForbidden(terms.error())) {
+    <eb-empty-state icon="lock" title="The glossary is not available to you" message="Business terms are shown to catalog readers. Ask an administrator if you need access." />
+  } @else {
+    <div class="layout">
+      <aside class="side" aria-label="Glossary domains">
+        @if (domains.error()) {
+          <eb-error-state [error]="domains.error()" title="Could not load the domains" (retry)="domains.reload()" />
+        } @else if (!domains.value()) {
+          <eb-skeleton [rows]="5" [rowHeight]="28" />
+        } @else {
+          <eb-domain-tree
+            [domains]="domainList()"
+            [selected]="domainId()"
+            [canManage]="canManage()"
+            (select)="setDomain($event)"
+            (create)="openDomain('create', undefined, $event)"
+            (rename)="openDomain('rename', $event)"
+            (move)="openDomain('move', $event)"
+            (remove)="deleteDomain($event)"
+          />
+        }
+      </aside>
+
+      <section class="main" aria-labelledby="terms-heading">
+        <h2 id="terms-heading" class="eb-visually-hidden">Terms</h2>
+        <div class="toolbar">
+          <div class="search">
+            <eb-icon name="search" [size]="14" />
+            <label class="eb-visually-hidden" for="glossary-search">Search terms</label>
+            <input id="glossary-search" class="eb-input" type="search" placeholder="Search names, keys and synonyms" maxlength="200" [value]="text()" (input)="onSearch($any($event.target).value)" />
+          </div>
+          <div class="chips" role="group" aria-label="Status">
+            <button type="button" class="chip" [attr.aria-pressed]="!status()" (click)="setStatus(null)">All</button>
+            @for (s of statuses; track s) {
+              <button type="button" class="chip" [attr.aria-pressed]="status() === s" (click)="setStatus(s)" [attr.data-status]="s">{{ statusMeta[s].label }}</button>
+            }
+          </div>
+        </div>
+        @if (selectedDomain(); as d) {
+          <p class="scope" data-test="domain-filter">
+            In <strong>{{ domainLabel(d.id) }}</strong> and its sub-domains
+            <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="setDomain(null)">Show all</button>
+          </p>
+        }
+
+        @if (terms.error()) {
+          <eb-error-state [error]="terms.error()" title="Could not load the terms" (retry)="terms.reload()" />
+        } @else if (!terms.value()) {
+          <div class="card"><eb-skeleton [rows]="6" [rowHeight]="44" /></div>
+        } @else if (!terms.value()!.items.length) {
+          <div class="card">
+            @if (filtered()) {
+              <eb-empty-state icon="search" title="No term matches" message="Try other words, another status or all domains.">
+                <button type="button" class="eb-btn" (click)="clearFilters()">Clear filters</button>
+              </eb-empty-state>
+            } @else {
+              <eb-empty-state icon="book" title="No business terms yet" [message]="canManage() ? 'Define the words your business uses (Revenue, Active customer…), get them reviewed, and map them to tables and datasets.' : 'Data stewards have not defined any terms yet.'">
+                @if (canManage()) {
+                  <button type="button" class="eb-btn eb-btn--primary" (click)="newTerm()"><eb-icon name="plus" [size]="14" /> New term</button>
+                }
+              </eb-empty-state>
+            }
+          </div>
+        } @else {
+          @let p = terms.value()!;
+          @let r = range()!;
+          <p class="eb-subtle count" role="status" aria-live="polite">{{ r.from }}–{{ r.to }} of {{ r.total }} terms</p>
+          <div class="card flush" [class.is-refreshing]="terms.isLoading()">
+            <table class="eb-table" aria-label="Terms">
+              <thead>
+                <tr>
+                  <th scope="col">Term</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Domain</th>
+                  <th scope="col">Synonyms</th>
+                  <th scope="col" class="is-num">Mappings</th>
+                  <th scope="col">Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (t of p.items; track t.id) {
+                  <tr data-test="term-row" [attr.data-key]="t.key">
+                    <td class="term">
+                      <a class="name" [routerLink]="['/glossary/terms', t.id]">{{ t.name }}</a>
+                      <span class="def eb-subtle">{{ t.definition }}</span>
+                    </td>
+                    <td data-label="Status">
+                      <span class="status">
+                        <eb-term-status [status]="t.status" [certified]="t.certified" />
+                        @if (t.hasPendingRevision) {
+                          <span class="eb-badge eb-badge--info" title="An edit is waiting for review; the approved text is still live" data-test="pending">
+                            <eb-icon name="edit" [size]="11" /> Pending change
+                          </span>
+                        }
+                      </span>
+                    </td>
+                    <td data-label="Domain">{{ t.domain?.name ?? '—' }}</td>
+                    <td data-label="Synonyms" class="syn">
+                      @for (s of t.synonyms.slice(0, synonymsShown); track s) {
+                        <span class="eb-badge eb-badge--outline">{{ s }}</span>
+                      }
+                      @if (t.synonyms.length > synonymsShown) {
+                        <span class="eb-subtle more">+{{ t.synonyms.length - synonymsShown }}</span>
+                      }
+                    </td>
+                    <td data-label="Mappings" class="is-num">{{ t.mappingCount }}</td>
+                    <td data-label="Updated" class="eb-subtle updated">
+                      @if (t.updatedAt) {
+                        <time [attr.datetime]="t.updatedAt" [title]="t.updatedAt | ebDateTime">{{ t.updatedAt | ebAgo }}</time>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (r.hasPrev || r.hasNext) {
+            <nav class="pager" aria-label="Pages">
+              <button type="button" class="eb-btn eb-btn--sm" [disabled]="!r.hasPrev" (click)="setPage(p.page - 1)"><eb-icon name="chevron-left" [size]="14" /> Previous</button>
+              <span class="eb-subtle">Page {{ p.page + 1 }}</span>
+              <button type="button" class="eb-btn eb-btn--sm" [disabled]="!r.hasNext" (click)="setPage(p.page + 1)">Next <eb-icon name="chevron-right" [size]="14" /></button>
+            </nav>
+          }
+        }
+      </section>
+    </div>
+  }
+</div>

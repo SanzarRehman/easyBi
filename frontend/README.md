@@ -57,8 +57,8 @@ src/app/
                global search, user menu, Create menu, help (What's new, shortcuts)
   shared/      components (eb-*), catalog pickers, pipes, chart theme
   features/    auth, home, library, workspaces (Spaces), feed, routines, datasets,
-               reports, dashboards, catalog, scans, admin/users, admin/access, system,
-               ai (ask + conversations, explain, descriptions)
+               reports, dashboards, catalog, scans, glossary, admin/users, admin/access,
+               system, ai (ask + conversations, explain, descriptions)
 src/styles/    _tokens.scss, _base.scss, _components.scss (global eb-* classes)
 e2e/           Playwright specs
 ```
@@ -208,7 +208,7 @@ table by `tableId`, and search shows the AI badge from `aiStatus`.
   `decorative`), `public/favicon.svg` plus PNG icons and `site.webmanifest` (regenerate
   the PNGs with `node scripts/generate-icons.mjs`).
 - **Rail** (`layout/rail.component.ts`, `nav aria-label="Main"`): large icon + label per
-  section (Home, Ask, Library, Spaces, Feed, Routines, Data; Admin at the bottom), Create
+  section (Home, Ask, Library, Spaces, Feed, Routines, Data, Glossary; Admin at the bottom), Create
   menu, Help menu, account menu. Arrow keys, Home and End move between items; tooltips
   are linked with `aria-describedby`. The Feed item carries the unread count
   (`data-test="rail-badge-feed"`, from `core/feed/feed-unread.service.ts`, polled every
@@ -278,6 +278,40 @@ the feed has `DATA_REFRESH_FAILED` items with a link to the connection (found by
 in the item body, as feed items carry no connection id). Connector icons
 (`eb-connector-icon`) are inline SVG drawn with the chart palette tokens.
 
+## Business glossary
+
+Agreed business terms, reviewed by stewards and mapped to the data (`features/glossary`, API
+`GlossaryApi` in `core/api/glossary-api.service.ts`, types in `glossary-models.ts`). The rail item
+**Glossary** and the `/glossary` routes are for catalog readers (`GLOSSARY_READERS`); viewers get 403
+from every glossary endpoint, so they see neither. Writes are for `GLOSSARY_STEWARDS`
+(`PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`); other readers never see the buttons.
+
+| Screen | Route | Notes |
+|---|---|---|
+| Glossary home | `/glossary?q=&status=&domainId=&page=` | Domain tree (`domains/domain-tree`, counts include sub-domains, like the filter), search (debounced 300 ms), status chips, paging (20); rows show status, certified mark, domain, first synonyms, mapping count and "Pending change". Stewards: New term, and per domain New sub-domain / Rename / Move / Delete (`domain-dialog`; a 409 delete says the domain still has terms or sub-domains) |
+| Term detail | `/glossary/terms/:id?tab=overview\|mappings\|history` | Definition, synonyms, details, replacement / replaces links, review comment; a pending revision next to the live text with a word diff of the definition; mappings with a link to the table, column (`?column=`) or dataset and a Missing / Removed badge; history from `/versions` (`term-history`) |
+
+**Workflow** (`glossary-meta.ts` `allowedActions`, mirrors the backend state machine): DRAFT → edit,
+submit, delete · IN_REVIEW → approve, reject · APPROVED → edit (saves a revision), deprecate, and for a
+pending revision submit / approve / reject / discard · DEPRECATED → restore. Synonyms and mappings change
+directly except on deprecated terms. Steps go through `terms/term-action-dialog` (comment required to
+reject; deprecate picks an optional replacement among APPROVED terms).
+
+**Editing** (`terms/term-dialog`): sends `expectedVersion`; a stale version (409) shows "This term
+changed" and the page reloads when the dialog closes. Editing an APPROVED term starts from its pending
+revision. "Draft definition with AI" (existing terms only, the endpoint needs a term id) fills the
+definition and offers the suggested synonyms as toggles that are added after Save; nothing is saved
+before. 503 (AI off) shows a friendly note, other AI errors use `aiErrorMessage`.
+
+**Mappings** (`terms/mapping-dialog`): Table / Column through `GET /api/catalog/search`, Dataset /
+Dataset field through `GET /api/datasets?q=` (then the dataset's fields).
+
+**Elsewhere:** `eb-term-chips` (`features/glossary/term-chips.component.ts`) shows the APPROVED terms
+mapped to an object (reverse lookup `GET /api/glossary/mappings`) on the catalog table page (`TABLE`,
+including column mappings) and the dataset builder (`DATASET`), each linking to the term with its
+definition as a tooltip; nothing is shown to viewers or on any error. Catalog search lists the returned
+`terms` as "Business terms" and marks hits with `matchedTerm` as "via term …".
+
 ## Design tokens
 
 All colours, sizes and spacing come from CSS custom properties in
@@ -338,7 +372,8 @@ Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
 `features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
 often: it turns off the persistent build cache, which otherwise grows by gigabytes
 under `.angular/cache`.
-Coverage target: 85% lines or more (currently about 96.1% lines, 844 specs).
+Coverage target: 85% lines or more (currently about 96.3% lines, 925 specs). Glossary fixtures are in
+`features/glossary/testing/glossary-fixtures.ts`.
 
 ## End-to-end tests (Playwright)
 
@@ -391,3 +426,11 @@ imported, and the table is found in the catalog, the Imported tables tab and Run
 (connections named `E2E …` are deleted with `force` after each test); the server-defined
 source is locked; analysts cannot open `/data`. `data-sources-shots.spec.ts` takes light
 and dark screenshots of the data sources pages, only when `E2E_SHOTS` names a folder.
+
+`glossary.spec.ts` (serial, real backend): the admin acts as steward, creates an `E2E domain …` and an
+`E2E Margin …` term, submits and approves it, adds a synonym and a mapping to
+`bpa_final_1.act_business_calendar`, then finds the term chip (with its tooltip) on that catalog table
+page, the "Business terms" suggestion in catalog search and the history; a viewer has no Glossary rail
+item and `/glossary` sends them to `/denied`. `afterAll` deletes drafts; an approved term cannot be
+deleted, so it is moved out of its domain (revision, submit, approve), its mappings removed and it is
+deprecated, then the domain is deleted.
