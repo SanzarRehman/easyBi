@@ -43,17 +43,17 @@ test('a steward defines, reviews and maps a term; it shows on the catalog table 
   // Domain
   const domainResponse = page.waitForResponse((r) => r.url().endsWith('/api/glossary/domains') && r.request().method() === 'POST');
   await page.locator('[data-test="new-domain"]').click();
-  await page.getByRole('dialog').getByLabel('Name').fill(names.domain);
+  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(names.domain);
   await page.getByRole('dialog').getByRole('button', { name: 'Create domain' }).click();
   created.domains.push(((await (await domainResponse).json()) as { id: number }).id);
-  await expect(page.getByRole('navigation', { name: 'Domains' }).getByRole('button', { name: new RegExp(names.domain) })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Domains' }).getByRole('button', { name: new RegExp(`^${names.domain}`) })).toBeVisible();
 
   // Term
   await page.locator('[data-test="new-term"]').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Name').fill(names.term);
-  await dialog.getByLabel('Definition').fill('Revenue minus the cost of goods sold, before overheads.');
-  await dialog.getByLabel('Domain').selectOption({ label: names.domain });
+  await dialog.getByLabel('Name', { exact: true }).fill(names.term);
+  await dialog.getByLabel('Definition', { exact: true }).fill('Revenue minus the cost of goods sold, before overheads.');
+  await dialog.getByLabel('Domain', { exact: true }).selectOption({ label: names.domain });
   await dialog.getByRole('button', { name: 'Create term' }).click();
   await expect(page).toHaveURL(/\/glossary\/terms\/\d+/);
   created.terms.push(Number(page.url().match(/terms\/(\d+)/)![1]));

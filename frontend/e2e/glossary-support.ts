@@ -40,8 +40,11 @@ export async function cleanUpGlossary(page: Page, created: GlossaryCreated): Pro
       continue;
     }
     for (const m of term.mappings) await page.request.delete(`${base}/mappings/${m.id}`, { headers });
+    // Each mapping change bumps the version: read it again before the versioned edit.
+    term = (await (await page.request.get(base)).json()) as Term;
     if (term.status === 'APPROVED') {
-      await page.request.put(base, { headers, data: { name: term.name, definition: term.definition, domainId: null, expectedVersion: term.version, comment: 'e2e clean-up' } });
+      const moved = await page.request.put(base, { headers, data: { name: term.name, definition: term.definition, domainId: null, expectedVersion: term.version, comment: 'e2e clean-up' } });
+      expect(moved.status(), `PUT term ${id} → ${moved.status()}`).toBe(200);
       await post(`${base}/submit`);
       await post(`${base}/approve`);
       await post(`${base}/deprecate`, { comment: 'e2e clean-up' });
