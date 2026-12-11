@@ -80,6 +80,14 @@ services:
       EASYBI_AI_API_KEY: ${EASYBI_AI_API_KEY:-}
       EASYBI_AI_MODEL: ${EASYBI_AI_MODEL:-}
       EASYBI_AI_GEMINI_API_VERSION: ${EASYBI_AI_GEMINI_API_VERSION:-v1}
+      # Embeddings for hybrid retrieval (blank model = keyword search only) and their scope.
+      EASYBI_AI_EMBEDDING_MODEL: ${EASYBI_AI_EMBEDDING_MODEL:-}
+      EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS: ${EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS:-}
+      # Relationship graph (Neo4j is a projection; PostgreSQL stays the system of record).
+      EASYBI_GRAPH_URI: bolt://neo4j:7687
+      EASYBI_GRAPH_USERNAME: neo4j
+      EASYBI_GRAPH_PASSWORD: ${EASYBI_NEO4J_PASSWORD:?run deploy.sh}
+      EASYBI_GRAPH_SCOPE_SCHEMAS: ${EASYBI_GRAPH_SCOPE_SCHEMAS:-}
       SERVER_FORWARD_HEADERS_STRATEGY: native
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
     # The backend reaches Keycloak's public issuer URL through the host's TLS proxy.
@@ -87,6 +95,8 @@ services:
     depends_on:
       platform-db: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+      # The backend also starts without Neo4j (graph endpoints answer 503; join paths fall back to PostgreSQL).
+      neo4j: { condition: service_started }
     healthcheck:
       # The image's /bin/sh is dash (no /dev/tcp), so use bash explicitly.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8090 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
@@ -94,6 +104,24 @@ services:
       retries: 30
       start_period: 40s
     mem_limit: 1536m
+
+  neo4j:
+    image: neo4j:5
+    restart: unless-stopped
+    environment:
+      # Applied when the data volume is first created; changing it later needs neo4j-admin or a new volume.
+      NEO4J_AUTH: neo4j/${EASYBI_NEO4J_PASSWORD:?run deploy.sh}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 384m
+      NEO4J_server_memory_pagecache_size: 128m
+    # No published ports: only the backend reaches it, over the compose network.
+    volumes: [neo4j-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:7474 || exit 1"]
+      interval: 10s
+      retries: 30
+      start_period: 30s
+    mem_limit: 768m
 
   web:
     build: { context: ../frontend, dockerfile: ../deploy/frontend.Dockerfile }
@@ -106,3 +134,4 @@ services:
 
 volumes:
   platform-pg: {}
+  neo4j-data: {}

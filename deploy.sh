@@ -89,6 +89,26 @@ EOF
   chmod 600 "$ENV_FILE"
 }
 
+# Appends settings added by later releases to an existing deploy/.env, leaving existing values alone.
+ensure_env_keys() {
+  local added=0
+  add_key() {
+    if ! grep -qE "^$1=" "$ENV_FILE"; then
+      if [[ $added -eq 0 ]]; then printf '\n# Added by deploy.sh on %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$ENV_FILE"; fi
+      printf '%s=%s\n' "$1" "$2" >> "$ENV_FILE"
+      added=1
+      log "Added $1 to $ENV_FILE"
+    fi
+  }
+  # Neo4j (relationship graph). Blank scope = every schema; set e.g. "sales,finance%" to limit it.
+  add_key EASYBI_NEO4J_PASSWORD "$(rand_hex 24)"
+  add_key EASYBI_GRAPH_SCOPE_SCHEMAS ""
+  # Embeddings for hybrid retrieval (needs the AI provider settings above). Blank model = keyword search only.
+  add_key EASYBI_AI_EMBEDDING_MODEL ""
+  add_key EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS ""
+  chmod 600 "$ENV_FILE"
+}
+
 env_get() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2-; }
 
 ensure_caddy() {
@@ -174,6 +194,7 @@ deploy() {
   if [[ "${1:-}" == "--pull" ]]; then log "git pull --ff-only"; git -C "$ROOT" pull --ff-only; fi
   ensure_docker
   ensure_env
+  ensure_env_keys
   chmod +x "$DEPLOY/initdb/"*.sh
   log "Deploying $(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')@$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo '?')"
   "${COMPOSE[@]}" build --pull
