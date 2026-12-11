@@ -5,7 +5,7 @@ import { DomainRequest, DomainView } from '@core/api/glossary-models';
 import { errorMessage } from '@core/http/api-error';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
-import { descendantIds, domainTree, flattenTree } from '../glossary-meta';
+import { descendantIds, domainOptions } from '../glossary-meta';
 
 export type DomainDialogMode = 'create' | 'rename' | 'move';
 
@@ -90,9 +90,7 @@ export class DomainDialogComponent {
   /** Every domain, indented, except the one being moved and its sub-domains. */
   protected readonly parentOptions = computed(() => {
     const excluded = this.data.domain ? descendantIds(this.data.domains, this.data.domain.id) : new Set<number>();
-    return flattenTree(domainTree(this.data.domains))
-      .filter((n) => !excluded.has(n.domain.id))
-      .map((n) => ({ id: n.domain.id, label: `${' '.repeat(n.depth)}${n.domain.name}` }));
+    return domainOptions(this.data.domains, excluded);
   });
 
   protected toId(value: string): number | null {

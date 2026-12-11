@@ -63,7 +63,7 @@
         <label for="term-domain">Domain</label>
         <select id="term-domain" class="eb-select" (change)="domainId.set(toId($any($event.target).value))">
           <option value="" [selected]="domainId() === null">No domain</option>
-          @for (o of domainOptions(); track o.id) {
+          @for (o of domainChoices; track o.id) {
             <option [value]="o.id" [selected]="o.id === domainId()">{{ o.label }}</option>
           }
         </select>

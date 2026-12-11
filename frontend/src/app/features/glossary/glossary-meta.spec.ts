@@ -4,6 +4,7 @@ import {
   canChangeParts,
   descendantIds,
   domainPath,
+  domainOptions,
   domainTree,
   flattenTree,
   mappingLink,
@@ -83,6 +84,15 @@ describe('glossary-meta', () => {
     expect(flattenTree(tree).map((n) => n.domain.id)).toEqual([1, 2, 3]);
     // A parent outside the list makes a root.
     expect(domainTree([domain({ id: 9, parent: { id: 99, key: 'x', name: 'X' } })]).map((n) => n.domain.id)).toEqual([9]);
+  });
+
+  it('lists domains for a select, indented, leaving some out', () => {
+    expect(domainOptions(DOMAINS)).toEqual([
+      { id: 1, label: 'Finance' },
+      { id: 2, label: '\u2003Revenue' },
+      { id: 3, label: 'Operations' },
+    ]);
+    expect(domainOptions(DOMAINS, new Set([1, 2])).map((o) => o.id)).toEqual([3]);
   });
 
   it('finds descendants and paths', () => {

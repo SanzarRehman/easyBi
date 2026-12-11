@@ -227,6 +227,13 @@ export function flattenTree(nodes: readonly DomainNode[]): DomainNode[] {
   return nodes.flatMap((n) => [n, ...flattenTree(n.children)]);
 }
 
+/** Domains for a <select>, depth-first, indented with em spaces; `exclude` leaves some out. */
+export function domainOptions(domains: readonly DomainView[], exclude: ReadonlySet<number> = new Set()): { id: number; label: string }[] {
+  return flattenTree(domainTree(domains))
+    .filter((n) => !exclude.has(n.domain.id))
+    .map((n) => ({ id: n.domain.id, label: ' '.repeat(n.depth) + n.domain.name }));
+}
+
 /** Ids of a domain and all its descendants (a domain cannot move under one of them). */
 export function descendantIds(domains: readonly DomainView[], id: number): Set<number> {
   const result = new Set<number>([id]);

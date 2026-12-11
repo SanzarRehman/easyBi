@@ -82,6 +82,13 @@ describe('GlossaryHomeComponent', () => {
     search.dispatchEvent(new Event('input'));
     tick(SEARCH_DEBOUNCE_MS);
     expect(lastQuery()).toEqual({ q: 'rev', page: null });
+    // The URL catching up does not rewrite what is typed; a different query (back button) does.
+    fixture.componentRef.setInput('q', 'rev');
+    settle();
+    expect(search.value).toBe(' rev ');
+    fixture.componentRef.setInput('q', 'margin');
+    settle();
+    expect(search.value).toBe('margin');
     el.querySelector<HTMLButtonElement>('[data-status="IN_REVIEW"]')!.click();
     expect(lastQuery()).toEqual({ status: 'IN_REVIEW', page: null });
     el.querySelector<HTMLButtonElement>('[data-test="domain"]')!.click();

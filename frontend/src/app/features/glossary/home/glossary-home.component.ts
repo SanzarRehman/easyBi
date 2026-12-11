@@ -100,9 +100,12 @@ export class GlossaryHomeComponent {
   private readonly typed$ = new Subject<string>();
 
   constructor() {
+    // Follow the URL (back button, links), but never rewrite what is being typed ("net " stays "net ").
     effect(() => {
       const q = this.q() ?? '';
-      untracked(() => this.text.set(q));
+      untracked(() => {
+        if (q.trim() !== this.text().trim()) this.text.set(q);
+      });
     });
     this.typed$.pipe(debounceTime(SEARCH_DEBOUNCE_MS), takeUntilDestroyed(inject(DestroyRef))).subscribe((q) => this.go({ q: q.trim() || null, page: null }));
   }

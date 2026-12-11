@@ -7,7 +7,7 @@ import { UserPickerComponent } from '@shared/catalog/user-picker.component';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { Observable, catchError, concat, last, of } from 'rxjs';
-import { domainTree, flattenTree } from '../glossary-meta';
+import { domainOptions } from '../glossary-meta';
 import { aiDraftMessage, isStaleVersion, parseSynonyms } from './term-form';
 
 export interface TermDialogData {
@@ -77,9 +77,7 @@ export class TermDialogComponent {
   protected readonly suggested = signal<string[]>([]);
   protected readonly picked = signal<ReadonlySet<string>>(new Set());
 
-  protected readonly domainOptions = computed(() =>
-    flattenTree(domainTree(this.data.domains)).map((n) => ({ id: n.domain.id, label: `${' '.repeat(n.depth)}${n.domain.name}` })),
-  );
+  protected readonly domainChoices = domainOptions(this.data.domains);
   protected readonly currentOwner = computed(() => {
     const o = this.start?.owner;
     return o && o.id === this.ownerId() ? o.displayName || o.username : null;
