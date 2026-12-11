@@ -31,7 +31,7 @@ public record AiProperties(boolean enabled, AiProviderType provider, String base
         temperature = blankToNull(temperature);
         gemini = gemini == null ? new Gemini(null, null, null) : gemini;
         descriptions = descriptions == null ? new Descriptions(false) : descriptions;
-        ask = ask == null ? new Ask(null, null, null, null) : ask;
+        ask = ask == null ? new Ask(null, null, null, null, null, null) : ask;
         explain = explain == null ? new Explain(null, null, null) : explain;
     }
 
@@ -55,18 +55,24 @@ public record AiProperties(boolean enabled, AiProviderType provider, String base
     }
 
     /**
-     * @param maxCandidateTables   catalog tables sent to the model when proposing a dataset
+     * @param maxCandidateTables   catalog tables sent to the model with their columns when proposing a dataset;
+     *                             when search finds more, the model first picks from a compact list
      * @param maxColumnsPerTable   columns per candidate table
      * @param maxCandidateDatasets existing datasets offered to the model
      * @param repairRounds         times an invalid answer is sent back with the error for correction
+     * @param selectionTables      tables in the compact list (name and one-line description) of the first step
+     *                             (at most 80, the search pool)
+     * @param maxChosenTables      tables the model may pick from that list
      */
     public record Ask(Integer maxCandidateTables, Integer maxColumnsPerTable, Integer maxCandidateDatasets,
-                      Integer repairRounds) {
+                      Integer repairRounds, Integer selectionTables, Integer maxChosenTables) {
         public Ask {
             maxCandidateTables = positive(maxCandidateTables, 8);
             maxColumnsPerTable = positive(maxColumnsPerTable, 40);
             maxCandidateDatasets = positive(maxCandidateDatasets, 5);
             repairRounds = repairRounds == null || repairRounds < 0 ? 2 : Math.min(repairRounds, 5);
+            selectionTables = Math.min(positive(selectionTables, 40), 80);
+            maxChosenTables = positive(maxChosenTables, 8);
         }
     }
 

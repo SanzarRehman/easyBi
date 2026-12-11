@@ -136,6 +136,54 @@ final class AskPrompts {
                 """ + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
     }
 
+    /** Step one with a large catalog: pick tables from a compact list. */
+    static String selectionSystem(int max) {
+        return """
+                You help EasyBi, a BI tool, answer a business question from its data catalog. The table_list block \
+                lists candidate tables by name and a short description. Choose the tables needed to answer the \
+                question: at most %d, the main table (what is counted or summed) first. Leave out tables that only \
+                link others: EasyBi finds the tables between them itself. You never write SQL.
+                Answer with only this JSON object: {"tableIds": [<tableId>, ...]}
+                """.formatted(max) + "\n" + PromptData.RULES;
+    }
+
+    /** Step two: the chosen tables in full; the model names tables and fields, EasyBi builds the joins. */
+    static final Map<String, Object> PATH_PROPOSAL_SCHEMA = object(merge(DRAFT_PROPERTIES, Map.of(
+            "dataset", object(Map.of(
+                    "name", string(),
+                    "description", string(),
+                    "tables", array(object(Map.of(
+                            "alias", string(),
+                            "tableId", Map.of("type", "integer")), List.of("alias", "tableId"))),
+                    "fields", array(object(Map.of(
+                            "name", string(),
+                            "tableAlias", string(),
+                            "column", string(),
+                            "label", string(),
+                            "role", enumOf(names(FieldRole.values())),
+                            "aggregation", enumOf(names(Aggregation.values()))),
+                            List.of("name", "tableAlias", "column", "label", "role", "aggregation")))),
+                    List.of("name", "tables", "fields")))),
+            List.of("dataset", "query", "visual", "title", "explanation", "assumptions"));
+
+    static String pathProposalSystem(LocalDate today) {
+        return """
+                You turn a business question into a chart for EasyBi, a BI tool. No existing dataset fits, so you \
+                also propose a dataset: the tables it needs (from the candidate tables given) and the fields \
+                (business names for columns) the chart needs. You never write SQL and never give joins: EasyBi \
+                joins the tables along verified relationships, adding tables between them when needed.
+                Dataset JSON ("dataset"): {"name": "...", "description": "...", "tables": [{"alias": "<a-z0-9_>", \
+                "tableId": <id>}, ...], "fields": [{"name": "<a-z0-9_ field name>", "tableAlias": "...", "column": \
+                "<column exactly as given>", "label": "<business label>", "role": "DIMENSION|MEASURE", \
+                "aggregation": "NONE for dimensions, SUM|AVG|MIN|MAX|COUNT|COUNT_DISTINCT for measures"}]}
+                - The first table is the base table: the one whose rows are counted or summed. Name each table once.
+                - Use only the tables and columns listed. Include every field the query uses, and the query must \
+                refer to the dataset's field names.
+                Answer with only this JSON object:
+                {"dataset": {...}, "query": {...}, "visual": {...}, "title": "...", "explanation": "...", \
+                "assumptions": [...]}
+                """ + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
+    }
 
     /**
      * Approved glossary definitions of terms that occur in the question, as a data block with a short instruction;

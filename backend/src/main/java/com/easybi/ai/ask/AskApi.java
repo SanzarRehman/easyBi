@@ -28,12 +28,18 @@ public final class AskApi {
 
     /**
      * An unsaved report draft. Exactly one of {@code datasetId} (an existing dataset) and {@code proposedDataset}
-     * (a dataset definition to create first, ready for {@code POST /api/datasets}) is set. {@code query.datasetId}
-     * is null for a proposed dataset. {@code result} is set only when {@code run} was asked and possible.
+     * (a dataset definition to create first, ready for {@code POST /api/datasets}) is set, unless
+     * {@code clarification} is: then EasyBi needs the user to choose (the tables can be joined in several ways),
+     * there is no query, and {@code explanation} repeats the question. {@code query.datasetId} is null for a
+     * proposed dataset. {@code result} is set only when {@code run} was asked and possible.
      */
     public record AskResponse(Long datasetId, String datasetName, DatasetRequest proposedDataset,
                               QueryDefinition query, VisualSpec visual, String title, String explanation,
                               List<String> assumptions, List<String> warnings, QueryResult result,
-                              int repairRounds) {
+                              int repairRounds, Clarification clarification) {
+    }
+
+    /** A question back to the user, with the choices (each a join path in words, for example). */
+    public record Clarification(String question, List<String> options) {
     }
 }

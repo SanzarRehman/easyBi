@@ -201,7 +201,13 @@ class AiAskIT extends AiIntegrationTest {
         assertThat(draft.get("warnings").toString()).contains("proposed dataset");
         String data = sentMessages().getFirst().get(1);
         assertThat(data).contains("<data name=\"candidate_tables\">").contains("sales_order")
-                .contains("\"referencesTableId\":" + customer);
+                .doesNotContain("foreignKeys");
+        // The model only named the tables: the join follows the verified foreign key.
+        JsonNode join = proposal.get("tables").get(1);
+        assertThat(join.get("parentAlias").asString()).isEqualTo("orders");
+        assertThat(join.get("joinColumns").get(0).get("parentColumn").asString()).isEqualTo("customer_id");
+        assertThat(join.get("joinColumns").get(0).get("childColumn").asString()).isEqualTo("id");
+        assertThat(sentMessages()).as("few candidates: no selection step").hasSize(1);
 
         long created = createDataset(analyst, json.convertValue(proposal, Map.class));
         assertThat(created).as("the proposal is a valid dataset request").isPositive();
@@ -247,7 +253,7 @@ class AiAskIT extends AiIntegrationTest {
     }
 
     @Test
-    void proposalsMayOnlyUseCandidateTablesAndForeignKeyJoins() {
+    void proposalsMayOnlyUseCandidateTablesAndModelJoinsAreIgnored() {
         long orders = tableId("sales", "sales_order");
         long customer = tableId("sales", "customer");
         MockHttpSession analyst = member("CONTRIBUTOR", "ANALYST");
@@ -256,17 +262,22 @@ class AiAskIT extends AiIntegrationTest {
                    {"alias": "customer", "tableId": %d, "parentAlias": "orders",
                     "joinColumns": [{"parentColumn": "id", "childColumn": "id"}]}],
                   "fields": [{"name": "status", "tableAlias": "orders", "column": "status", "label": "Status",
-                              "role": "DIMENSION", "aggregation": "NONE"}]},
-                 "query": {"dimensions": [{"field": "status"}], "measures": [], "filters": []},
+                              "role": "DIMENSION", "aggregation": "NONE"},
+                             {"name": "customer", "tableAlias": "customer", "column": "full_name",
+                              "label": "Customer", "role": "DIMENSION", "aggregation": "NONE"}]},
+                 "query": {"dimensions": [{"field": "status"}, {"field": "customer"}], "measures": [],
+                           "filters": []},
                  "visual": {"type": "TABLE"}, "title": "t", "explanation": "e", "assumptions": []}"""
                 .formatted(orders, customer);
         answer(manualJoin.replace(String.valueOf(orders), "999999"));
         answer(manualJoin);
-        answer(manualJoin);
-        String problem = detail(post(analyst, "/api/ai/ask", ask(null, "Sales order status by customer", false)), 422);
-        assertThat(problem).contains("could not propose").contains("foreign key");
-        List<List<String>> sent = sentMessages();
-        assertThat(sent.get(1).getLast()).contains("not one of the candidate tables");
+        JsonNode draft = body(post(analyst, "/api/ai/ask", ask(null, "Sales order status by customer", false)), 200);
+        assertThat(draft.get("repairRounds").asInt()).isEqualTo(1);
+        assertThat(sentMessages().get(1).getLast()).contains("not one of the candidate tables");
+        // The model's own join (id = id) is not used: the verified foreign key is.
+        JsonNode join = draft.get("proposedDataset").get("tables").get(1);
+        assertThat(join.get("joinColumns").get(0).get("parentColumn").asString()).isEqualTo("customer_id");
+        assertThat(draft.get("clarification").isNull()).isTrue();
     }
 
     @Test

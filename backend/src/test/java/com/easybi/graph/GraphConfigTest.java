@@ -27,7 +27,7 @@ class GraphConfigTest {
 
         GraphProperties set = new GraphProperties(" bolt://h:7687 ", "neo4j", "pw", " other ",
                 new GraphProperties.Scope(List.of(" sales ", "", "bpa_%")),
-                new GraphProperties.Sync(0, 999, -1, 99_999), new GraphProperties.Inference(0, -5), 2000L);
+                new GraphProperties.Sync(0, 999, -1, 99_999), new GraphProperties.Inference(0, -5, 2.0), 2000L);
         assertThat(set.enabled()).isTrue();
         assertThat(set.uri()).isEqualTo("bolt://h:7687");
         assertThat(set.database()).isEqualTo("other");
@@ -38,6 +38,8 @@ class GraphConfigTest {
         assertThat(set.sync().healthCacheSeconds()).isEqualTo(3600);
         assertThat(set.inference().maxTables()).isEqualTo(1);
         assertThat(set.inference().maxCandidates()).isZero();
+        assertThat(set.inference().minConfidence()).isEqualTo(0.95);
+        assertThat(blank.inference().minConfidence()).isEqualTo(0.5);
         assertThat(set.contentPollMillis()).isEqualTo(2000L);
     }
 

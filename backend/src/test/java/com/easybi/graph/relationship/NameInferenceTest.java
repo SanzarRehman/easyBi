@@ -77,6 +77,50 @@ class NameInferenceTest {
     }
 
     @Test
+    void sameNameMatchesNeedAnUnambiguousKeyAndNoCopiesAndUniqueColumnsAreTargets() {
+        // A unique (non-primary-key) column is a target too.
+        Table product = table(1, "product", List.of(col("id", "int"), col("sku", "text"), col("label", "text")),
+                List.of("id"), Set.of("id", "sku"), Set.of());
+        Table line = table(2, "line", List.of(col("id", "int"), col("product_sku", "text"), col("sku", "text")),
+                List.of("id"), Set.of("id"), Set.of());
+        assertThat(NameInference.infer(List.of(product, line), 10)).extracting(c -> c.sourceColumn().name())
+                .containsExactly("product_sku", "sku");
+
+        // legacy_id is the key of two tables: ambiguous, so no same-name match.
+        Table a = table(10, "alpha_migration", List.of(col("legacy_id", "text")), List.of("legacy_id"), Set.of(),
+                Set.of());
+        Table b = table(11, "beta_migration", List.of(col("legacy_id", "text")), List.of("legacy_id"), Set.of(),
+                Set.of());
+        Table user = table(12, "gamma", List.of(col("id", "int"), col("legacy_id", "text")), List.of("id"),
+                Set.of(), Set.of());
+        assertThat(NameInference.infer(List.of(a, b, user), 10)).isEmpty();
+
+        // A copy of a table (most columns the same) is not joined to it by name; nor is a key to a key.
+        List<Column> columns = List.of(col("id", "int"), col("legacy_id", "text"), col("name", "text"),
+                col("status", "text"));
+        Table original = table(20, "account", columns, List.of("id"), Set.of(), Set.of());
+        Table copy = table(21, "account_migration", columns, List.of("legacy_id"), Set.of(), Set.of());
+        assertThat(NameInference.copies(original, copy)).isTrue();
+        assertThat(NameInference.infer(List.of(original, copy), 10)).isEmpty();
+        Table keyed = table(22, "account_extra", List.of(col("legacy_id", "text"), col("note", "text")),
+                List.of("legacy_id"), Set.of(), Set.of());
+        assertThat(NameInference.copies(original, keyed)).isFalse();
+        assertThat(NameInference.infer(List.of(copy, keyed), 10)).isEmpty();
+
+        // Names that are not identifiers match with a low confidence, under the default floor of 0.5.
+        Table registry = table(30, "registry", List.of(col("process_key", "text")), List.of("process_key"), Set.of(),
+                Set.of());
+        Table task = table(31, "task", List.of(col("id", "int"), col("process_key", "text")), List.of("id"),
+                Set.of(), Set.of());
+        assertThat(NameInference.infer(List.of(registry, task), 10)).singleElement()
+                .satisfies(c -> assertThat(c.confidence()).isEqualTo(0.45));
+        assertThat(NameInference.infer(List.of(registry, task), 10, 0.5)).isEmpty();
+        assertThat(NameInference.idLike("legacy_id")).isTrue();
+        assertThat(NameInference.idLike("employee_no")).isTrue();
+        assertThat(NameInference.idLike("process_key")).isFalse();
+    }
+
+    @Test
     void helpers() {
         assertThat(NameInference.baseName("customer_id", "id")).isEqualTo("customer");
         assertThat(NameInference.baseName("customerid", "id")).isEqualTo("customer");

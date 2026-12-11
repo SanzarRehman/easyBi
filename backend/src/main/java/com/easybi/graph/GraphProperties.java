@@ -23,7 +23,7 @@ public record GraphProperties(String uri, String username, String password, Stri
         database = blankToNull(database) == null ? "neo4j" : database.trim();
         scope = scope == null ? new Scope(List.of()) : scope;
         sync = sync == null ? new Sync(null, null, null, null) : sync;
-        inference = inference == null ? new Inference(null, null) : inference;
+        inference = inference == null ? new Inference(null, null, null) : inference;
         contentPollMillis = contentPollMillis == null || contentPollMillis < 1000 ? 60_000L : contentPollMillis;
     }
 
@@ -58,11 +58,13 @@ public record GraphProperties(String uri, String username, String password, Stri
     /**
      * @param maxTables     name inference is skipped for a connection with more tables than this in scope
      * @param maxCandidates candidates proposed per connection and run, at most
+     * @param minConfidence candidates with a lower confidence (0..0.95) are not proposed
      */
-    public record Inference(Integer maxTables, Integer maxCandidates) {
+    public record Inference(Integer maxTables, Integer maxCandidates, Double minConfidence) {
         public Inference {
             maxTables = clamp(maxTables, 2000, 1, 100_000);
             maxCandidates = clamp(maxCandidates, 2000, 0, 100_000);
+            minConfidence = minConfidence == null ? 0.5 : Math.max(0, Math.min(0.95, minConfidence));
         }
     }
 

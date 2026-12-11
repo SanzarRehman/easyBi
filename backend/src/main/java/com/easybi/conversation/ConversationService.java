@@ -214,8 +214,8 @@ public class ConversationService {
                 response.proposedDataset(), response.query(), response.visual(), response.title(),
                 response.explanation(), response.assumptions(), response.warnings(), response.repairRounds());
         if (!run || response.datasetId() == null) {
-            return new Turn(answer, null, null, run ? "The query was not run because its dataset is only proposed"
-                    : null);
+            return new Turn(answer, null, null, run && response.clarification() == null
+                    ? "The query was not run because its dataset is only proposed" : null);
         }
         try {
             return new Turn(answer, null, queries.run(user, response.query()), null);
