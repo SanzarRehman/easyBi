@@ -37,6 +37,8 @@ import com.easybi.dataset.DatasetModel.Status;
 import com.easybi.dataset.DatasetResolver;
 import com.easybi.dataset.DatasetResolver.Resolved;
 import com.easybi.dataset.DatasetService;
+import com.easybi.glossary.GlossaryLookup;
+import com.easybi.glossary.GlossaryLookup.AskHints;
 import com.easybi.identity.AppUser;
 import com.easybi.query.QueryCompiler;
 import com.easybi.query.QueryCompiler.Compiled;
@@ -100,11 +102,12 @@ public class AskService {
     private final WorkspaceAccess access;
     private final QueryService queries;
     private final JsonMapper json;
+    private final GlossaryLookup glossary;
     private final Clock clock = Clock.systemDefaultZone();
 
     public AskService(AiGateway ai, AiProperties properties, DatasetService datasets, DatasetResolver resolver,
                       CatalogLookup catalog, CatalogRetriever retriever, AccessPlanner planner,
-                      WorkspaceAccess access, QueryService queries, JsonMapper json) {
+                      WorkspaceAccess access, QueryService queries, JsonMapper json, GlossaryLookup glossary) {
         this.ai = ai;
         this.settings = properties.ask();
         this.datasets = datasets;
@@ -115,6 +118,7 @@ public class AskService {
         this.access = access;
         this.queries = queries;
         this.json = json;
+        this.glossary = glossary;
     }
 
     /** What the model's answer turned into. {@code dataset} is null when it said no dataset fits. */
@@ -149,7 +153,9 @@ public class AskService {
         List<String> words = QuestionWords.of(question);
         List<PriorTurn> turns = history == null ? List.of()
                 : history.subList(Math.max(0, history.size() - MAX_HISTORY), history.size());
-        String context = context(turns);
+        // Approved glossary terms in the question: their definitions go to the model, their mapped objects first.
+        AskHints hints = glossary.forQuestion(question);
+        String context = context(turns) + AskPrompts.glossary(hints.promptData(), json);
 
         if (request.datasetId() != null) {
             Dataset dataset = datasets.readable(user, request.datasetId()).dataset();
@@ -165,7 +171,7 @@ public class AskService {
         }
 
         List<Dataset> candidates = withEarlierDatasets(user, workspaceId, turns,
-                rankDatasets(user, workspaceId, words));
+                rankDatasets(user, workspaceId, words, hints.datasetIds()));
         if (!candidates.isEmpty()) {
             Outcome<Draft> outcome = askDatasets(user, question, context, candidates, plans);
             if (outcome.value().dataset() != null) {
@@ -177,7 +183,7 @@ public class AskService {
                     ? "There is no dataset in this workspace you can ask about yet; ask a dataset author to create one"
                     : "None of the datasets you can use in this workspace can answer this question");
         }
-        return respond(user, propose(user, workspaceId, question, context, words, plans), run);
+        return respond(user, propose(user, workspaceId, question, context, words, hints, plans), run);
     }
 
     /** The conversation so far as a data block, or "" without history. */
@@ -235,6 +241,11 @@ public class AskService {
 
     /** Readable datasets of the workspace, best word matches first; all of them when there are only a few. */
     List<Dataset> rankDatasets(AppUser user, long workspaceId, List<String> words) {
+        return rankDatasets(user, workspaceId, words, Set.of());
+    }
+
+    /** As above; datasets in {@code boosted} (mapped to approved glossary terms of the question) rank higher. */
+    List<Dataset> rankDatasets(AppUser user, long workspaceId, List<String> words, Set<Long> boosted) {
         List<DatasetSummary> summaries = datasets.list(user, workspaceId, null);
         int max = settings.maxCandidateDatasets();
         List<Dataset> loaded = summaries.stream().limit(MAX_DATASETS_SCANNED).map(s -> datasets.load(s.id()))
@@ -244,12 +255,15 @@ public class AskService {
         }
         Map<Long, Integer> scores = new HashMap<>();
         for (Dataset d : loaded) {
-            scores.put(d.id(), score(d, words));
+            scores.put(d.id(), score(d, words) + (boosted.contains(d.id()) ? GLOSSARY_BOOST : 0));
         }
         return loaded.stream().filter(d -> scores.get(d.id()) > 0)
                 .sorted(Comparator.comparing((Dataset d) -> -scores.get(d.id())))
                 .limit(max).toList();
     }
+
+    /** Score added to a dataset mapped to a glossary term of the question. */
+    static final int GLOSSARY_BOOST = 5;
 
     static int score(Dataset d, List<String> words) {
         int score = 0;
@@ -334,8 +348,8 @@ public class AskService {
     // ---- proposing a dataset from the catalog ---------------------------------------------------------------
 
     private Outcome<Draft> propose(AppUser user, long workspaceId, String question, String context,
-                                   List<String> words, Plans plans) {
-        List<Candidate> shortlist = retriever.shortlist(words, settings.maxCandidateTables());
+                                   List<String> words, AskHints hints, Plans plans) {
+        List<Candidate> shortlist = retriever.shortlist(words, settings.maxCandidateTables(), hints.tableIds());
         if (shortlist.isEmpty()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "No dataset or catalog table matches the "
                     + "question; try other words, or build a dataset by hand");
@@ -347,7 +361,8 @@ public class AskService {
             infos.put(c.id(), info);
         }
         for (Candidate c : shortlist) {
-            data.add(tableData(c, infos.get(c.id()), plans.table(c.id()), infos.keySet(), words));
+            data.add(tableData(c, infos.get(c.id()), plans.table(c.id()), infos.keySet(), words,
+                    hints.columnsOf(c.id())));
         }
         String message = context + "Question: " + question + "\n\n"
                 + PromptData.block("candidate_tables", data, json);
@@ -376,13 +391,13 @@ public class AskService {
     }
 
     private Map<String, Object> tableData(Candidate c, TableInfo info, TableAccessPlan plan, Set<Long> shortlisted,
-                                          List<String> words) {
+                                          List<String> words, Set<String> glossaryColumns) {
         Set<String> hidden = new HashSet<>(plan.hiddenColumns());
         Set<String> masked = new HashSet<>();
         plan.columns().stream().filter(PlannedColumn::masked).forEach(col -> masked.add(col.name()));
         List<ColumnInfo> visible = info.columns().stream().filter(col -> !hidden.contains(col.name())).toList();
         List<ColumnInfo> chosen = visible.stream()
-                .sorted(Comparator.comparingInt((ColumnInfo col) -> priority(col, info, words)))
+                .sorted(Comparator.comparingInt((ColumnInfo col) -> priority(col, info, words, glossaryColumns)))
                 .limit(settings.maxColumnsPerTable()).toList();
         Set<String> chosenNames = new HashSet<>();
         chosen.forEach(col -> chosenNames.add(col.name()));
@@ -399,6 +414,9 @@ public class AskService {
             }
             if (masked.contains(col.name())) {
                 column.put("masked", true);
+            }
+            if (glossaryColumns.contains(col.name())) {
+                column.put("glossaryTerm", true);
             }
             columns.add(column);
         }
@@ -434,9 +452,9 @@ public class AskService {
         return table;
     }
 
-    /** Columns named like a question word first, then keys, then the rest. */
-    private static int priority(ColumnInfo column, TableInfo info, List<String> words) {
-        if (words.stream().anyMatch(w -> QuestionWords.matches(column.name(), w))) {
+    /** Columns mapped to a glossary term of the question and columns named like a question word first, then keys. */
+    private static int priority(ColumnInfo column, TableInfo info, List<String> words, Set<String> glossaryColumns) {
+        if (glossaryColumns.contains(column.name()) || words.stream().anyMatch(w -> QuestionWords.matches(column.name(), w))) {
             return 0;
         }
         return info.keyColumns().contains(column.name()) ? 1 : 2;

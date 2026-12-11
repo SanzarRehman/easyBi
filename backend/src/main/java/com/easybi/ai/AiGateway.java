@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class AiGateway {
 
-    public enum Feature { TABLE_DESCRIPTION, ASK, EXPLAIN }
+    public enum Feature { TABLE_DESCRIPTION, ASK, EXPLAIN, GLOSSARY_DRAFT }
 
     public record AiStatus(boolean enabled, String provider, String model, List<String> features) {
     }

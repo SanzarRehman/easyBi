@@ -145,6 +145,134 @@ reserved first, so a generated name never takes one.
 If two fields are given the same name explicitly, the request fails with 400. The message names both fields, for
 example `Two fields are named 'name': p.name (wf.procdef) and t.name (wf.task); give them different names`.
 
+## Business glossary
+
+Added by migration `V12__glossary.sql` (package `com.easybi.glossary`). It holds business domains, terms with
+synonyms, the mappings of terms to tables, columns, datasets and dataset fields, and the version history of every
+term. Everything works with the AI assistant off; only AI drafting needs it.
+
+### Roles
+
+- **Read** (`GET`): every catalog reader: `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`, `BI_DEVELOPER`,
+  `ANALYST` and `AUDITOR`. `VIEWER` gets `403`.
+- **Write, review and approve**: `DATA_STEWARD`, `DATA_ADMIN` and `PLATFORM_ADMIN`. Anyone else gets `403`.
+- **Dataset mappings follow dataset access.** Adding a `DATASET` or `DATASET_FIELD` mapping, and the reverse lookup
+  of a dataset, need read access to the dataset (`404` otherwise). In term details, mappings to datasets the caller
+  cannot read are left out.
+
+### Workflow
+
+A term moves `DRAFT` → `IN_REVIEW` → `APPROVED` → `DEPRECATED`.
+
+| Action | Allowed from | Result |
+|---|---|---|
+| edit (`PUT`) | `DRAFT`, `IN_REVIEW` | Changed in place; the status stays. |
+| edit (`PUT`) | `APPROVED` | Saved as the **pending revision** (status `DRAFT`). The approved text stays live. Editing again replaces the revision and sends it back to `DRAFT`. |
+| `submit` | `DRAFT` term, or `DRAFT` revision | The term or revision goes to `IN_REVIEW`. |
+| `approve` | `IN_REVIEW` term, or `IN_REVIEW` revision | The term becomes `APPROVED`, or the revision becomes the live text. |
+| `reject` (comment required) | `IN_REVIEW` term, or `IN_REVIEW` revision | Back to `DRAFT`; the comment is kept as `reviewComment`. |
+| `deprecate` | `APPROVED` | `DEPRECATED`. Synonyms and mappings are kept, a pending revision is dropped, and `replacementTermId` (optional, must be another `APPROVED` term) is kept as `replacement`. |
+| `restore` | `DEPRECATED` | Back to `APPROVED`; the replacement is cleared. |
+| `DELETE` | `DRAFT` only | Anything else must be deprecated. |
+| `DELETE …/revision` | a pending revision | Drops the revision. |
+
+- **Illegal transitions** answer `409` with the term's state in the message.
+- **Synonyms and mappings** change directly, in every status except `DEPRECATED` (`409`). Restore the term first.
+- **Certification (SEM-14).** `certificationRequested` is the stored flag. `certified` is what consumers use: it is
+  true only while the term is `APPROVED`.
+- **Versions (SEM-12).** Every change gives the term its next `version` and stores the whole state (content,
+  synonyms, mappings, pending revision), the author and the optional `comment`. `PUT` takes an optional
+  `expectedVersion`; a stale one answers `409`.
+- **AI** may draft a definition and synonyms, but never saves, submits or approves anything.
+- **Audit.** Every change is audited:
+  - Domains: `GLOSSARY_DOMAIN_CREATED`, `_UPDATED` and `_DELETED`.
+  - Terms: `GLOSSARY_TERM_CREATED`, `_UPDATED`, `_DELETED`, `_SUBMITTED`, `_APPROVED`, `_REJECTED`,
+    `_DEPRECATED`, `_RESTORED` and `_AI_DRAFTED`.
+  - Revisions: `GLOSSARY_TERM_REVISION_SAVED`, `_DISCARDED`, `_SUBMITTED`, `_APPROVED` and `_REJECTED`.
+  - Synonyms and mappings: `GLOSSARY_SYNONYM_ADDED`, `GLOSSARY_SYNONYM_REMOVED`, `GLOSSARY_MAPPING_ADDED` and
+    `GLOSSARY_MAPPING_REMOVED`.
+
+### Keys and rules
+
+- **Keys.** Domains and terms have a stable `key` (`[a-z][a-z0-9_.-]{0,79}`). It is derived from the name when left
+  out (`Net Revenue (EUR)` → `net_revenue_eur`; a taken derived key gets `_2`, `_3` and so on). An explicit key that
+  is taken answers `409`, and a key never changes.
+- **Names.** Term names are unique, ignoring case, among terms that are not deprecated. Domain names are unique
+  among the children of one parent.
+- **Limits.**
+  - Name: 200 characters (domains 120).
+  - Definition: 10,000 characters.
+  - Description and comment: 2,000 characters.
+  - Synonyms: at most 50 per term, 200 characters each, unique per term (ignoring case).
+- **Deleting domains.** A domain with terms or sub-domains cannot be deleted (`409`).
+
+### Mappings and rescans
+
+- **Catalog targets.** Tables and columns are stored by canonical id (`source/schema/table[/column]`) together with
+  the catalog id they had. Every read resolves them again. A rescan that re-creates a table's columns (with new
+  ids) therefore keeps the mapping, and `targetId` is the current id.
+- **Target status.** `targetStatus` is `ACTIVE`, `REMOVED` (the table was marked removed) or `MISSING` (the column
+  or dataset field no longer exists).
+- **Dataset targets.** Datasets are stored by id, and fields by dataset id plus field name. Deleting a dataset
+  deletes its mappings.
+
+### Endpoints
+
+Lists page with `page` and `size` and answer `{"items", "page", "size", "total"}`. Errors use the usual problem
+shape.
+
+| Method and path | Body / parameters | Answer |
+|---|---|---|
+| `GET /api/glossary/domains` | | domains |
+| `GET /api/glossary/domains/{id}` | | domain |
+| `POST /api/glossary/domains` | `{"key"?, "name", "description"?, "ownerId"?, "parentId"?}` | `201` domain |
+| `PUT /api/glossary/domains/{id}` | as above (`key` must be left out or unchanged) | domain |
+| `DELETE /api/glossary/domains/{id}` | | `204` |
+| `GET /api/glossary/terms` | `status`, `domainId` (includes sub-domains), `q` (name, key and synonyms; word prefixes or approximate), `mappedType`, `mappedId`, `mappedField`, `page`, `size` | page of term summaries |
+| `GET /api/glossary/terms/{id}` | | term |
+| `POST /api/glossary/terms` | `{"key"?, "name", "definition", "domainId"?, "ownerId"?, "certified"?, "synonyms"?, "comment"?}` | `201` term |
+| `PUT /api/glossary/terms/{id}` | `{"name", "definition", "domainId"?, "ownerId"?, "certified"?, "expectedVersion"?, "comment"?}` | term |
+| `DELETE /api/glossary/terms/{id}` | | `204` (`DRAFT` only) |
+| `DELETE /api/glossary/terms/{id}/revision` | | term |
+| `POST /api/glossary/terms/{id}/submit`, `/approve`, `/restore` | `{"comment"?}` (body optional) | term |
+| `POST /api/glossary/terms/{id}/reject` | `{"comment"}` | term |
+| `POST /api/glossary/terms/{id}/deprecate` | `{"replacementTermId"?, "comment"?}` | term |
+| `POST /api/glossary/terms/{id}/synonyms` | `{"synonym"}` | term |
+| `DELETE /api/glossary/terms/{id}/synonyms/{synonymId}` | | term |
+| `POST /api/glossary/terms/{id}/mappings` | `{"targetType": "TABLE\|COLUMN\|DATASET\|DATASET_FIELD", "targetId", "field"?}` | term |
+| `DELETE /api/glossary/terms/{id}/mappings/{mappingId}` | | term |
+| `GET /api/glossary/terms/{id}/versions` | | versions, newest first: `{version, changeType, status, comment, author, createdAt, snapshot}` |
+| `POST /api/glossary/terms/{id}/ai-draft` | | `{termId, definition, synonyms, model}`; `503` when the assistant is off |
+| `GET /api/glossary/mappings` | `type` (`TABLE`, `COLUMN`, `DATASET`, `DATASET_FIELD`), `id`, `field` (DATASET_FIELD) | terms for the object: `[{termId, key, name, definition, status, certified, replacement, mapping}]`. `TABLE` also lists terms on its columns, and `DATASET` those on its fields. |
+
+### What consumers get
+
+- **Catalog search.** `GET /api/catalog/search` also looks for **approved** terms whose name or a synonym occurs in
+  the query as whole words (a plural `s`/`es` is allowed). The tables and columns mapped to those terms come
+  first, with `matchedTerm: {id, key, name}`. The matched terms are listed in `terms`. Other hits have
+  `matchedTerm: null`.
+- **Ask.** Approved terms found the same way in a question (at most `max-terms`) change Ask in four ways:
+  - Their mapped tables are put first among the candidate tables.
+  - Their mapped columns are always among the columns sent, marked `glossaryTerm`.
+  - Their mapped datasets rank higher.
+  - Their definitions go to the model in a `glossary` data block, capped per definition and in total. Each entry
+    is `{term, definition, synonyms, mappedTo}`.
+
+  Without a matching approved term the prompt is exactly as before. Drafts, terms in review and deprecated terms
+  are never used.
+- **AI drafting** (`ai-draft`, feature `GLOSSARY_DRAFT`) sends only the term's name, current definition, domain,
+  synonyms and the names of mapped objects. It never sends data values. It is rate-limited and audited like the
+  other AI features.
+
+### Properties
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.glossary.require-different-approver` | `EASYBI_GLOSSARY_REQUIRE_DIFFERENT_APPROVER` | `false` | When true, whoever submitted a term or revision cannot approve it (`403`). |
+| `easybi.glossary.ask.max-terms` | `EASYBI_GLOSSARY_ASK_MAX_TERMS` | `5` | Approved terms of a question that Ask uses (0–20). |
+| `easybi.glossary.ask.max-definition-chars` | `EASYBI_GLOSSARY_ASK_MAX_DEFINITION_CHARS` | `400` | Characters of one definition sent to the model. |
+| `easybi.glossary.ask.max-context-chars` | `EASYBI_GLOSSARY_ASK_MAX_CONTEXT_CHARS` | `2000` | Characters of the whole glossary block, about 500 tokens. Terms that do not fit are left out. |
+
 ## Home, conversations, library, spaces, feed and routines
 
 Added by migration `V10__home_library_feed_routines.sql`. Everything here works with the AI assistant off: asking

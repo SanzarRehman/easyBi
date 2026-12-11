@@ -54,7 +54,15 @@ public final class CatalogViews {
                                    List<String> columns, List<String> refColumns) {
     }
 
-    public record SearchResult(String query, List<TableHit> tables, List<ColumnHit> columns) {
+    /**
+     * {@code terms}: approved glossary terms whose name or a synonym occurs in the query; the tables and columns
+     * mapped to them come first in {@code tables} and {@code columns}, with {@code matchedTerm} set.
+     */
+    public record SearchResult(String query, List<TableHit> tables, List<ColumnHit> columns, List<TermHint> terms) {
+    }
+
+    /** An approved glossary term a search hit was found through. */
+    public record TermHint(long id, String key, String name) {
     }
 
     /**
@@ -63,11 +71,12 @@ public final class CatalogViews {
      */
     public record TableHit(long id, String schema, String name, String objectType, String description,
                            Long rowEstimate, int columnCount, double score, String comment, String aiDescription,
-                           String aiStatus, Long connectionId, String connectionName, String connectionType) {
+                           String aiStatus, Long connectionId, String connectionName, String connectionType,
+                           TermHint matchedTerm) {
     }
 
     public record ColumnHit(long id, String name, String dataType, long tableId, String schema, String table,
-                            Long connectionId, String connectionName) {
+                            Long connectionId, String connectionName, TermHint matchedTerm) {
     }
 
     /** {@code connectionKey} is the scanned connection's key (the job's source id). */

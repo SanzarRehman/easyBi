@@ -33,8 +33,23 @@ public class CatalogRetriever {
     }
 
     public List<Candidate> shortlist(List<String> words, int max) {
+        return shortlist(words, max, Set.of());
+    }
+
+    /**
+     * As {@link #shortlist(List, int)}, with {@code boosted} tables (mapped to approved glossary terms of the
+     * question) first, whether or not their words match.
+     */
+    public List<Candidate> shortlist(List<String> words, int max, Set<Long> boosted) {
+        List<Candidate> pinned = boosted.isEmpty() ? List.of() : jdbc.sql("""
+                        select t.id, s.name as schema_name, t.name, t.object_type, t.db_comment, t.ai_description,
+                               t.ai_status, t.row_estimate, 1000.0 as score
+                        from bi_table t join bi_schema s on s.id = t.schema_id
+                        where t.id in (:ids) and t.status = 'ACTIVE'
+                        order by s.name, t.name""")
+                .param("ids", boosted).query((rs, i) -> map(rs)).list();
         if (words.isEmpty()) {
-            return List.of();
+            return pick(pinned, max);
         }
         String tsQuery = words.stream().map(w -> w + ":*").collect(Collectors.joining(" | "));
         String joined = String.join("_", words);
@@ -50,7 +65,30 @@ public class CatalogRetriever {
                         limit :limit""")
                 .param("tsq", tsQuery).param("joined", joined).param("limit", POOL)
                 .query((rs, i) -> map(rs)).list();
-        return pick(pool, max);
+        if (pinned.isEmpty()) {
+            return pick(pool, max);
+        }
+        return pinnedFirst(pick(pinned, max), pool, max);
+    }
+
+    /** The pinned tables, then the best of the pool (one table per name), up to {@code max}. */
+    static List<Candidate> pinnedFirst(List<Candidate> pinned, List<Candidate> pool, int max) {
+        List<Candidate> picked = new ArrayList<>(pinned);
+        Set<Long> ids = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        pinned.forEach(c -> {
+            ids.add(c.id());
+            names.add(c.name());
+        });
+        for (Candidate c : pick(pool.stream().filter(p -> !ids.contains(p.id())).toList(), max)) {
+            if (picked.size() >= max) {
+                break;
+            }
+            if (names.add(c.name())) {
+                picked.add(c);
+            }
+        }
+        return picked;
     }
 
     /** Best hit's schema first, then the rest, one table per name, in score order. */

@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Prompts and JSON schemas for "Ask". The model only ever fills in EasyBi's structured query definition (and, when
@@ -135,6 +136,19 @@ final class AskPrompts {
                 """ + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
     }
 
+
+    /**
+     * Approved glossary definitions of terms that occur in the question, as a data block with a short instruction;
+     * "" when there are none (the prompt is then exactly as without a glossary).
+     */
+    static String glossary(List<Map<String, Object>> terms, JsonMapper json) {
+        if (terms.isEmpty()) {
+            return "";
+        }
+        return "The glossary block has the approved business definitions of terms used in the question. Read the "
+                + "question with these meanings; the tables, columns and datasets a term is mapped to (mappedTo) "
+                + "are the preferred source for it; candidate columns mapped to one are marked glossaryTerm.\n" + PromptData.block("glossary", terms, json) + "\n\n";
+    }
 
     // ---- schema helpers ---------------------------------------------------------------------------------------
 

@@ -14,14 +14,23 @@ import com.easybi.catalog.CatalogViews.SearchResult;
 import com.easybi.catalog.CatalogViews.TableDetail;
 import com.easybi.catalog.CatalogViews.TableHit;
 import com.easybi.catalog.CatalogViews.TableSummary;
+import com.easybi.catalog.CatalogViews.TermHint;
+import com.easybi.glossary.GlossaryLookup;
+import com.easybi.glossary.GlossaryLookup.MatchedTerm;
+import com.easybi.glossary.GlossaryLookup.Target;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -33,11 +42,15 @@ public class CatalogQueryService {
 
     static final int MAX_PAGE_SIZE = 500;
     static final int MAX_SEARCH_RESULTS = 100;
+    /** Approved glossary terms whose mapped tables and columns a search adds. */
+    static final int MAX_SEARCH_TERMS = 5;
 
     private final JdbcClient jdbc;
+    private final GlossaryLookup glossary;
 
-    public CatalogQueryService(JdbcClient jdbc) {
+    public CatalogQueryService(JdbcClient jdbc, GlossaryLookup glossary) {
         this.jdbc = jdbc;
+        this.glossary = glossary;
     }
 
     public Overview overview() {
@@ -217,7 +230,7 @@ public class CatalogQueryService {
         int max = Math.clamp(limit, 1, MAX_SEARCH_RESULTS);
         List<String> words = searchWords(query);
         if (words.isEmpty()) {
-            return new SearchResult(query, List.of(), List.of());
+            return new SearchResult(query, List.of(), List.of(), List.of());
         }
         String tsQuery = words.stream().map(w -> w + ":*").collect(Collectors.joining(" & "));
         String joined = String.join("_", words);
@@ -242,7 +255,7 @@ public class CatalogQueryService {
                         rs.getString("object_type"), description(rs), nullableLong(rs, "row_estimate"),
                         rs.getInt("column_count"), rs.getDouble("score"), rs.getString("db_comment"),
                         rs.getString("ai_description"), rs.getString("ai_status"), nullableLong(rs, "connection_id"),
-                        rs.getString("connection_name"), rs.getString("connection_type")))
+                        rs.getString("connection_name"), rs.getString("connection_type"), null))
                 .list();
 
         List<ColumnHit> columns = jdbc.sql("""
@@ -261,9 +274,78 @@ public class CatalogQueryService {
                 .param("key", key)
                 .query((rs, i) -> new ColumnHit(rs.getLong("id"), rs.getString("name"), rs.getString("data_type"),
                         rs.getLong("table_id"), rs.getString("schema_name"), rs.getString("table_name"),
-                        nullableLong(rs, "connection_id"), rs.getString("connection_name")))
+                        nullableLong(rs, "connection_id"), rs.getString("connection_name"), null))
                 .list();
-        return new SearchResult(query, tables, columns);
+        return withGlossaryTerms(new SearchResult(query, tables, columns, List.of()), max, key);
+    }
+
+    /**
+     * Adds the tables and columns mapped to approved glossary terms whose name or a synonym occurs in the query.
+     * They come first, marked with the term; a hit found both ways is listed once, with the term.
+     */
+    private SearchResult withGlossaryTerms(SearchResult found, int max, String key) {
+        List<MatchedTerm> terms = glossary.approvedTermsIn(found.query(), MAX_SEARCH_TERMS);
+        if (terms.isEmpty()) {
+            return found;
+        }
+        Map<Long, TermHint> tableTerms = new LinkedHashMap<>();
+        Map<Long, TermHint> columnTerms = new LinkedHashMap<>();
+        for (MatchedTerm term : terms) {
+            TermHint hint = new TermHint(term.id(), term.key(), term.name());
+            for (Target target : term.targets()) {
+                switch (target.type()) {
+                    case TABLE -> tableTerms.putIfAbsent(target.tableId(), hint);
+                    case COLUMN -> columnTerms.putIfAbsent(target.columnId(), hint);
+                    default -> { }
+                }
+            }
+        }
+        List<TableHit> tables = new ArrayList<>();
+        Set<Long> tableIds = new HashSet<>();
+        if (!tableTerms.isEmpty()) {
+            jdbc.sql(TABLE_SUMMARY_SELECT + """
+                            where t.id in (:ids) and t.status = 'ACTIVE'
+                              and (cast(:key as text) is null or s.source_id = cast(:key as text))""")
+                    .param("ids", tableTerms.keySet()).param("key", key)
+                    .query(TABLE_SUMMARY_MAPPER).list().stream()
+                    .sorted(java.util.Comparator.comparing((TableSummary t) -> t.schema() + "." + t.name()))
+                    .forEach(t -> {
+                        tables.add(new TableHit(t.id(), t.schema(), t.name(), t.objectType(),
+                                t.comment() != null ? t.comment() : t.aiDescription(), t.rowEstimate(),
+                                t.columnCount(), 100, t.comment(), t.aiDescription(), t.aiStatus(), t.connectionId(),
+                                t.connectionName(), t.connectionType(), tableTerms.get(t.id())));
+                        tableIds.add(t.id());
+                    });
+        }
+        found.tables().stream().filter(t -> !tableIds.contains(t.id())).forEach(tables::add);
+
+        List<ColumnHit> columns = new ArrayList<>();
+        Set<Long> columnIds = new HashSet<>();
+        if (!columnTerms.isEmpty()) {
+            jdbc.sql("""
+                            select c.id, c.name, c.data_type, t.id as table_id, t.name as table_name,
+                                   s.name as schema_name, dc.id as connection_id, dc.name as connection_name
+                            from bi_column c
+                            join bi_table t on t.id = c.table_id and t.status = 'ACTIVE'
+                            join bi_schema s on s.id = t.schema_id
+                            left join data_connection dc on dc.key = s.source_id
+                            where c.id in (:ids) and (cast(:key as text) is null or s.source_id = cast(:key as text))
+                            order by s.name, t.name, c.ordinal""")
+                    .param("ids", columnTerms.keySet()).param("key", key)
+                    .query((rs, i) -> new ColumnHit(rs.getLong("id"), rs.getString("name"), rs.getString("data_type"),
+                            rs.getLong("table_id"), rs.getString("schema_name"), rs.getString("table_name"),
+                            nullableLong(rs, "connection_id"), rs.getString("connection_name"),
+                            columnTerms.get(rs.getLong("id"))))
+                    .list()
+                    .forEach(c -> {
+                        columns.add(c);
+                        columnIds.add(c.id());
+                    });
+        }
+        found.columns().stream().filter(c -> !columnIds.contains(c.id())).forEach(columns::add);
+        List<TermHint> hints = terms.stream().map(t -> new TermHint(t.id(), t.key(), t.name())).toList();
+        return new SearchResult(found.query(), tables.stream().limit(max).toList(),
+                columns.stream().limit(max).toList(), hints);
     }
 
     /** Lower-case letters/digits only: the words are safe to build a tsquery from, whatever the user typed. */
