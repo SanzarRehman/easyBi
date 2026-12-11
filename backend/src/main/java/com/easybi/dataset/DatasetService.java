@@ -4,7 +4,10 @@ import com.easybi.access.AccessPlanner;
 import com.easybi.access.AccessPlanner.PlannedColumn;
 import com.easybi.access.AccessPlanner.TableAccessPlan;
 import com.easybi.audit.AuditService;
+import com.easybi.common.ApiErrorsException;
 import com.easybi.common.ApiException;
+import com.easybi.dataset.DatasetApi.CalculatedFieldView;
+import com.easybi.dataset.DatasetApi.CalculationKind;
 import com.easybi.dataset.DatasetApi.DatasetDetail;
 import com.easybi.dataset.DatasetApi.DatasetRequest;
 import com.easybi.dataset.DatasetApi.DatasetSummary;
@@ -12,6 +15,7 @@ import com.easybi.dataset.DatasetApi.FieldAccess;
 import com.easybi.dataset.DatasetApi.FieldView;
 import com.easybi.dataset.DatasetApi.TableView;
 import com.easybi.dataset.DatasetApi.Validation;
+import com.easybi.dataset.DatasetModel.CalculatedField;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.Dataset;
 import com.easybi.dataset.DatasetModel.DatasetField;
@@ -20,6 +24,8 @@ import com.easybi.dataset.DatasetModel.Status;
 import com.easybi.dataset.DatasetResolver.Resolved;
 import com.easybi.identity.AppUser;
 import com.easybi.identity.Role;
+import com.easybi.query.QueryCompiler;
+import com.easybi.query.QueryCompiler.FormulaInfo;
 import com.easybi.workspace.WorkspaceAccess;
 import com.easybi.workspace.WorkspaceService.MemberRole;
 import java.util.ArrayList;
@@ -106,14 +112,16 @@ public class DatasetService {
         return new DatasetDetail(d.id(), d.workspaceId(), d.name(), d.description(), d.status(), d.revision(),
                 readable.role().name(), tableViews(d.tables()), fieldViews(user, d.tables(), d.fields()),
                 warnings(d), d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(), d.publishedBy(),
-                d.publishedAt());
+                d.publishedAt(), calculatedFieldViews(user, d));
     }
 
     public Validation validate(AppUser user, DatasetRequest request) {
         requireBuilder(user);
         Resolved resolved = resolver.resolve(request);
+        Dataset probe = new Dataset(0, 0, request.name(), null, Status.DRAFT, 0, resolved.tables(), resolved.fields(),
+                null, null, null, null, null, null, resolved.calculatedFields());
         return new Validation(tableViews(resolved.tables()), fieldViews(user, resolved.tables(), resolved.fields()),
-                resolved.warnings());
+                resolved.warnings(), calculatedFieldViews(user, probe));
     }
 
     @Transactional
@@ -133,7 +141,7 @@ public class DatasetService {
         }
         audit.record(user.username(), "DATASET_CREATED", "DATASET", id, Map.of("name", request.name().trim(),
                 "workspaceId", request.workspaceId(), "tables", tableNames(resolved.tables()),
-                "fields", resolved.fields().size()));
+                "fields", resolved.fields().size(), "calculatedFields", resolved.calculatedFields().size()));
         return id;
     }
 
@@ -146,7 +154,7 @@ public class DatasetService {
             throw new ApiException(HttpStatus.FORBIDDEN,
                     "This dataset is published; only workspace administrators can change it");
         }
-        Resolved resolved = resolver.resolve(request);
+        Resolved resolved = resolver.resolve(request, current.calculatedFields());
         try {
             repository.replace(id, request.name().trim(), blankToNull(request.description()), resolved, user.id());
         } catch (DuplicateKeyException e) {
@@ -154,7 +162,7 @@ public class DatasetService {
         }
         audit.record(user.username(), "DATASET_CHANGED", "DATASET", id, Map.of("name", request.name().trim(),
                 "revision", current.revision() + 1, "tables", tableNames(resolved.tables()),
-                "fields", resolved.fields().size()));
+                "fields", resolved.fields().size(), "calculatedFields", resolved.calculatedFields().size()));
     }
 
     public void setStatus(AppUser user, long id, Status status) {
@@ -184,17 +192,54 @@ public class DatasetService {
 
     /** Column-policy view of each field for this user; plans are made per table, once. */
     public List<FieldView> fieldViews(AppUser user, List<DatasetTable> tables, List<DatasetField> fields) {
+        Map<String, TableAccessPlan> plans = plans(user, tables);
+        List<FieldView> views = new ArrayList<>();
+        for (DatasetField f : fields) {
+            views.add(new FieldView(f.name(), f.tableAlias(), f.column(), f.label(), f.description(), f.role(),
+                    f.aggregation(), f.format(), f.dataType(), f.sourceType(), f.columnExists(),
+                    fieldAccess(plans.get(f.tableAlias()), f.column())));
+        }
+        return views;
+    }
+
+    private Map<String, TableAccessPlan> plans(AppUser user, List<DatasetTable> tables) {
         Map<String, TableAccessPlan> plans = new HashMap<>();
         for (DatasetTable t : tables) {
             if (t.active()) {
                 plans.put(t.alias(), planner.plan(user, t.tableId()));
             }
         }
-        List<FieldView> views = new ArrayList<>();
-        for (DatasetField f : fields) {
-            views.add(new FieldView(f.name(), f.tableAlias(), f.column(), f.label(), f.description(), f.role(),
-                    f.aggregation(), f.format(), f.dataType(), f.sourceType(), f.columnExists(),
-                    fieldAccess(plans.get(f.tableAlias()), f.column())));
+        return plans;
+    }
+
+    /**
+     * The calculated fields with their type and kind. A formula that no longer checks (a field it uses was removed
+     * from the source) carries its error; one that uses a field the caller may not use is HIDDEN.
+     */
+    public List<CalculatedFieldView> calculatedFieldViews(AppUser user, Dataset dataset) {
+        if (dataset.calculatedFields().isEmpty()) {
+            return List.of();
+        }
+        Map<String, TableAccessPlan> plans = plans(user, dataset.tables());
+        List<CalculatedFieldView> views = new ArrayList<>();
+        for (CalculatedField c : dataset.calculatedFields()) {
+            FormulaInfo info = null;
+            com.easybi.common.ApiError error = null;
+            FieldAccess access = FieldAccess.VISIBLE;
+            try {
+                info = QueryCompiler.describe(dataset, null, c.name());
+                QueryCompiler.describe(dataset, plans, c.name());
+            } catch (ApiErrorsException e) {
+                if (info != null && e.status() == HttpStatus.FORBIDDEN) {
+                    access = FieldAccess.HIDDEN;
+                } else {
+                    error = e.errors().getFirst();
+                }
+            }
+            views.add(new CalculatedFieldView(c.name(), c.label(), c.description(), c.expression(), c.role(),
+                    c.aggregation(), c.format(), info == null ? null : info.dataType(),
+                    info == null ? null : info.aggregate() ? CalculationKind.AGGREGATE : CalculationKind.ROW,
+                    info == null ? List.of() : info.references(), access, error));
         }
         return views;
     }
@@ -225,6 +270,13 @@ public class DatasetService {
             if (!f.columnExists()) {
                 warnings.add("Field '" + f.name() + "' uses column " + f.column()
                         + ", which no longer exists in the source");
+            }
+        }
+        for (CalculatedField c : d.calculatedFields()) {
+            try {
+                QueryCompiler.describe(d, null, c.name());
+            } catch (ApiErrorsException e) {
+                warnings.add("Calculated field '" + c.name() + "' no longer works: " + e.getMessage());
             }
         }
         return warnings;

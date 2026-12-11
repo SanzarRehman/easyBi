@@ -99,4 +99,61 @@ public final class PostgresDialect implements SqlDialect {
     public Object bindDate(LocalDate date) {
         return date.toString();
     }
+
+    @Override
+    public Object bindTimestamp(java.time.LocalDateTime timestamp) {
+        return timestamp.toString();
+    }
+
+    @Override
+    public String nullSafeEquals(String a, String b) {
+        return "(" + a + " is not distinct from " + b + ")";
+    }
+
+    @Override
+    public String divide(String dividend, String divisor) {
+        return "(cast(" + dividend + " as numeric) / nullif(" + divisor + ", 0))";
+    }
+
+    @Override
+    public String addPeriods(TimeGrain grain, String date, int n) {
+        String unit = switch (grain) {
+            case DAY -> "1 day";
+            case WEEK -> "7 days";
+            case MONTH -> "1 month";
+            case QUARTER -> "3 months";
+            case YEAR -> "1 year";
+        };
+        return "cast(" + date + " + interval '" + unit + "' * " + n + " as date)";
+    }
+
+    @Override
+    public String textParameter(String parameter) {
+        return "cast(" + parameter + " as text)";
+    }
+
+    @Override
+    public String round(String number, int digits) {
+        return "round(cast(" + number + " as numeric), " + digits + ")";
+    }
+
+    @Override
+    public String datePart(DatePart part, String date) {
+        return "cast(extract(" + part.name().toLowerCase(Locale.ROOT) + " from " + date + ") as integer)";
+    }
+
+    @Override
+    public String dateDiff(TimeGrain unit, String start, String end) {
+        String days = "(cast(" + end + " as date) - cast(" + start + " as date))";
+        String years = "(extract(year from " + end + ") - extract(year from " + start + "))";
+        return switch (unit) {
+            case DAY -> days;
+            case WEEK -> "(" + days + " / 7)";
+            case MONTH -> "cast(" + years + " * 12 + extract(month from " + end + ") - extract(month from " + start
+                    + ") as integer)";
+            case QUARTER -> "cast(" + years + " * 4 + extract(quarter from " + end + ") - extract(quarter from "
+                    + start + ") as integer)";
+            case YEAR -> "cast(" + years + " as integer)";
+        };
+    }
 }

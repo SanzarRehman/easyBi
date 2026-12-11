@@ -64,6 +64,7 @@ abstract class MySqlFamilySupport extends ConnectionTestSupport {
         assertThat(test.get("serverVersion").asString()).isNotBlank();
 
         securedQueriesWorkOn(key, "shop");
+        analyticQueriesWorkOn(key, "shop");
 
         long orders = tableOf(key, "shop", "orders");
         JsonNode table = body(get(admin, "/api/catalog/tables/" + orders), 200);

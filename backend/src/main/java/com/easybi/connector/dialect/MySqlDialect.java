@@ -105,4 +105,57 @@ public final class MySqlDialect implements SqlDialect {
     public Object bindDate(LocalDate date) {
         return date;
     }
+
+    @Override
+    public String nullSafeEquals(String a, String b) {
+        return "(" + a + " <=> " + b + ")";
+    }
+
+    @Override
+    public String addPeriods(TimeGrain grain, String date, int n) {
+        return "date_add(" + date + ", interval " + n + " " + grain.name().toLowerCase(java.util.Locale.ROOT) + ")";
+    }
+
+    @Override
+    public String timestampParameter(String parameter) {
+        return "cast(" + parameter + " as datetime)";
+    }
+
+    @Override
+    public String castToInteger(String expression) {
+        return "cast(" + expression + " as signed)";
+    }
+
+    @Override
+    public String concat(java.util.List<String> parts) {
+        // concat() is NULL when any part is NULL; concat_ws skips NULLs like the other engines.
+        return "concat_ws('', " + String.join(", ", parts) + ")";
+    }
+
+    @Override
+    public String length(String text) {
+        return "char_length(" + text + ")";
+    }
+
+    @Override
+    public String datePart(DatePart part, String date) {
+        return switch (part) {
+            case YEAR -> "year(" + date + ")";
+            case QUARTER -> "quarter(" + date + ")";
+            case MONTH -> "month(" + date + ")";
+            case DAY -> "dayofmonth(" + date + ")";
+        };
+    }
+
+    @Override
+    public String dateDiff(TimeGrain unit, String start, String end) {
+        String years = "(year(" + end + ") - year(" + start + "))";
+        return switch (unit) {
+            case DAY -> "datediff(" + end + ", " + start + ")";
+            case WEEK -> "truncate(datediff(" + end + ", " + start + ") / 7, 0)";
+            case MONTH -> "(" + years + " * 12 + month(" + end + ") - month(" + start + "))";
+            case QUARTER -> "(" + years + " * 4 + quarter(" + end + ") - quarter(" + start + "))";
+            case YEAR -> years;
+        };
+    }
 }

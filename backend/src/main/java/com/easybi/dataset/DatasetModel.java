@@ -112,13 +112,37 @@ public final class DatasetModel {
         }
     }
 
+    /**
+     * A field computed by a formula over other fields ({@code [name]} references). Row-level formulas act like a
+     * column (dimension, or aggregated with {@code aggregation} as a measure); aggregate formulas (with SUM, COUNT
+     * and so on) are measures and have aggregation NONE. Its type is derived from the formula when it is checked.
+     */
+    public record CalculatedField(String name, String label, String description, String expression, FieldRole role,
+                                  Aggregation aggregation, FieldFormat format) {
+    }
+
+    /** {@code fields} are the column fields; {@code calculatedFields} share their name space. */
     public record Dataset(long id, long workspaceId, String name, String description, Status status, int revision,
                           List<DatasetTable> tables, List<DatasetField> fields, String createdBy,
                           OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt, String publishedBy,
-                          OffsetDateTime publishedAt) {
+                          OffsetDateTime publishedAt, List<CalculatedField> calculatedFields) {
         public Dataset {
             tables = List.copyOf(tables);
             fields = List.copyOf(fields);
+            calculatedFields = calculatedFields == null ? List.of() : List.copyOf(calculatedFields);
+        }
+
+        /** A dataset without calculated fields. */
+        public Dataset(long id, long workspaceId, String name, String description, Status status, int revision,
+                       List<DatasetTable> tables, List<DatasetField> fields, String createdBy,
+                       OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt, String publishedBy,
+                       OffsetDateTime publishedAt) {
+            this(id, workspaceId, name, description, status, revision, tables, fields, createdBy, createdAt,
+                    updatedBy, updatedAt, publishedBy, publishedAt, List.of());
+        }
+
+        public Optional<CalculatedField> calculatedField(String name) {
+            return calculatedFields.stream().filter(f -> f.name().equals(name)).findFirst();
         }
 
         public DatasetTable base() {
