@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { AiStatusService } from '@core/ai/ai-status.service';
@@ -9,6 +10,7 @@ import { ReportApi } from '@core/api/report-api.service';
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { AuthService } from '@core/auth/auth.service';
 import { PERSISTENT_STORAGE } from '@core/browser';
+import { PendingRelationships } from '@core/graph/pending-relationships.service';
 import { LayoutService } from '@core/layout/layout.service';
 import { dashboardItem, reportItem, workspace } from '@features/library/testing/library-fixtures';
 import { of } from 'rxjs';
@@ -20,6 +22,7 @@ describe('SectionPanelComponent', () => {
   let fixture: ComponentFixture<SectionPanelComponent>;
   let el: HTMLElement;
   let apis: { dashboards: jasmine.Spy; reports: jasmine.Spy; workspaces: jasmine.Spy };
+  let pending: { count: ReturnType<typeof signal<number>>; ensureLoaded: jasmine.Spy; refresh: jasmine.Spy };
 
   function setup(options: { dashboards?: unknown[]; reports?: unknown[]; workspaces?: unknown[]; conversations?: ConversationSummary[] } = {}): void {
     apis = {
@@ -27,9 +30,11 @@ describe('SectionPanelComponent', () => {
       reports: jasmine.createSpy('reports').and.returnValue(of(options.reports ?? [reportItem(2, 'Tasks report', '2026-03-01')])),
       workspaces: jasmine.createSpy('workspaces').and.returnValue(of(options.workspaces ?? [workspace(3, 'sales'), workspace(4, 'Ops')])),
     };
+    pending = { count: signal(0), ensureLoaded: jasmine.createSpy('ensureLoaded'), refresh: jasmine.createSpy('refresh') };
     TestBed.configureTestingModule({
       providers: [
         provideRouter(SHELL_TEST_ROUTES),
+        { provide: PendingRelationships, useValue: pending },
         ...shellDataFakes(0, options.conversations ?? []),
         { provide: AuthService, useValue: shellAuth(['DATA_ADMIN']) },
         { provide: AiStatusService, useValue: fakeAiStatus(['ASK']) },
@@ -119,8 +124,20 @@ describe('SectionPanelComponent', () => {
   it('Data: catalog destinations, the most specific one current', async () => {
     setup();
     await at('/catalog/search?q=x');
-    expect(links()).toEqual(['Get data', 'Connections', 'Data catalog', 'Search', 'Metadata scans']);
+    expect(links()).toEqual(['Get data', 'Connections', 'Data catalog', 'Search', 'Relationships', 'Graph', 'Metadata scans']);
     expect(current()).toBe('Search');
+    expect(pending.ensureLoaded).toHaveBeenCalled();
+    expect(el.querySelector('[data-test="panel-badge-relationships"]')).toBeNull();
+  });
+
+  it('Data: shows how many relationships wait for review', async () => {
+    setup();
+    pending.count.set(4);
+    await at('/catalog/relationships');
+    expect(current()).toContain('Relationships');
+    const badge = el.querySelector('[data-test="panel-badge-relationships"]')!;
+    expect(badge.textContent!.trim()).toBe('4');
+    expect(badge.closest('a')!.textContent).toContain('4 pending review');
   });
 
   it('Data: Get data and Connections pages belong to the Data section', async () => {

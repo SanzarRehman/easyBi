@@ -35,8 +35,8 @@
     @if (!running()) {
       <eb-empty-state icon="chart-bar" [compact]="true" title="Not profiled yet" message="Run a profile to see column statistics." data-test="profile-empty" />
     }
-  } @else if (profile.error(); as error) {
-    <eb-error-state [error]="error" title="Could not load the profile" (retry)="profile.reload()" />
+  } @else if (profile.error()) {
+    <eb-error-state [error]="profile.error()" title="Could not load the profile" (retry)="profile.reload()" />
   } @else if (!profile.value()) {
     <eb-skeleton [rows]="6" />
   } @else {

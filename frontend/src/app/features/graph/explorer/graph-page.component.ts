@@ -90,7 +90,7 @@ export class GraphPageComponent {
       const centre = this.centre();
       return centre ? { centre, hops: this.hops() } : undefined;
     },
-    loader: ({ request }) => this.api.neighbourhood(request.centre, request.hops),
+    loader: ({ request }) => this.api.neighbourhood(request!.centre, request!.hops),
   });
   protected readonly hoodUnavailable = computed(() => isGraphUnavailable(this.hood.error()));
   protected readonly neighbours = computed(() => {

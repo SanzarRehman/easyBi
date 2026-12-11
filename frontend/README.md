@@ -312,6 +312,28 @@ including column mappings) and the dataset builder (`DATASET`), each linking to 
 definition as a tooltip; nothing is shown to viewers or on any error. Catalog search lists the returned
 `terms` as "Business terms" and marks hits with `matchedTerm` as "via term …".
 
+## Relationships, graph, lineage and profiling
+
+How tables join, what depends on what, and per-column statistics (`features/graph`; APIs
+`RelationshipApi`, `GraphApi` and `ProfileApi` in `core/api/graph-api.service.ts`, types in
+`graph-models.ts`). Readers are the catalog readers; reviewing (`RELATIONSHIP_REVIEWERS`) and profiling
+(`PROFILERS`) are for `PLATFORM_ADMIN`, `DATA_ADMIN` and `DATA_STEWARD` (`core/graph/graph-roles.ts`).
+Others never see the buttons, and the Profile tab is not shown to them at all.
+
+| Screen | Route | Notes |
+|---|---|---|
+| Relationships | `/catalog/relationships?state=&method=&tableId=&minConfidence=&page=` | Pending review by default (`state=ALL` for every state). Approve, reject with a note, edit columns or cardinality (declared keys: cardinality only), create by hand (`relationship-dialog`, self-joins on different columns allowed), delete hand-made ones, bulk approve / reject of selected rows. The pending count shows as a badge on the Data panel's Relationships link (`PendingRelationships`) |
+| Graph and join paths | `/catalog/graph?tab=explore\|join-path&table=&from=&to=` | Status card (state, scope, counts, recent failures; reviewers: Rebuild graph, polled until done). Explore: neighbourhood of a table as an echarts force graph; clicking a node re-centres it. Join path: two tables, "Include pending", the hops as a chain, alternatives when ambiguous. 503 (Neo4j down) shows a notice; join paths and lineage keep working from Postgres |
+| Lineage | `/catalog/lineage/:type/:id` | `eb-lineage-panel`: layered echarts graph, depth 1–5, upstream / downstream link lists; quiet notes when `truncated` or computed from Postgres. Tables also get the Impact panel |
+
+**Elsewhere:** the catalog table page has Lineage and Profile tabs (`eb-table-lineage`, `eb-profile-panel`:
+run a profile, follow its progress, per-column nulls, distinct values, min / max and top values as small
+bars; a 400 out-of-scope answer reads as a sentence). Datasets, reports and dashboards have a Lineage link
+(`eb-lineage-link`). The dataset builder lists unverified joins (`eb-unverified-joins`) and publishes
+through `DatasetPublisher`: a 409 with `unverifiedJoins` opens a confirm dialog and re-sends with
+`acknowledgeUnverifiedJoins`; a rejected join cannot be acknowledged. The scans page lists failed objects
+(`eb-failed-objects`) with Retry selected / Retry all for scan operators.
+
 ## Design tokens
 
 All colours, sizes and spacing come from CSS custom properties in
@@ -372,8 +394,9 @@ Shell specs use `layout/testing/shell-fakes.ts` (`shellAuth`, `memoryStorage`,
 `features/feed/testing/feed-fixtures.ts`. Run Karma with `CI=1` in front when running it
 often: it turns off the persistent build cache, which otherwise grows by gigabytes
 under `.angular/cache`.
-Coverage target: 85% lines or more (currently about 96.3% lines, 925 specs). Glossary fixtures are in
-`features/glossary/testing/glossary-fixtures.ts`.
+Coverage target: 85% lines or more (currently about 96.5% lines, 1005 specs). Glossary fixtures are in
+`features/glossary/testing/glossary-fixtures.ts`; graph fixtures (with a synchronous echarts provider, `ECHARTS`)
+are in `features/graph/testing/graph-fixtures.ts`.
 
 ## End-to-end tests (Playwright)
 
@@ -389,6 +412,11 @@ already running on 4200. Environment variables: `E2E_BASE_URL` (default
 `E2E_ANALYST` (`north.analyst`), `E2E_VIEWER` (`south.viewer`). The governed-data suite
 creates its own row and column policies and deletes them at the end; the workspace test
 archives the workspace it creates.
+
+`graph.spec.ts`: the admin (a reviewer) defines a self-join on `bpa_final_1.act_business_calendar` by hand
+and deletes it (left-overs are deleted first through the API), finds the join path `act_app_appdef` →
+`act_app_deployment_resource`, opens Lineage on `act_ru_task`, runs a profile on `act_business_calendar`;
+north.analyst sees no Profile tab, also with `?tab=profile`.
 
 `analytics.spec.ts` (serial): admin creates an `e2e-analytics-…` workspace (analyst as
 contributor, viewer as viewer), a dataset on `act_ru_task` joined to `act_re_procdef`, a

@@ -39,13 +39,13 @@
 
           @if (!centre()) {
             <eb-empty-state icon="graph" title="Choose a table" message="Pick a table to see its columns, relationships, datasets and reports. Select a node to move the centre there." />
-          } @else if (hood.error(); as error) {
+          } @else if (hood.error()) {
             @if (hoodUnavailable()) {
               <eb-empty-state icon="graph" title="Graph unavailable" message="The graph service cannot be reached right now. Try the join path finder or a table's Lineage tab meanwhile." data-test="hood-unavailable">
                 <button type="button" class="eb-btn eb-btn--sm" (click)="selectTab('join-path')">Find a join path</button>
               </eb-empty-state>
             } @else {
-              <eb-error-state [error]="error" title="Could not load the neighbourhood" (retry)="hood.reload()" />
+              <eb-error-state [error]="hood.error()" title="Could not load the neighbourhood" (retry)="hood.reload()" />
             }
           } @else if (!hood.value()) {
             <eb-skeleton [rows]="6" />

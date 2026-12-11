@@ -12,6 +12,7 @@ import { FEATURES } from '@core/features';
 import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { ToastService } from '@core/notify/toast.service';
 import { AiSlotComponent } from '@shared/ai/ai-slot.component';
+import { LineageLinkComponent } from '@features/graph/lineage/lineage-link.component';
 import { ChartComponent } from '@shared/charts/chart.component';
 import { VISUAL_LABELS, normalizeOptions } from '@shared/charts/visual-options';
 import { DialogService } from '@shared/components/dialog/dialog.service';
@@ -42,6 +43,7 @@ interface RunState {
   selector: 'eb-report-viewer',
   imports: [
     RouterLink,
+    LineageLinkComponent,
     IconComponent,
     ChartComponent,
     EmptyStateComponent,

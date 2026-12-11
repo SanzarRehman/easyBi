@@ -31,6 +31,7 @@
           </div>
         }
         <eb-ai-slot [ask]="askContext()" />
+        <eb-lineage-link type="DASHBOARD" [id]="d.id" />
         <button type="button" class="eb-btn eb-btn--sm" (click)="refreshAll()" [disabled]="running()" aria-label="Refresh all tiles">
           @if (running()) {
             <eb-spinner [size]="12" />

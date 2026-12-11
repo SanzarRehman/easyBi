@@ -71,8 +71,8 @@ export function distances(root: string, edges: readonly GraphEdge[]): Map<string
 export function lineageLayers(result: LineageResult): Map<string, number> {
   const dist = distances(result.root.uid, result.edges);
   const layers = new Map<string, number>([[result.root.uid, 0]]);
-  for (const n of result.upstream) layers.set(n.uid, -Math.max(1, dist.get(n.uid) ?? 1));
-  for (const n of result.downstream) layers.set(n.uid, Math.max(1, dist.get(n.uid) ?? 1));
+  for (const n of result.upstream) if (n.uid !== result.root.uid) layers.set(n.uid, -Math.max(1, dist.get(n.uid) ?? 1));
+  for (const n of result.downstream) if (n.uid !== result.root.uid) layers.set(n.uid, Math.max(1, dist.get(n.uid) ?? 1));
   return layers;
 }
 
@@ -144,10 +144,16 @@ function base(colors: ChartColors): EChartsOption {
   };
 }
 
+/** Each uid once (ECharts refuses duplicate node ids), the first occurrence wins. */
+export function uniqueNodes(nodes: readonly GraphNode[]): GraphNode[] {
+  const seen = new Set<string>();
+  return nodes.filter((n) => !seen.has(n.uid) && !!seen.add(n.uid));
+}
+
 /** Upstream on the left, downstream on the right, one column per hop. */
 export function lineageOption(result: LineageResult, colors: ChartColors): EChartsOption {
   const layers = lineageLayers(result);
-  const nodes = [result.root, ...result.upstream, ...result.downstream];
+  const nodes = uniqueNodes([result.root, ...result.upstream, ...result.downstream]);
   const byLayer = new Map<number, GraphNode[]>();
   for (const n of nodes) {
     const layer = layers.get(n.uid) ?? 0;
@@ -180,7 +186,7 @@ export function lineageOption(result: LineageResult, colors: ChartColors): EChar
 
 /** Everything around the root within the chosen hops, laid out by force; the root is pinned in the middle. */
 export function neighbourhoodOption(result: Neighbourhood, colors: ChartColors): EChartsOption {
-  const nodes = [result.root, ...result.nodes.filter((n) => n.uid !== result.root.uid)];
+  const nodes = uniqueNodes([result.root, ...result.nodes]);
   const data = nodes.map((n) => {
     const d = nodeDatum(n, result.root.uid, colors);
     return n.uid === result.root.uid ? { ...d, fixed: true, x: 0, y: 0 } : d;

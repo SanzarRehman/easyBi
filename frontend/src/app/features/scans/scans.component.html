@@ -123,6 +123,8 @@
     </section>
   </div>
 
+  <eb-failed-objects class="failed" [connectionId]="connectionId()" (retried)="retried($event)" />
+
   <section class="eb-card eb-card--flush history" aria-labelledby="history-heading">
     <div class="eb-card__header">
       <h2 id="history-heading">History</h2>

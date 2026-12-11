@@ -67,7 +67,7 @@ export const SYNC_POLL_MS = 2000;
             <dt>Objects</dt>
             <dd class="eb-num" data-test="graph-counts">{{ nodeTotal() | ebCount }} nodes · {{ edgeTotal() | ebCount }} links</dd>
             <dt>Tables</dt>
-            <dd class="eb-num">{{ s.counts.nodes['Table'] ?? 0 | ebCount }} tables · {{ s.counts.edges['REFERENCES'] ?? 0 | ebCount }} relationships</dd>
+            <dd class="eb-num">{{ count(s.counts.nodes, 'Table') | ebCount }} tables · {{ count(s.counts.edges, 'REFERENCES') | ebCount }} relationships</dd>
           }
         </dl>
         @if (s.recentFailures.length) {
@@ -167,6 +167,10 @@ export class GraphStatusCardComponent {
   protected readonly nodeTotal = computed(() => sum(this.status()?.counts?.nodes));
   protected readonly edgeTotal = computed(() => sum(this.status()?.counts?.edges));
   private poll: Subscription | null = null;
+
+  protected count(record: Record<string, number>, key: string): number {
+    return record[key] ?? 0;
+  }
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.poll?.unsubscribe());
