@@ -374,3 +374,207 @@ psql "postgresql://easybi:easybi-local@localhost:55532/easybi" -c "create databa
 The dev profile sets `EASYBI_DATASTORE_URL=jdbc:postgresql://localhost:55532/easybi_data` and a LOCAL ONLY
 `EASYBI_SECRET_KEY`. In any other environment generate a key with `openssl rand -base64 32` and keep it in your
 secret store; losing it means re-entering every connection secret.
+
+## Relationships, graph and lineage
+
+PostgreSQL is the system of record. The relationship registry (`bi_relationship`), view dependencies
+(`bi_view_dependency`) and sync history (`bi_graph_sync`) live in the platform database. Neo4j is a projection
+that can always be rebuilt from them. When Neo4j is not configured or is down:
+
+- Scans, datasets, the registry, join paths, lineage and impact keep working. Join paths and lineage use a
+  breadth-first search over the platform database, which gives the same answer as Neo4j.
+- Only the neighbourhood view and the rebuild endpoint answer `503` with the problem title `Graph unavailable`.
+
+### Scope
+
+Graph sync, name inference, view lineage and profiling only touch schemas that match
+`easybi.graph.scope.schemas`. This is a comma-separated list of SQL `LIKE` patterns; blank means every schema. The
+dev profile sets `bpa_final_1`. Scans still catalogue every schema the connection includes.
+
+### What happens after each scan
+
+Each step runs in order and is idempotent. A failing step is logged and never fails the scan.
+
+1. **View lineage** reads the database's own dependency metadata:
+   - PostgreSQL: `pg_depend`/`pg_rewrite`.
+   - MySQL/MariaDB: `information_schema.VIEW_TABLE_USAGE`.
+   - SQL Server: `sys.sql_expression_dependencies`.
+
+   It stores VERIFIED view → base rows. A failure is recorded as a failed object (stage `VIEW_LINEAGE`).
+2. **Discovery** registers relationships:
+   - Each declared foreign key of an in-scope table is registered as `DATABASE_CONSTRAINT` / `VERIFIED`
+     (confidence 1).
+   - Name inference proposes `NAME_INFERENCE` candidates, always `PENDING_REVIEW` with confidence 0.30–0.95. The
+     rules are `customer_id` → `customer(id)` (singular forms, and Camunda-style `act_xx_` prefixes:
+     `proc_def_id_` → `act_re_procdef`) and same-name specific keys such as `employee_no`.
+   - A candidate never duplicates a declared key, and is never re-proposed once a reviewer has decided on it.
+   - Inference is skipped above `inference.max-tables` in-scope tables, and is capped at `inference.max-candidates`.
+   - Candidates and keys that disappeared from the source are removed. Rejected and human-defined rows are kept.
+3. **Sync**: the connection's catalog partition and the content partition are synced to Neo4j, but only when
+   something changed (or after a full scan). The content partition is also polled every `content-poll-millis` for
+   new or changed datasets, reports and dashboards.
+
+A relationship's `key` is stable (`rel.<table>.<column>.<target>.<hash>`, matching `[a-z][a-z0-9_.-]{0,79}`). Its
+`signature` is the same in either direction, so the same join is registered only once.
+
+### Graph model
+
+Every node is `:Entity {uid, kind, partition, syncId}` plus one label. Writes use `MERGE` on `uid`. After each
+partition sync, nodes and edges with an older `syncId` are deleted. A full rebuild also drops partitions that no
+longer exist.
+
+| Label | uid |
+|---|---|
+| `Database` | `db:<connection key>` |
+| `Schema` | `schema:<canonical id>` |
+| `Table`, `View` | `table:<canonical id>` |
+| `Column` | `column:<canonical id>` |
+| `Dataset`, `Report`, `Dashboard` | `dataset:<id>`, `report:<id>`, `dashboard:<id>` |
+
+| Edge | Meaning |
+|---|---|
+| `CONTAINS_SCHEMA`, `CONTAINS_TABLE`, `HAS_COLUMN` | Catalog structure. |
+| `REFERENCES` | Source → target table. Properties: `relationshipId`, `key`, `state`, `method`, `confidence`, `cardinality`, `sourceColumns`, `targetColumns`. Rejected relationships are not projected. |
+| `DERIVED_FROM` | View → base table. |
+| `USED_BY_DATASET` | Table or column → dataset. |
+| `USED_BY_REPORT` | Dataset → report (latest and published versions). |
+| `CONTAINS_VISUAL` | Dashboard → report. |
+| `DEPENDS_ON` | Dashboard → dataset. |
+
+Other features add partitions through the `GraphContributor` SPI (`com.easybi.graph.sync`), a bean that returns
+nodes and edges for its own partition name.
+
+### Endpoints
+
+**Roles:**
+- Readers are the catalog readers: `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`, `BI_DEVELOPER`, `ANALYST` and
+  `AUDITOR`.
+- Reviewers are `PLATFORM_ADMIN`, `DATA_ADMIN` and `DATA_STEWARD`.
+- Every change is audited.
+
+| Method and path | Who | Notes |
+|---|---|---|
+| `GET /api/relationships` | readers | Filters: `state`, `method`, `tableId` (either side), `schemaId`, `connectionId`, `minConfidence`, `includeRemoved`. Paging: `page`, `size` ≤ 100. Returns `{items, page, size, total}`. |
+| `GET /api/relationships/{id}` | readers | |
+| `POST /api/relationships/{id}/approve` | reviewers | Body `{note?}` (optional). Sets the state to `VERIFIED`. |
+| `POST /api/relationships/{id}/reject` | reviewers | Sets the state to `REJECTED`, which survives rescans. |
+| `PATCH /api/relationships/{id}` | reviewers | Body `{sourceColumns?, targetColumns?, cardinality?}`. Declared keys can only change `cardinality`. Answers `409` if the new columns match another relationship. |
+| `POST /api/relationships` | reviewers | Body `{sourceTableId, sourceColumns, targetTableId, targetColumns, cardinality, note?}`. Creates a `HUMAN_DEFINED` / `VERIFIED` relationship and answers `201`. Answers `409` if it already exists. Answers `400` for mismatched column counts or types, or for tables in different connections. |
+| `DELETE /api/relationships/{id}` | reviewers | `HUMAN_DEFINED` relationships only; any other answers `409`. Answers `204`. |
+| `GET /api/graph/status` | readers | Returns `{enabled, available, error, scopeSchemas, lastSync, lastSuccessfulSync, counts: {nodes, edges}, recentFailures}`. |
+| `GET /api/graph/syncs?limit=`, `GET /api/graph/syncs/{id}` | readers | Sync history. |
+| `POST /api/graph/sync` | reviewers | Starts a full rebuild and answers `202 {id}`. Answers `503` when Neo4j is unavailable. |
+| `GET /api/graph/join-path?from=&to=&includePending=false` | readers | Returns `{fromTableId, toTableId, found, path, ambiguous, alternatives, includesPending, source}`. The shortest path uses VERIFIED relationships (at most 8 hops). `ambiguous` is true when several paths are equally short; they are listed in `alternatives`. With `includePending`, PENDING_REVIEW and INFERRED edges are allowed and their hops have `verified: false`. Each hop is oriented along the path, with the cardinality seen from `fromTable`. `source` is `NEO4J` or `POSTGRES`. |
+| `GET /api/graph/lineage?type=TABLE\|COLUMN\|DATASET\|REPORT\|DASHBOARD&id=&depth=5` | readers | Returns `{root, upstream, downstream, edges, truncated, source}`, with `depth` from 1 to 10 and at most 500 nodes. A column starts upstream at its table. |
+| `GET /api/graph/impact?type=TABLE\|COLUMN&id=` | readers | Returns `{root, views, datasets, reports, dashboards, truncated, source}`. |
+| `GET /api/graph/neighbourhood?uid=` or `?type=&id=`, `&hops=1&limit=100` | readers | Returns `{root, nodes, edges, truncated}`, with `hops` from 1 to 3 and `limit` from 1 to 300. Needs Neo4j (`503` otherwise). |
+
+**Visibility:**
+- Results only contain objects the caller may see. Catalog objects are visible to all readers.
+- Datasets, reports and dashboards follow their own rules: workspace members see published content, contributors
+  and admins also see drafts, and platform admins see everything.
+- A root the caller cannot see, or one outside the scope, answers `404`.
+
+### Dataset publish guard
+
+A dataset join is **backed** when either of these holds:
+- The registry has the same columns as `VERIFIED`.
+- A declared foreign key covers them and no reviewer rejected it.
+
+Unbacked joins are handled as follows:
+
+- **Reporting:** they appear in the dataset detail and in `validate` as `unverifiedJoins`, plus a `warnings` entry.
+  Each entry is `{alias, parentAlias, parentTableId, parentTable, parentColumns, tableId, table, columns,
+  cardinality, relationship, relationshipId, relationshipState}`.
+- **Publishing:** `POST /api/datasets/{id}/publish` then answers `409` with the same list in the problem's
+  `unverifiedJoins` property. Publishing with the body `{"acknowledgeUnverifiedJoins": true}` records each join
+  instead:
+  - A pending candidate is approved.
+  - Otherwise a new `HUMAN_DEFINED` relationship is created, with the evidence `{datasetId, join}`.
+
+  This is audited as `RELATIONSHIP_ACKNOWLEDGED`.
+- **Rejected joins:** a join a reviewer rejected cannot be acknowledged (`409`).
+
+The body is optional, so existing clients that publish foreign-key joins are unaffected.
+
+### Failed objects (META-15)
+
+A scan records the objects it can list but not read: schemas without `USAGE` (stage `SCHEMA_ACCESS`), tables or
+views without `SELECT` (`PRIVILEGES`), views without a readable definition (`VIEW_DEFINITION`) and tables without
+columns (`COLUMNS`). There is one row per object and stage, with an `attempts` counter. A later scan that reads the
+object marks the row `RESOLVED`.
+
+- `GET /api/catalog/failed-objects?connectionId=&status=FAILED|RESOLVED|ALL` is for catalog readers.
+- `POST /api/catalog/failed-objects/retry` with the body `{connectionId, ids?}` is for scan operators. It answers
+  `202 {id, objects}` and starts a `RETRY` scan job that reads only those schemas and tables.
+
+### Properties
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.graph.uri` | `EASYBI_GRAPH_URI` | none | Bolt URI; blank turns the Neo4j projection off. |
+| `easybi.graph.username` / `password` | `EASYBI_GRAPH_USERNAME` / `_PASSWORD` | `neo4j` / none | Credentials. Never logged or returned. |
+| `easybi.graph.database` | `EASYBI_GRAPH_DATABASE` | `neo4j` | Database name. |
+| `easybi.graph.scope.schemas` | `EASYBI_GRAPH_SCOPE_SCHEMAS` | none (every schema) | `LIKE` patterns of the schemas the graph features may touch. |
+| `easybi.graph.sync.batch-size` | `EASYBI_GRAPH_SYNC_BATCH_SIZE` | `500` | Rows per Neo4j write. |
+| `easybi.graph.sync.connect-timeout-seconds` | `EASYBI_GRAPH_CONNECT_TIMEOUT_SECONDS` | `5` | Bolt connection timeout. |
+| `easybi.graph.sync.query-timeout-seconds` | `EASYBI_GRAPH_QUERY_TIMEOUT_SECONDS` | `60` | Neo4j transaction timeout. |
+| `easybi.graph.sync.health-cache-seconds` | `EASYBI_GRAPH_HEALTH_CACHE_SECONDS` | `15` | How long a reachability check is trusted. |
+| `easybi.graph.inference.max-tables` | `EASYBI_GRAPH_INFERENCE_MAX_TABLES` | `2000` | Inference is skipped for larger scopes. |
+| `easybi.graph.inference.max-candidates` | `EASYBI_GRAPH_INFERENCE_MAX_CANDIDATES` | `2000` | Candidates per connection and run. |
+| `easybi.graph.content-poll-millis` | `EASYBI_GRAPH_CONTENT_POLL_MILLIS` | `60000` | Content change check. |
+
+### Development setup
+
+Start Neo4j with the other local services. It listens on 127.0.0.1 only: `57474` for the browser and `57687` for
+Bolt.
+
+```sh
+docker compose up -d neo4j
+```
+
+The dev profile sets these LOCAL ONLY values:
+- `EASYBI_GRAPH_URI=bolt://localhost:57687`
+- `EASYBI_GRAPH_USERNAME=neo4j`
+- `EASYBI_GRAPH_PASSWORD=easybi-local-neo4j`
+- `EASYBI_GRAPH_SCOPE_SCHEMAS=bpa_final_1`
+
+After the next scan, or after `POST /api/graph/sync`, the projection fills up. Without Neo4j running, the
+application still starts, and `/api/graph/status` reports `available: false`.
+
+AI ranking of candidates (KG-06) is not implemented yet. No AI model is called by these features.
+
+## Profiling
+
+Column profiling (PROF-01) is for `PLATFORM_ADMIN`, `DATA_ADMIN` and `DATA_STEWARD`. It only works on in-scope
+schemas (`easybi.graph.scope.schemas`).
+
+A job runs in the background through the connection's read-only pool and SQL dialect. Each table is profiled from
+a bounded sample: the first `sample-rows` rows (`LIMIT`/`TOP`), at most `max-columns` columns, and every statement
+under `statement-timeout-seconds`.
+
+Per column, a profile records:
+- The null count and percentage.
+- The distinct count in the sample, and an estimate for the whole table.
+- Min and max, for numbers and dates.
+- The `top-values` most frequent values, for text columns with at most `low-cardinality-max` distinct values.
+
+Values are cut to `max-value-length` characters. For columns under a HIDE or MASK column policy, min, max and top
+values are never computed. This also applies when reading a stored profile after a policy was added. `notes`
+explain gaps: `POLICY`, `HIGH_CARDINALITY`, `UNSUPPORTED_TYPE` or `NOT_ORDERABLE`.
+
+| Method and path | Notes |
+|---|---|
+| `POST /api/profiles/jobs` | Body `{tableId}` or `{schemaId}` (exactly one), answers `202 {id}`. A schema job covers at most `max-tables-per-job` tables. Answers `400` when the schema is out of scope, `404` for an unknown table or schema, and `409` while a job of the same connection runs. |
+| `GET /api/profiles/jobs?limit=20`, `GET /api/profiles/jobs/{id}` | Each job is `{id, connectionKey, schemaId, tableId, status (RUNNING\|SUCCEEDED\|FAILED), triggeredBy, totalTables, processed, failed, startedAt, finishedAt, lastError}`. |
+| `GET /api/profiles/tables/{tableId}` | Returns `{tableId, schema, table, sampleRows, sampled, rowEstimate, columnsTotal, columnsProfiled, profiledAt, millis, columns: [{column, dataType, nullCount, nullPct, distinctCount, distinctEstimate, min, max, topValues: [{value, count}], notes}]}`. Answers `404` if the table was never profiled. |
+
+| Property | Environment variable | Default |
+|---|---|---|
+| `easybi.profile.sample-rows` | `EASYBI_PROFILE_SAMPLE_ROWS` | `10000` |
+| `easybi.profile.statement-timeout-seconds` | `EASYBI_PROFILE_STATEMENT_TIMEOUT` | `30` |
+| `easybi.profile.max-columns` | `EASYBI_PROFILE_MAX_COLUMNS` | `60` |
+| `easybi.profile.top-values` | `EASYBI_PROFILE_TOP_VALUES` | `10` |
+| `easybi.profile.low-cardinality-max` | `EASYBI_PROFILE_LOW_CARDINALITY_MAX` | `50` |
+| `easybi.profile.max-value-length` | `EASYBI_PROFILE_MAX_VALUE_LENGTH` | `100` |
+| `easybi.profile.max-tables-per-job` | `EASYBI_PROFILE_MAX_TABLES_PER_JOB` | `200` |
