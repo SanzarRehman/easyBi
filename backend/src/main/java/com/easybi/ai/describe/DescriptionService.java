@@ -297,7 +297,7 @@ public class DescriptionService {
     }
 
     /** A reviewer's code meanings: cleaned, capped, without blanks or repeated values. */
-    static List<ValueMeaning> reviewedValues(List<ValueMeaning> values) {
+    public static List<ValueMeaning> reviewedValues(List<ValueMeaning> values) {
         List<ValueMeaning> kept = new ArrayList<>();
         Set<String> taken = new HashSet<>();
         for (ValueMeaning v : values) {
@@ -386,11 +386,11 @@ public class DescriptionService {
     }
 
     /** Removes control characters and collapses whitespace. */
-    static String clean(String text) {
+    public static String clean(String text) {
         return text == null ? "" : text.replaceAll("\\p{Cntrl}", " ").replaceAll("\\s+", " ").trim();
     }
 
-    static String cap(String text, int max) {
+    public static String cap(String text, int max) {
         return text.length() <= max ? text : text.substring(0, max - 1) + "…";
     }
 

@@ -66,6 +66,14 @@ public final class KnowledgeModel {
         }
     }
 
+    /** What the answering AI may use of a schema's AI knowledge. */
+    public enum AiUse {
+        /** Drafts nobody reviewed yet too, marked as drafts (the default). */
+        DRAFTS,
+        /** Only database comments and reviewed AI knowledge. */
+        APPROVED_ONLY
+    }
+
     /** The meaning of one code value, as seen in the data. */
     public record ValueMeaning(String value, String meaning) {
     }
@@ -84,10 +92,23 @@ public final class KnowledgeModel {
 
     /**
      * What is known about a table. {@code emptyWhenProfiled} is true when the last profile read no rows, false when
-     * it read some, and null when the table has not been profiled.
+     * it read some, and null when the table has not been profiled. {@code draftsAllowed} is false when the schema
+     * allows only reviewed knowledge: unreviewed AI fields are then left out here, and callers must leave out the
+     * table's unreviewed AI description too.
      */
     public record TableKnowledge(long tableId, String description, String source, String status, TableKind kind,
-                                 String grain, Boolean emptyWhenProfiled, Map<String, ColumnKnowledge> columns) {
+                                 String grain, Boolean emptyWhenProfiled, Map<String, ColumnKnowledge> columns,
+                                 boolean draftsAllowed) {
+
+        public TableKnowledge(long tableId, String description, String source, String status, TableKind kind,
+                              String grain, Boolean emptyWhenProfiled, Map<String, ColumnKnowledge> columns) {
+            this(tableId, description, source, status, kind, grain, emptyWhenProfiled, columns, true);
+        }
+
+        /** Whether an AI description in this review state may reach the answering model. */
+        public boolean aiUsable(String aiStatus) {
+            return "APPROVED".equals(aiStatus) || draftsAllowed && "SUGGESTED".equals(aiStatus);
+        }
 
         public ColumnKnowledge column(String name) {
             return columns.get(name);

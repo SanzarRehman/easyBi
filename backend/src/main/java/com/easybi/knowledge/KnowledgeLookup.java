@@ -44,14 +44,17 @@ public class KnowledgeLookup {
         }
         Map<Long, Map<String, ColumnKnowledge>> columns = new HashMap<>();
         jdbc.sql("""
-                        select table_id, name, db_comment, ai_description, ai_status, ai_role, ai_unit,
-                               cast(ai_values as text) as ai_values
-                        from bi_column where table_id in (:ids) order by table_id, ordinal""")
+                        select c.table_id, c.name, c.db_comment, c.ai_description, c.ai_status, c.ai_role, c.ai_unit,
+                               cast(c.ai_values as text) as ai_values,
+                               coalesce(k.ai_use, 'DRAFTS') = 'DRAFTS' as drafts
+                        from bi_column c join bi_table t on t.id = c.table_id
+                        left join knowledge_schema_setting k on k.schema_id = t.schema_id
+                        where c.table_id in (:ids) order by c.table_id, c.ordinal""")
                 .param("ids", tableIds)
                 .query(rs -> {
                     String comment = blankToNull(rs.getString("db_comment"));
                     String status = rs.getString("ai_status");
-                    boolean rejected = "REJECTED".equals(status);
+                    boolean rejected = !usable(status, rs.getBoolean("drafts"));
                     String ai = rejected ? null : blankToNull(rs.getString("ai_description"));
                     ColumnKnowledge column = new ColumnKnowledge(rs.getString("name"),
                             comment != null ? comment : ai, comment != null ? "COMMENT" : ai != null ? "AI" : null,
@@ -64,15 +67,17 @@ public class KnowledgeLookup {
         Map<Long, TableKnowledge> tables = new LinkedHashMap<>();
         jdbc.sql("""
                         select t.id, t.db_comment, t.ai_description, t.ai_status, t.ai_kind, t.ai_grain,
-                               p.sample_rows
+                               p.sample_rows, coalesce(k.ai_use, 'DRAFTS') = 'DRAFTS' as drafts
                         from bi_table t left join bi_table_profile p on p.table_id = t.id
+                        left join knowledge_schema_setting k on k.schema_id = t.schema_id
                         where t.id in (:ids)""")
                 .param("ids", tableIds)
                 .query(rs -> {
                     long id = rs.getLong("id");
                     String comment = blankToNull(rs.getString("db_comment"));
                     String status = rs.getString("ai_status");
-                    boolean rejected = "REJECTED".equals(status);
+                    boolean drafts = rs.getBoolean("drafts");
+                    boolean rejected = !usable(status, drafts);
                     String ai = rejected ? null : blankToNull(rs.getString("ai_description"));
                     long sampleRows = rs.getLong("sample_rows");
                     Boolean empty = rs.wasNull() ? null : sampleRows == 0;
@@ -80,7 +85,7 @@ public class KnowledgeLookup {
                             comment != null ? "COMMENT" : ai != null ? "AI" : null, status,
                             rejected ? null : TableKind.parse(rs.getString("ai_kind")),
                             rejected ? null : blankToNull(rs.getString("ai_grain")), empty,
-                            columns.getOrDefault(id, Map.of())));
+                            columns.getOrDefault(id, Map.of()), drafts));
                 });
         return tables;
     }
@@ -98,6 +103,11 @@ public class KnowledgeLookup {
             }
         }
         return List.copyOf(values);
+    }
+
+    /** AI fields in this state reach the model: approved ones always, drafts when the schema allows them. */
+    static boolean usable(String status, boolean draftsAllowed) {
+        return "APPROVED".equals(status) || draftsAllowed && "SUGGESTED".equals(status);
     }
 
     private static String blankToNull(String value) {

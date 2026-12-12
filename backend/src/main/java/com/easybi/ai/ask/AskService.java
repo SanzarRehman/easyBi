@@ -676,7 +676,8 @@ public class AskService {
         if (c.comment() != null) {
             table.put("comment", PromptData.cap(c.comment(), 500));
         }
-        if (c.aiDescription() != null && !"REJECTED".equals(c.aiStatus())) {
+        boolean aiUsable = known == null ? !"REJECTED".equals(c.aiStatus()) : known.aiUsable(c.aiStatus());
+        if (c.aiDescription() != null && aiUsable) {
             table.put("aiDescription", PromptData.cap(c.aiDescription(), 500));
         }
         if (info.rowEstimate() != null) {

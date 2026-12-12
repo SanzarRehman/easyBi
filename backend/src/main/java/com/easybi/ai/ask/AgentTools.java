@@ -132,11 +132,11 @@ class AgentTools {
             Map<String, Object> table = new LinkedHashMap<>();
             table.put("tableId", c.id());
             table.put("table", c.schema() + "." + c.name());
-            putDescription(table, c, 200);
+            TableKnowledge k = known.get(c.id());
+            putDescription(table, c, 200, k);
             if (c.rowEstimate() != null) {
                 table.put("rows", c.rowEstimate());
             }
-            TableKnowledge k = known.get(c.id());
             if (k != null && k.kind() != null) {
                 table.put("kind", k.kind().name());
             }
@@ -227,7 +227,7 @@ class AgentTools {
         Map<String, Object> table = new LinkedHashMap<>();
         table.put("tableId", info.id());
         table.put("table", info.schema() + "." + info.name());
-        putDescription(table, c, 500);
+        putDescription(table, c, 500, k);
         if (info.rowEstimate() != null) {
             table.put("rows", info.rowEstimate());
         }
@@ -262,12 +262,14 @@ class AgentTools {
         return links;
     }
 
-    private static void putDescription(Map<String, Object> table, Candidate c, int max) {
+    /** The database comment, else the AI description when the schema's AI use allows it in its review state. */
+    private static void putDescription(Map<String, Object> table, Candidate c, int max, TableKnowledge k) {
         if (c == null) {
             return;
         }
+        boolean usable = k == null ? !"REJECTED".equals(c.aiStatus()) : k.aiUsable(c.aiStatus());
         String description = c.comment() != null ? c.comment()
-                : c.aiDescription() != null && !"REJECTED".equals(c.aiStatus()) ? c.aiDescription() : null;
+                : c.aiDescription() != null && usable ? c.aiDescription() : null;
         if (description != null) {
             table.put("description", PromptData.cap(description, max));
         }

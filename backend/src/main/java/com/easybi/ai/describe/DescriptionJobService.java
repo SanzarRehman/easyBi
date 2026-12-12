@@ -156,7 +156,14 @@ public class DescriptionJobService {
             ConcurrentLinkedQueue<Long> queue = new ConcurrentLinkedQueue<>(eligible(job, 0L, Integer.MAX_VALUE));
             try (ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor()) {
                 for (int i = 0; i < concurrency; i++) {
-                    workers.execute(() -> work(jobId, job, owner, actor, queue, state));
+                    workers.execute(() -> {
+                        try {
+                            work(jobId, job, owner, actor, queue, state);
+                        } catch (RuntimeException | Error e) {
+                            log.error("Description job {} worker failed", jobId, e);
+                            state.stop("FAILED", "Unexpected error: " + e.getClass().getSimpleName());
+                        }
+                    });
                 }
             }
         } catch (RuntimeException e) {
@@ -233,6 +240,18 @@ public class DescriptionJobService {
                 if (e instanceof AiException ai && "PROVIDER_RATE_LIMIT".equals(ai.reason())) {
                     pause();
                 }
+                if (state.consecutiveFailures.incrementAndGet() >= MAX_CONSECUTIVE_FAILURES) {
+                    progress(jobId, false, 0, error);
+                    state.stop("FAILED", "Stopped after " + MAX_CONSECUTIVE_FAILURES + " failures in a row. "
+                            + error);
+                    return;
+                }
+            } catch (RuntimeException e) {
+                // A database or source error on one table: count it and move on, like a model error.
+                log.warn("Describing table {} failed", next, e);
+                ok = false;
+                error = "Table " + next + ": unexpected " + e.getClass().getSimpleName();
+                state.lastError.set(error);
                 if (state.consecutiveFailures.incrementAndGet() >= MAX_CONSECUTIVE_FAILURES) {
                     progress(jobId, false, 0, error);
                     state.stop("FAILED", "Stopped after " + MAX_CONSECUTIVE_FAILURES + " failures in a row. "
