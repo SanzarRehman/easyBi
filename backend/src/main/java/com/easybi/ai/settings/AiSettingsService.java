@@ -89,6 +89,7 @@ public class AiSettingsService {
         Map<Kind, AiChannelOverride> next = overrides(saved);
         next.put(kind, after);
         AiChannels channels = build(next);
+        requireKeysStayWithTheirHosts(registry.current(), channels, body.apiKey());
         store.save(kind, after, user.username());
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("channel", kind.name());
@@ -126,6 +127,61 @@ public class AiSettingsService {
         log.info("AI {} channel settings changed in the app by {}: {}", kind, user.username(),
                 s.enabled() ? "provider " + s.provider() + ", model " + s.model() : "off");
         return new SaveResult(view(), embeddingChanged, previousEmbedding, embedding);
+    }
+
+    /**
+     * An API key that was not typed in this request may only go where it already went, or (the environment's key)
+     * to the environment's own provider and host. Otherwise an administrator, who can never read a key, could
+     * still send it to a server of their choosing by changing the base URL or provider and keeping the key.
+     */
+    void requireKeysStayWithTheirHosts(AiChannels before, AiChannels after, String typedKey) {
+        String typed = typedKey == null || typedKey.isBlank() ? null : typedKey.trim();
+        AiChannels environmentOnly = environmentChannels();
+        for (Kind k : Kind.values()) {
+            AiSettings now = after.of(k).settings();
+            String key = now.apiKey();
+            if (key == null || key.isBlank() || key.equals(typed)) {
+                continue;
+            }
+            AiSettings was = before.of(k).settings();
+            if (key.equals(was.apiKey()) && destination(now).equals(destination(was))) {
+                continue;
+            }
+            if (environmentOnly != null) {
+                AiSettings env = environmentOnly.of(k).settings();
+                if (key.equals(env.apiKey()) && destination(now).equals(destination(env))) {
+                    continue;
+                }
+            }
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Enter the API key again: the " + k.name()
+                    .toLowerCase(java.util.Locale.ROOT) + " channel's provider or address changed, and a saved key is "
+                    + "only sent to the address it was entered for (or, for the server's key, the server's address)");
+        }
+    }
+
+    private AiChannels environmentChannels() {
+        try {
+            return build(new EnumMap<>(Kind.class));
+        } catch (ApiException e) {
+            return null;
+        }
+    }
+
+    /** Where a channel's requests go: its provider and the scheme, host and port of its base URL. */
+    static String destination(AiSettings s) {
+        String url = s.baseUrl();
+        String origin = "";
+        if (url != null && !url.isBlank()) {
+            try {
+                java.net.URI uri = java.net.URI.create(url.trim());
+                origin = (uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT)) + "://"
+                        + (uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT)) + ":"
+                        + uri.getPort();
+            } catch (IllegalArgumentException e) {
+                origin = url.trim();
+            }
+        }
+        return (s.provider() == null ? "" : s.provider().name()) + " " + origin;
     }
 
     /** Builds both channels from the environment and the given overrides; 400 with the problems when invalid. */

@@ -140,4 +140,29 @@ class AiSettingsIT extends AiIntegrationTest {
                 .map(c -> c.get("model").asString()).toList();
         assertThat(channels).containsExactly("stub-model", "local-model");
     }
+
+    @Test
+    void aKeyIsNeverSentToAnotherHostUnlessItIsTypedAgain() {
+        String elsewhere = "http://attacker.example:9/v1";
+        // The environment key cannot follow a new base URL, and neither can one saved in the app.
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", elsewhere))).hasStatus(400);
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", elsewhere, "keyAction", "ENVIRONMENT")))
+                .hasStatus(400);
+        assertThat(put(admin, BASE + "/interactive", Map.of("provider", "OPENAI"))).hasStatus(400);
+        put(admin, BASE + "/interactive", Map.of("apiKey", UI_KEY));
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", elsewhere))).hasStatus(400);
+
+        // Two steps do not get around it: move without a key, then ask for the environment's key back.
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", elsewhere, "keyAction", "CLEAR")))
+                .hasStatus(200);
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", elsewhere, "keyAction", "ENVIRONMENT")))
+                .hasStatus(400);
+
+        // Typing a key with the new address is fine; going back to the environment's address with its key too.
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", elsewhere, "apiKey", UI_KEY))).hasStatus(200);
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", elsewhere, "model", "still-here")))
+                .hasStatus(200);
+        assertThat(put(admin, BASE + "/interactive", Map.of("keyAction", "ENVIRONMENT"))).hasStatus(200);
+        assertThat(STUB.received()).isEmpty();
+    }
 }
