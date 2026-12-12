@@ -96,7 +96,7 @@ class AskUnitTest {
     void queryAnswersAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null, null, null, null);
+                json, null, null, null, null, null, AgentProperties.defaults());
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"datasetId": 99, "dimensions": [{"field": "d", "timeGrain": ""}, {"field": "e", "timeGrain": "NONE"}],
                  "measures": [{"field": "", "aggregation": "COUNT"}], "filters": [], "limit": 0}"""));
@@ -113,7 +113,7 @@ class AskUnitTest {
     void newConstructsAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null, null, null, null);
+                json, null, null, null, null, null, AgentProperties.defaults());
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"measures": [{"field": "rev", "aggregation": "NONE", "modifier": {"type": "NONE"}},
                               {"field": "amount", "aggregation": "SUM", "modifier": null},

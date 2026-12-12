@@ -113,12 +113,15 @@ public class AskService {
     private final TableSelection selection;
     private final JoinPlanner joins;
     private final EmbeddingService embeddings;
+    private final AskAgent agent;
+    private final AgentProperties agentSettings;
     private final Clock clock = Clock.systemDefaultZone();
 
     public AskService(AiGateway ai, AiProperties properties, DatasetService datasets, DatasetResolver resolver,
                       CatalogLookup catalog, CatalogRetriever retriever, AccessPlanner planner,
                       WorkspaceAccess access, QueryService queries, JsonMapper json, GlossaryLookup glossary,
-                      TableSelection selection, JoinPlanner joins, EmbeddingService embeddings) {
+                      TableSelection selection, JoinPlanner joins, EmbeddingService embeddings, AskAgent agent,
+                      AgentProperties agentSettings) {
         this.ai = ai;
         this.settings = properties.ask();
         this.datasets = datasets;
@@ -133,6 +136,8 @@ public class AskService {
         this.selection = selection;
         this.joins = joins;
         this.embeddings = embeddings;
+        this.agent = agent;
+        this.agentSettings = agentSettings;
     }
 
     /** Version of the prompts and answer schemas Ask uses; eval runs record it. */
@@ -167,7 +172,7 @@ public class AskService {
      */
     public AskResponse ask(AppUser user, AskRequest request, List<PriorTurn> history, List<JoinChoice> choices) {
         ai.admit(user, Feature.ASK);
-        return answer(user, request, history, choices == null ? List.of() : choices);
+        return answer(user, request, history, choices == null ? List.of() : choices, agentSettings);
     }
 
     /**
@@ -175,8 +180,25 @@ public class AskService {
      * caller with the same security, but outside the interactive per-user rate limit (the job paces itself).
      */
     public AskResponse askInBackground(AppUser user, AskRequest request) {
+        return askInBackground(user, request, null);
+    }
+
+    /** As above; {@code useAgent} overrides whether the agent proposes datasets (null: as configured). */
+    public AskResponse askInBackground(AppUser user, AskRequest request, Boolean useAgent) {
         ai.requireEnabled(Feature.ASK);
-        return answer(user, request, List.of(), List.of());
+        return answer(user, request, List.of(), List.of(),
+                useAgent == null ? agentSettings : agentSettings.withEnabled(useAgent));
+    }
+
+    /** Whether the agent proposes datasets (as configured): what an eval run records as its prompt version. */
+    public String promptVersion(Boolean useAgent) {
+        boolean on = useAgent == null ? agentSettings.enabled() : useAgent;
+        return on ? AgentPrompts.VERSION : PROMPT_VERSION;
+    }
+
+    /** The agent's limits as configured, with the override: recorded with an eval run. */
+    public Map<String, Object> agentSettings(Boolean useAgent) {
+        return (useAgent == null ? agentSettings : agentSettings.withEnabled(useAgent)).describe();
     }
 
     /**
@@ -191,7 +213,7 @@ public class AskService {
     }
 
     private AskResponse answer(AppUser user, AskRequest request, List<PriorTurn> history,
-                               List<JoinChoice> choices) {
+                               List<JoinChoice> choices, AgentProperties agentLimits) {
         if (request == null || request.workspaceId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the workspace to ask in (workspaceId)");
         }
@@ -238,10 +260,23 @@ public class AskService {
                     ? "There is no dataset in this workspace you can ask about yet; ask a dataset author to create one"
                     : "None of the datasets you can use in this workspace can answer this question");
         }
+        if (agentLimits.enabled()) {
+            return explore(user, workspaceId, question, context, plans, choices, agentLimits, run);
+        }
         List<Long> nearest = vector.map(q -> embeddings.nearestTables(q, embeddings.retrieval().vectorPool()))
                 .orElse(List.of());
         return respond(user, propose(user, workspaceId, question, context, words, hints, nearest, plans, choices),
                 run);
+    }
+
+    /** The agent explores the catalog with tools and proposes a dataset; its answer is checked like any other. */
+    private AskResponse explore(AppUser user, long workspaceId, String question, String context, Plans plans,
+                                List<JoinChoice> choices, AgentProperties limits, boolean run) {
+        LocalDate today = LocalDate.now(clock);
+        AgentSession session = new AgentSession(user, workspaceId, limits, today, catalog, planner);
+        session.interpreter(answer -> pathDraft(user, workspaceId, answer, session.infos(), plans, choices, today));
+        AskAgent.Result result = agent.run(session, context, question);
+        return respond(user, new Outcome<>(result.draft(), result.repairs()), run, result.trace());
     }
 
     /** The join paths the user chose, as a data block for the model (so it names the same tables), or "". */
@@ -487,42 +522,51 @@ public class AskService {
                 AskPrompts.PATH_PROPOSAL_SCHEMA, Map.of("candidateTables", infos.keySet().stream().toList(),
                 "joins", "verifiedPaths"), settings.repairRounds(),
                 "The AI assistant could not propose a valid dataset and query");
-        return RepairLoop.run(ai, request, answer -> {
-            JsonNode node = answer.path("dataset");
-            if (!node.isObject()) {
-                throw new Invalid("\"dataset\" must be an object with name, tables and fields");
+        return RepairLoop.run(ai, request,
+                answer -> pathDraft(user, workspaceId, answer, infos, plans, choices, today));
+    }
+
+    /**
+     * A path proposal (tables by id, fields, query) as a validated draft: the tables must be in {@code infos}, the
+     * joins come from verified relationships (or the user is asked which path), and the query is compiled against
+     * the proposed dataset with the caller's security. Used by the single-pass proposal and by the agent.
+     */
+    private Draft pathDraft(AppUser user, long workspaceId, JsonNode answer, Map<Long, TableInfo> infos, Plans plans,
+                    List<JoinChoice> choices, LocalDate today) {
+        JsonNode node = answer.path("dataset");
+        if (!node.isObject()) {
+            throw new Invalid("\"dataset\" must be an object with name, tables and fields");
+        }
+        List<Requested> requested = new ArrayList<>();
+        Set<String> aliases = new HashSet<>();
+        for (JsonNode t : node.path("tables")) {
+            long tableId = t.path("tableId").asLong(0);
+            if (!infos.containsKey(tableId)) {
+                throw new Invalid("tableId " + tableId + " is not one of the candidate tables " + infos.keySet());
             }
-            List<Requested> requested = new ArrayList<>();
-            Set<String> aliases = new HashSet<>();
-            for (JsonNode t : node.path("tables")) {
-                long tableId = t.path("tableId").asLong(0);
-                if (!infos.containsKey(tableId)) {
-                    throw new Invalid("tableId " + tableId + " is not one of the candidate tables " + infos.keySet());
-                }
-                String alias = blankToNull(t.path("alias").asString(null));
-                alias = alias == null ? JoinPlanner.bridgeAlias(infos.get(tableId).name(), aliases, List.of())
-                        : alias;
-                if (!aliases.add(alias)) {
-                    throw new Invalid("Each table needs its own alias; '" + alias + "' is used twice");
-                }
-                requested.add(new Requested(alias, tableId));
+            String alias = blankToNull(t.path("alias").asString(null));
+            alias = alias == null ? JoinPlanner.bridgeAlias(infos.get(tableId).name(), aliases, List.of())
+                    : alias;
+            if (!aliases.add(alias)) {
+                throw new Invalid("Each table needs its own alias; '" + alias + "' is used twice");
             }
-            if (requested.isEmpty()) {
-                throw new Invalid("The dataset needs at least one table");
-            }
-            Set<String> used = new HashSet<>();
-            node.path("fields").forEach(f -> used.add(f.path("tableAlias").asString("")));
-            Plan plan = joins.plan(requested, used, id -> tableName(infos, id), choices);
-            if (plan.clarification() != null) {
-                return new Draft(null, null, null, null, null, plan.clarification().question(), List.of(),
-                        plan.warnings(), plan.clarification());
-            }
-            Map<String, Long> byAlias = new HashMap<>();
-            plan.tables().forEach(t -> byAlias.put(t.alias(), t.tableId()));
-            DatasetRequest requestedDataset = withFields(node, workspaceId, plan.tables(), byAlias, plans, answer);
-            Resolved resolved = resolver.resolve(requestedDataset);
-            return proposed(user, workspaceId, answer, requestedDataset, resolved, plans, today, plan.warnings());
-        });
+            requested.add(new Requested(alias, tableId));
+        }
+        if (requested.isEmpty()) {
+            throw new Invalid("The dataset needs at least one table");
+        }
+        Set<String> used = new HashSet<>();
+        node.path("fields").forEach(f -> used.add(f.path("tableAlias").asString("")));
+        Plan plan = joins.plan(requested, used, id -> tableName(infos, id), choices);
+        if (plan.clarification() != null) {
+            return new Draft(null, null, null, null, null, plan.clarification().question(), List.of(),
+                    plan.warnings(), plan.clarification());
+        }
+        Map<String, Long> byAlias = new HashMap<>();
+        plan.tables().forEach(t -> byAlias.put(t.alias(), t.tableId()));
+        DatasetRequest requestedDataset = withFields(node, workspaceId, plan.tables(), byAlias, plans, answer);
+        Resolved resolved = resolver.resolve(requestedDataset);
+        return proposed(user, workspaceId, answer, requestedDataset, resolved, plans, today, plan.warnings());
     }
 
     private String tableName(Map<Long, TableInfo> infos, long id) {
@@ -877,6 +921,10 @@ public class AskService {
     }
 
     private AskResponse respond(AppUser user, Outcome<Draft> outcome, boolean run) {
+        return respond(user, outcome, run, null);
+    }
+
+    private AskResponse respond(AppUser user, Outcome<Draft> outcome, boolean run, AskApi.AgentTrace trace) {
         Draft d = outcome.value();
         List<String> warnings = new ArrayList<>(d.warnings());
         QueryResult result = null;
@@ -888,7 +936,7 @@ public class AskService {
         return new AskResponse(d.dataset() == null ? null : d.dataset().id(),
                 d.dataset() == null ? null : d.dataset().name(), d.proposal(), d.query(), d.visual(), d.title(),
                 d.explanation(), d.assumptions(), List.copyOf(warnings), result, outcome.repairs(),
-                d.clarification());
+                d.clarification(), trace);
     }
 
     private static String text(JsonNode answer, String field, int max) {

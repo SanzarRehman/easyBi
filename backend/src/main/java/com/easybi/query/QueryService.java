@@ -212,6 +212,43 @@ public class QueryService {
     }
 
     /**
+     * Runs a definition over a dataset that is not saved (id 0: an AI proposal), with the caller's row and column
+     * security in full, read-only, at most {@code maxRows} rows. Not written to the query history (there is no
+     * dataset to file it under); audited as {@code auditAction} with the proposal's name.
+     */
+    public QueryResult preview(AppUser user, Dataset unsaved, QueryDefinition definition, int maxRows,
+                               String auditAction) {
+        if (unsaved.id() > 0) {
+            throw new IllegalArgumentException("preview is for unsaved datasets; run saved ones with execute");
+        }
+        Instant start = Instant.now();
+        SourceHandle source = sources.forDataset(unsaved);
+        Compiled compiled = QueryCompiler.compile(unsaved, plans(user, unsaved, new PlanCache(user)), definition,
+                LocalDate.now(clock), source.dialect());
+        int limit = Math.clamp(Math.min(maxRows, compiled.limit()), 1, compiled.limit());
+        List<List<Object>> rows;
+        if (compiled.sql() == null) {
+            rows = List.of();
+        } else {
+            try {
+                rows = source.jdbc().sql(compiled.sql()).params(compiled.params()).withMaxRows(limit + 1)
+                        .query((rs, i) -> row(rs)).list();
+            } catch (DataAccessException e) {
+                throw translate(e, unsaved);
+            }
+        }
+        boolean truncated = rows.size() > limit;
+        if (truncated) {
+            rows = rows.subList(0, limit);
+        }
+        long millis = Duration.between(start, Instant.now()).toMillis();
+        audit.record(user.username(), auditAction, "DATASET_PROPOSAL", unsaved.name(),
+                Map.of("rows", rows.size(), "tables", unsaved.tables().size(), "millis", millis));
+        return new QueryResult(null, compiled.columns(), List.copyOf(rows), rows.size(), truncated,
+                compiled.warnings(), compiled.security(), null, millis, OffsetDateTime.now(clock));
+    }
+
+    /**
      * Checks that a definition fits a dataset (fields, aggregations, operators, values) without anyone's security
      * plan, for saving reports. Whether a given user may run it is decided at run time.
      */

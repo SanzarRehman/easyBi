@@ -129,7 +129,7 @@ public class AskClarifications {
                 .query(Long.class).single();
         return new AskResponse(response.datasetId(), response.datasetName(), response.proposedDataset(),
                 response.query(), response.visual(), response.title(), response.explanation(), response.assumptions(),
-                response.warnings(), response.result(), response.repairRounds(), c.withId(id));
+                response.warnings(), response.result(), response.repairRounds(), c.withId(id), response.agent());
     }
 
     /** Deletes clarifications outside conversations created before {@code cutoff}; returns how many. */

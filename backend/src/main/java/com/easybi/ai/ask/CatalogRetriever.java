@@ -117,7 +117,8 @@ public class CatalogRetriever {
         return sorted;
     }
 
-    private List<Candidate> byIds(java.util.Collection<Long> ids) {
+    /** The tables with these ids that are active, with their descriptions (in no particular order). */
+    List<Candidate> byIds(java.util.Collection<Long> ids) {
         return jdbc.sql(SELECT_BY_IDS).param("ids", ids).query((rs, i) -> map(rs)).list();
     }
 

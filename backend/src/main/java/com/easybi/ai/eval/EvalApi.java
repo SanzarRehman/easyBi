@@ -20,9 +20,16 @@ public final class EvalApi {
      * @param k            retrieval depth for table recall@k (default 10, at most 80)
      * @param execute      run each drafted query and check the result (default true)
      * @param strictSchema compare tables and columns with their schema (default false: copies of the schema count)
+     * @param agent        let the Ask agent propose datasets (true) or the single-pass proposal (false); default: as
+     *                     configured ({@code easybi.ai.agent.enabled})
      */
     public record RunRequest(String goldSetId, Long workspaceId, List<String> questionIds, Integer limit, Integer k,
-                             Boolean execute, Boolean strictSchema) {
+                             Boolean execute, Boolean strictSchema, Boolean agent) {
+
+        public RunRequest(String goldSetId, Long workspaceId, List<String> questionIds, Integer limit, Integer k,
+                          Boolean execute, Boolean strictSchema) {
+            this(goldSetId, workspaceId, questionIds, limit, k, execute, strictSchema, null);
+        }
     }
 
     /** A gold set without its questions, with how many there are per difficulty and category. */

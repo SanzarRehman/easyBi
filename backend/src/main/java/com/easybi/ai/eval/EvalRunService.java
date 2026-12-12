@@ -3,6 +3,7 @@ package com.easybi.ai.eval;
 import com.easybi.ai.AiGateway;
 import com.easybi.ai.AiGateway.Feature;
 import com.easybi.ai.ask.AskApi.AskRequest;
+import com.easybi.ai.ask.AskApi.AgentTrace;
 import com.easybi.ai.ask.AskApi.AskResponse;
 import com.easybi.ai.ask.AskService;
 import com.easybi.ai.ask.CatalogRetriever.Candidate;
@@ -90,7 +91,12 @@ public class EvalRunService {
     }
 
     /** The settings of a run, after defaults. */
-    record Options(List<String> questionIds, Integer limit, int k, boolean execute, boolean strictSchema) {
+    record Options(List<String> questionIds, Integer limit, int k, boolean execute, boolean strictSchema,
+                   Boolean agent) {
+        Options(List<String> questionIds, Integer limit, int k, boolean execute, boolean strictSchema) {
+            this(questionIds, limit, k, execute, strictSchema, null);
+        }
+
         Map<String, Object> describe() {
             Map<String, Object> map = new LinkedHashMap<>();
             if (!questionIds.isEmpty()) {
@@ -102,6 +108,9 @@ public class EvalRunService {
             map.put("k", k);
             map.put("execute", execute);
             map.put("strictSchema", strictSchema);
+            if (agent != null) {
+                map.put("agent", agent);
+            }
             return map;
         }
     }
@@ -135,7 +144,8 @@ public class EvalRunService {
         Options options = new Options(request.questionIds() == null ? List.of() : List.copyOf(request.questionIds()),
                 request.limit() == null || request.limit() < 1 ? null : request.limit(),
                 request.k() == null || request.k() < 1 ? DEFAULT_K : Math.min(request.k(), MAX_K),
-                request.execute() == null || request.execute(), Boolean.TRUE.equals(request.strictSchema()));
+                request.execute() == null || request.execute(), Boolean.TRUE.equals(request.strictSchema()),
+                request.agent());
         List<Question> questions = select(set, options);
         if (questions.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "None of the requested questions is in the gold set");
@@ -154,8 +164,8 @@ public class EvalRunService {
                     .param("workspace", request.workspaceId()).param("by", user.username())
                     .param("userId", user.id()).param("provider", ai.settings(Feature.ASK).provider().name())
                     .param("model", ai.settings(Feature.ASK).model()).param("embeddingModel", embeddings.model())
-                    .param("prompt", AskService.PROMPT_VERSION)
-                    .param("options", json.writeValueAsString(options.describe()))
+                    .param("prompt", ask.promptVersion(options.agent()))
+                    .param("options", json.writeValueAsString(withAgent(options)))
                     .param("retrieval", json.writeValueAsString(retrievalConfig()))
                     .param("total", questions.size())
                     .query(Long.class).single();
@@ -165,6 +175,13 @@ public class EvalRunService {
         audit.record(user.username(), "AI_EVAL_RUN_STARTED", "AI_EVAL_RUN", id, Map.of("goldSet", set.id(),
                 "questions", questions.size(), "model", String.valueOf(ai.settings(Feature.ASK).model())));
         return new Prepared(id, user, request.workspaceId(), set, questions, options);
+    }
+
+    /** The run's options with the agent's limits as they apply to this run. */
+    private Map<String, Object> withAgent(Options options) {
+        Map<String, Object> described = options.describe();
+        described.put("agentSettings", ask.agentSettings(options.agent()));
+        return described;
     }
 
     private Map<String, Object> retrievalConfig() {
@@ -245,7 +262,8 @@ public class EvalRunService {
         }
         AskResponse answer;
         try {
-            answer = ask.askInBackground(p.user(), new AskRequest(p.workspaceId(), q.question(), null, false));
+            answer = ask.askInBackground(p.user(), new AskRequest(p.workspaceId(), q.question(), null, false),
+                    o.agent());
         } catch (AiException e) {
             if (FATAL.contains(e.reason())) {
                 throw e;
@@ -262,6 +280,9 @@ public class EvalRunService {
         draft.put("proposedDataset", answer.proposedDataset());
         draft.put("query", answer.query());
         draft.put("title", answer.title());
+        if (answer.agent() != null) {
+            draft.put("agent", answer.agent());
+        }
         if (answer.clarification() != null) {
             draft.put("clarification", answer.clarification());
             return withDraft(result(ordinal, q, "CLARIFICATION", retrieved, recall, null, 0.0, Map.of(), false, null, null,
@@ -337,6 +358,11 @@ public class EvalRunService {
         return metrics;
     }
 
+    /** The agent trace of an answered question, while the run is in memory (null otherwise). */
+    private static AgentTrace trace(ResultView r) {
+        return r.draft() instanceof Map<?, ?> draft && draft.get("agent") instanceof AgentTrace t ? t : null;
+    }
+
     private static Map<String, Object> grouped(List<ResultView> results, Function<ResultView, List<String>> keys) {
         Map<String, List<ResultView>> groups = new java.util.TreeMap<>();
         for (ResultView r : results) {
@@ -367,6 +393,21 @@ public class EvalRunService {
         m.put("executed", executed);
         m.put("executionSuccessRate", executed == 0 ? null
                 : round((double) count(results, r -> Boolean.TRUE.equals(r.executionOk())) / executed));
+        List<AgentTrace> traces = results.stream().map(EvalRunService::trace).filter(java.util.Objects::nonNull)
+                .toList();
+        if (!traces.isEmpty()) {
+            m.put("agentAnswers", traces.size());
+            m.put("meanModelCalls", mean(traces.stream().map(t -> (double) t.modelCalls()).toList()));
+            m.put("meanToolCalls", mean(traces.stream().map(t -> (double) t.steps().stream()
+                    .filter(step -> !"FINAL".equals(step.tool())).count()).toList()));
+            List<Double> tokens = traces.stream().filter(t -> t.promptTokens() != null)
+                    .map(t -> (double) t.promptTokens() + (t.completionTokens() == null ? 0 : t.completionTokens()))
+                    .toList();
+            if (!tokens.isEmpty()) {
+                m.put("meanTokens", Math.round(tokens.stream().mapToDouble(Double::doubleValue).average()
+                        .orElse(0)));
+            }
+        }
         long checked = count(results, r -> r.resultMatch() != null);
         m.put("resultMatchRate", checked == 0 ? null
                 : round((double) count(results, r -> Boolean.TRUE.equals(r.resultMatch())) / checked));

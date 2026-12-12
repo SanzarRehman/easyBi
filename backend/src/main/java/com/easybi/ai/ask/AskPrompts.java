@@ -119,7 +119,7 @@ final class AskPrompts {
                     List.of("name", "tables", "fields")))),
             List.of("dataset", "query", "visual", "title", "explanation", "assumptions"));
 
-    private static final String QUERY_RULES = """
+    static final String QUERY_RULES = """
             Query JSON ("query"):
             - "dimensions": fields to group by, {"field": "<field name>"}; add "timeGrain" (DAY, WEEK, MONTH, \
             QUARTER or YEAR) only on date or timestamp fields to group by period.
@@ -235,17 +235,22 @@ final class AskPrompts {
                     List.of("name", "tables", "fields")))),
             List.of("dataset", "query", "visual", "title", "explanation", "assumptions"));
 
+    /** The dataset part of a path proposal: tables by id and fields; EasyBi adds the joins. */
+    static final String PATH_DATASET_JSON = """
+            Dataset JSON ("dataset"): {"name": "...", "description": "...", "tables": [{"alias": "<a-z0-9_>", \
+            "tableId": <id>}, ...], "fields": [{"name": "<a-z0-9_ field name>", "tableAlias": "...", "column": \
+            "<column exactly as given>", "label": "<business label>", "role": "DIMENSION|MEASURE", \
+            "aggregation": "NONE for dimensions, SUM|AVG|MIN|MAX|COUNT|COUNT_DISTINCT for measures"}]}
+            - The first table is the base table: the one whose rows are counted or summed. Name each table once.
+            """;
+
     static String pathProposalSystem(LocalDate today) {
         return """
                 You turn a business question into a chart for EasyBi, a BI tool. No existing dataset fits, so you \
                 also propose a dataset: the tables it needs (from the candidate tables given) and the fields \
                 (business names for columns) the chart needs. You never write SQL and never give joins: EasyBi \
                 joins the tables along verified relationships, adding tables between them when needed.
-                Dataset JSON ("dataset"): {"name": "...", "description": "...", "tables": [{"alias": "<a-z0-9_>", \
-                "tableId": <id>}, ...], "fields": [{"name": "<a-z0-9_ field name>", "tableAlias": "...", "column": \
-                "<column exactly as given>", "label": "<business label>", "role": "DIMENSION|MEASURE", \
-                "aggregation": "NONE for dimensions, SUM|AVG|MIN|MAX|COUNT|COUNT_DISTINCT for measures"}]}
-                - The first table is the base table: the one whose rows are counted or summed. Name each table once.
+                """ + PATH_DATASET_JSON + """
                 - Use only the tables and columns listed. Include every field the query uses, and the query must \
                 refer to the dataset's field names.
                 Answer with only this JSON object:

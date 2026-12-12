@@ -23,7 +23,9 @@ import tools.jackson.databind.JsonNode;
         "easybi.ai.embedding-model=stub-embed",
         "easybi.ai.api-key=stub-key-123",
         "easybi.ai.timeout-seconds=10",
-        "easybi.ai.rate-limit-per-minute=8"})
+        "easybi.ai.rate-limit-per-minute=8",
+        // The single-pass proposal; AskAgentIT switches the agent on in its own context.
+        "easybi.ai.agent.enabled=false"})
 public abstract class AiIntegrationTest extends SemanticTestSupport {
 
     protected static final StubAiServer STUB = new StubAiServer();

@@ -1,11 +1,6 @@
 package com.easybi.ai.eval;
 
-import com.easybi.access.AccessPlanner;
-import com.easybi.access.AccessPlanner.TableAccessPlan;
 import com.easybi.ai.eval.DraftShape.FieldRef;
-import com.easybi.audit.AuditService;
-import com.easybi.connection.SourceHandle;
-import com.easybi.connection.SourceRegistry;
 import com.easybi.dataset.DatasetApi.DatasetRequest;
 import com.easybi.dataset.DatasetModel.CalculatedField;
 import com.easybi.dataset.DatasetModel.Dataset;
@@ -16,14 +11,11 @@ import com.easybi.dataset.DatasetResolver;
 import com.easybi.dataset.DatasetResolver.Resolved;
 import com.easybi.dataset.DatasetService;
 import com.easybi.identity.AppUser;
-import com.easybi.query.QueryCompiler;
-import com.easybi.query.QueryCompiler.Compiled;
 import com.easybi.query.QueryDefinition;
 import com.easybi.query.QueryService;
 import com.easybi.query.QueryService.Origin;
 import com.easybi.query.QueryService.PlanCache;
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -40,22 +32,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class EvalDrafts {
 
+    /** Rows read at most: the query's own limit applies below this. */
+    static final int RUN_ROWS = 10_000;
+
     private final DatasetService datasets;
     private final DatasetResolver resolver;
-    private final AccessPlanner planner;
-    private final SourceRegistry sources;
     private final QueryService queries;
-    private final AuditService audit;
     private final Clock clock;
 
-    public EvalDrafts(DatasetService datasets, DatasetResolver resolver, AccessPlanner planner,
-                      SourceRegistry sources, QueryService queries, AuditService audit, Clock clock) {
+    public EvalDrafts(DatasetService datasets, DatasetResolver resolver, QueryService queries, Clock clock) {
         this.datasets = datasets;
         this.resolver = resolver;
-        this.planner = planner;
-        this.sources = sources;
         this.queries = queries;
-        this.audit = audit;
         this.clock = clock;
     }
 
@@ -97,26 +85,6 @@ public class EvalDrafts {
         if (dataset.id() > 0) {
             return queries.execute(user, dataset, query, Origin.AD_HOC, new PlanCache(user)).rows();
         }
-        SourceHandle source = sources.forDataset(dataset);
-        Map<String, TableAccessPlan> plans = new HashMap<>();
-        for (DatasetTable t : dataset.tables()) {
-            if (t.active()) {
-                plans.put(t.alias(), planner.plan(user, t.tableId()));
-            }
-        }
-        Compiled compiled = QueryCompiler.compile(dataset, plans, query, LocalDate.now(clock), source.dialect());
-        List<List<Object>> rows = compiled.sql() == null ? List.of()
-                : source.jdbc().sql(compiled.sql()).params(compiled.params()).withMaxRows(compiled.limit())
-                .query((rs, i) -> {
-                    int n = rs.getMetaData().getColumnCount();
-                    List<Object> row = new ArrayList<>(n);
-                    for (int c = 1; c <= n; c++) {
-                        row.add(rs.getObject(c));
-                    }
-                    return row;
-                }).list();
-        audit.record(user.username(), "AI_EVAL_QUERY", "DATASET_PROPOSAL", dataset.name(),
-                Map.of("rows", rows.size(), "tables", dataset.tables().size()));
-        return rows;
+        return queries.preview(user, dataset, query, RUN_ROWS, "AI_EVAL_QUERY").rows();
     }
 }

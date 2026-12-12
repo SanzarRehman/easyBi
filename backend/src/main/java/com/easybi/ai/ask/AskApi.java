@@ -46,7 +46,29 @@ public final class AskApi {
     public record AskResponse(Long datasetId, String datasetName, DatasetRequest proposedDataset,
                               QueryDefinition query, VisualSpec visual, String title, String explanation,
                               List<String> assumptions, List<String> warnings, QueryResult result,
-                              int repairRounds, Clarification clarification) {
+                              int repairRounds, Clarification clarification, AgentTrace agent) {
+
+        public AskResponse(Long datasetId, String datasetName, DatasetRequest proposedDataset, QueryDefinition query,
+                           VisualSpec visual, String title, String explanation, List<String> assumptions,
+                           List<String> warnings, QueryResult result, int repairRounds, Clarification clarification) {
+            this(datasetId, datasetName, proposedDataset, query, visual, title, explanation, assumptions, warnings,
+                    result, repairRounds, clarification, null);
+        }
+    }
+
+    /**
+     * How the agent reached its answer (null when it did not run): each tool call in order, and what the question
+     * cost. Token counts are null when the provider does not report them.
+     */
+    public record AgentTrace(List<AgentStep> steps, int modelCalls, Integer promptTokens, Integer completionTokens,
+                             long millis, String stopReason) {
+    }
+
+    /**
+     * One tool call of the agent: in which model call ({@code round}, from 1) it was made, the model's note for that
+     * round, the tool, its input and the outcome in a few words. {@code tool} is FINAL for the answer itself.
+     */
+    public record AgentStep(int round, String note, String tool, String input, String outcome, boolean ok) {
     }
 
     /**
