@@ -247,8 +247,8 @@ over the BRD.
     models reject `temperature`: set temperature `omit`, token limit MAX_COMPLETION_TOKENS, max output 16000.
     Same 12 hard questions, HYBRID with bge-m3: **gpt-6.1-terra** 12/12 answered, 100% ran, table recall 0.76,
     definition score 0.65, exact 33%, about 20 s per question; **claude-sonnet-5.5** 12/12, 100% ran, table
-    recall 0.82, definition 0.61, exact 33%, about 12 s. (gpt-4.1 keyword-only on these: 0.25 definition, half
-    unanswered.) Weakest still: multi-hop joins (q49, q50, q52) and q62; retrieval recall@k on q52 and q66 is 0.
+    recall 0.82, definition 0.61, exact 33%, about 12 s. (gpt-4.1 keyword-only on these: 5 of 12 answered, definition 0.28 on those, the rest
+    errors.) Weakest still: multi-hop joins (q49, q50, q52) and q62; retrieval recall@k on q52 and q66 is 0.
     Local dev now runs gh/gpt-6.1-terra. Earlier (before the plan change) only gpt-4.1 and gpt-4o worked; the
     oc/* and mmf/* providers fail inside 9Router;
     `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read. The server cannot reach the
