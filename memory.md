@@ -237,7 +237,13 @@ over the BRD.
     joins (recall@k 0.24) and ratio/CASE questions. 9 of the 15 errors were Copilot's "utility model" rate limit
     (q60–q68), 6 were invalid queries (formula misuse, duplicate names, wrong shape). Next: rerun q60–q68 when the
     quota resets, add an embedding model, try a stronger model, and improve join retrieval.
-  - Through 9Router only `gh/gpt-4.1` and `gh/gpt-4o` work on this Copilot plan (others: model_not_supported;
+  - **Local embeddings (2026-12-12):** bge-m3 (1024 dims) in an Ollama container (`easybi-ollama`, 127.0.0.1:11434,
+    volume `easybi-ollama`) on the metadata channel (OPENAI_COMPATIBLE, `http://localhost:11434/v1`). Index of
+    1,651 objects built in 4.5 min; Ask is HYBRID. On 12 hard questions (q49 q50 q52 q53 q54 q58 q60 q62 q64 q66
+    q67 q68) table recall@k rose from 0.49 to 0.61, and for the 6 join questions from 0.14 to 0.39. The model
+    step of that run all failed on the Copilot utility-model rate limit; rerun it when the quota resets.
+  - Through 9Router only `gh/gpt-4.1` and `gh/gpt-4o` work (gpt-6-luna, gpt-5.6-luna, hawk-*, mai-code-* are
+    model_not_supported; the oc/* and mmf/* providers fail inside 9Router) on this Copilot plan (others: model_not_supported;
     `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read). The server cannot reach the
     laptop's localhost router.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
