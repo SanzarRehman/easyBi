@@ -29,7 +29,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class AiChannelTester {
 
-    static final AiPrompt PING = new AiPrompt("This is a connection test. Reply with the single word OK.",
+    static final AiPrompt PING = new AiPrompt(
+            "This is a connection test. Reply with the JSON object {\"ok\": true} and nothing else.",
             List.of(AiPrompt.AiMessage.user("ping")), null, null);
 
     private final AiChannelRegistry registry;

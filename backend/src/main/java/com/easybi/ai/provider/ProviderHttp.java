@@ -61,7 +61,7 @@ final class ProviderHttp {
                             throw forStatus(status).withProviderStatus(status);
                         }
                         try {
-                            return json.readTree(text);
+                            return json.readTree(withoutStreamEnd(text));
                         } catch (JacksonException e) {
                             log.warn("AI provider answered with non-JSON content: {}", sanitize(text));
                             throw AiException.providerFailed();
@@ -73,6 +73,17 @@ final class ProviderHttp {
             throw mapped;
         }
     }
+
+    /**
+     * Some OpenAI-compatible routers end even a non-streamed answer with the stream terminator
+     * ({@code data: [DONE]}) after the JSON body; that line is dropped so the body still reads as JSON.
+     */
+    static String withoutStreamEnd(String text) {
+        return STREAM_END.matcher(text).replaceFirst("");
+    }
+
+    private static final java.util.regex.Pattern STREAM_END =
+            java.util.regex.Pattern.compile("\\s*data:\\s*\\[DONE\\]\\s*\\z");
 
     static AiException forStatus(int status) {
         if (status == 401 || status == 403) {

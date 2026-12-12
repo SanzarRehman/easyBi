@@ -212,4 +212,14 @@ class OpenAiCompatibleProviderTest {
         assertThat(ProviderHttp.forIoFailure(new java.io.IOException("io")).reason())
                 .isEqualTo("PROVIDER_UNREACHABLE");
     }
+
+    @Test
+    void aStreamTerminatorAfterTheJsonBodyIsIgnored() {
+        // Some routers (e.g. 9Router) append "data: [DONE]" to a non-streamed answer.
+        stub.enqueue(Reply.ok(StubAiServer.chat("{\"a\":\"b\"}") + "\ndata: [DONE]\n"));
+        AiCompletion completion = provider(AiProviderType.OPENAI_COMPATIBLE, null, null, null, 5).complete(PROMPT);
+        assertThat(completion.text()).isEqualTo("{\"a\":\"b\"}");
+        assertThat(ProviderHttp.withoutStreamEnd("{}")).isEqualTo("{}");
+        assertThat(ProviderHttp.withoutStreamEnd("{\"x\":\"data: [DONE]\"}")).isEqualTo("{\"x\":\"data: [DONE]\"}");
+    }
 }
