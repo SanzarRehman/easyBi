@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
@@ -224,7 +225,8 @@ public class EvalRunService {
         audit.record(p.user().username(), "AI_EVAL_RUN_FINISHED", "AI_EVAL_RUN", p.runId(),
                 "FAILED".equals(status) ? AuditService.Outcome.FAILURE : AuditService.Outcome.SUCCESS,
                 Map.of("status", status, "questions", results.size(),
-                        "meanDefinitionScore", metrics.getOrDefault("meanDefinitionScore", 0)));
+                        // null when no question was answered (Map.of refuses nulls)
+                        "meanDefinitionScore", Objects.requireNonNullElse(metrics.get("meanDefinitionScore"), 0)));
     }
 
     /** Asks one question and scores the answer. Provider configuration failures propagate (they end the run). */

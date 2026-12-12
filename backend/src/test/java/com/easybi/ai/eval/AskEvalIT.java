@@ -299,5 +299,25 @@ class AskEvalIT extends AiIntegrationTest {
         assertThat(run.get("lastError").asString()).startsWith("Stopped: ").doesNotContain("stub-key-123");
         assertThat(run.get("results")).isEmpty();
         assertThat(run.get("metrics").get("questions").asInt()).isZero();
+        // A run stopped before any answer has no mean score; it is still audited as a failure.
+        assertThat(finishedAudit(run.get("id").asLong())).isEqualTo("FAILURE");
+    }
+
+    /** The outcome of the run's AI_EVAL_RUN_FINISHED event, waiting briefly: it is written after the status. */
+    private String finishedAudit(long runId) {
+        for (int i = 0; i < 50; i++) {
+            List<String> outcome = platform.sql("select outcome from audit_event where action = 'AI_EVAL_RUN_FINISHED'"
+                    + " and object_id = ?").param(String.valueOf(runId)).query(String.class).list();
+            if (!outcome.isEmpty()) {
+                return outcome.getFirst();
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return null;
     }
 }

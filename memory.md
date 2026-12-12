@@ -242,8 +242,15 @@ over the BRD.
     1,651 objects built in 4.5 min; Ask is HYBRID. On 12 hard questions (q49 q50 q52 q53 q54 q58 q60 q62 q64 q66
     q67 q68) table recall@k rose from 0.49 to 0.61, and for the 6 join questions from 0.14 to 0.39. The model
     step of that run all failed on the Copilot utility-model rate limit; rerun it when the quota resets.
-  - Through 9Router only `gh/gpt-4.1` and `gh/gpt-4o` work (gpt-6-luna, gpt-5.6-luna, hawk-*, mai-code-* are
-    model_not_supported; the oc/* and mmf/* providers fail inside 9Router);
+  - **Stronger models (2026-12-12, after the owner enabled them on Copilot):** gh/gpt-6.1-terra,
+    gh/claude-sonnet-5.5, gh/gemini-4-hydrogen, gh/grok-4.7, gh/gpt-6-luna and others now answer. Reasoning
+    models reject `temperature`: set temperature `omit`, token limit MAX_COMPLETION_TOKENS, max output 16000.
+    Same 12 hard questions, HYBRID with bge-m3: **gpt-6.1-terra** 12/12 answered, 100% ran, table recall 0.76,
+    definition score 0.65, exact 33%, about 20 s per question; **claude-sonnet-5.5** 12/12, 100% ran, table
+    recall 0.82, definition 0.61, exact 33%, about 12 s. (gpt-4.1 keyword-only on these: 0.25 definition, half
+    unanswered.) Weakest still: multi-hop joins (q49, q50, q52) and q62; retrieval recall@k on q52 and q66 is 0.
+    Local dev now runs gh/gpt-6.1-terra. Earlier (before the plan change) only gpt-4.1 and gpt-4o worked; the
+    oc/* and mmf/* providers fail inside 9Router;
     `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read. The server cannot reach the
     laptop's localhost router.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
