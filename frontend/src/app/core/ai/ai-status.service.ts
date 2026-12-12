@@ -60,6 +60,12 @@ export class AiStatusService {
     return this.pending;
   }
 
+  /** Asks again (after an administrator changed the AI settings); resolves to "disabled" on any error. */
+  refresh(): Promise<AiStatus> {
+    this.pending = null;
+    return this.load();
+  }
+
   channel(name: AiChannelName): AiChannelStatus | null {
     return channelOf(this.state(), name);
   }

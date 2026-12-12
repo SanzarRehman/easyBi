@@ -5,11 +5,11 @@ import { ApiError } from '@core/http/api-error';
 export const REASON_TEXT: Readonly<Record<EmbeddingReason, { title: string; text: string }>> = {
   AI_DISABLED: {
     title: 'The AI model for metadata is off',
-    text: 'Embeddings run on the metadata AI channel. An administrator of the EasyBI server sets EASYBI_AI_METADATA_ENABLED and the EASYBI_AI_METADATA_* settings (or, with that blank, EASYBI_AI_ENABLED and the EASYBI_AI_* settings) and restarts the API.',
+    text: 'Embeddings run on the metadata AI channel. A platform administrator turns it on under Admin → AI settings (or in the server environment: EASYBI_AI_METADATA_* settings, or with EASYBI_AI_METADATA_ENABLED blank, EASYBI_AI_ENABLED and the EASYBI_AI_* settings).',
   },
   NO_EMBEDDING_MODEL: {
     title: 'No embedding model is configured',
-    text: 'Set EASYBI_AI_METADATA_EMBEDDING_MODEL or EASYBI_AI_EMBEDDING_MODEL (for example text-embedding-3-small, gemini-embedding-2 or a local nomic-embed-text), restart the API, then rebuild.',
+    text: 'Set an embedding model under Admin → AI settings, or EASYBI_AI_METADATA_EMBEDDING_MODEL or EASYBI_AI_EMBEDDING_MODEL in the environment (for example text-embedding-3-small, gemini-embedding-2 or a local nomic-embed-text), then rebuild.',
   },
   PROVIDER_UNSUPPORTED: {
     title: 'The provider has no embeddings',

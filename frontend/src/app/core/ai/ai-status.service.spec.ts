@@ -62,6 +62,20 @@ describe('AiStatusService', () => {
     expect(ai.has('ASK')).toBeTrue();
   });
 
+  it('asks again on refresh, after the AI settings changed', async () => {
+    let answer: AiStatus = AI_DISABLED;
+    const ai = setup(() => of(answer));
+    TestBed.flushEffects();
+    await ai.load();
+    expect(ai.enabled()).toBeFalse();
+    answer = ON;
+    await ai.load();
+    expect(status).toHaveBeenCalledTimes(1);
+    await ai.refresh();
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(ai.canAsk()).toBeTrue();
+  });
+
   it('is disabled on 404, 503 or any error', async () => {
     const ai = setup(() => throwError(() => new ApiError(503, 'AI assistant is not configured')));
     expect(await ai.load()).toEqual(AI_DISABLED);

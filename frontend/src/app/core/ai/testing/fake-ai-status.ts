@@ -20,6 +20,7 @@ export function fakeAiStatus(features: AiFeature[] = [], channels?: AiChannelSta
     channel: (name: AiChannelName) => channelOf(state(), name),
     has,
     load: () => Promise.resolve(state() ?? statusOf([])),
+    refresh: () => Promise.resolve(state() ?? statusOf([])),
     set: (next: AiFeature[]) => state.set(statusOf(next)),
   };
 }

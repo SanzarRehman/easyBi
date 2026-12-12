@@ -2,6 +2,7 @@ import { Role } from '../api/models';
 import {
   ACCESS_ADMINS,
   AI_ADMINS,
+  AI_SETTINGS_ADMINS,
   AI_DESCRIPTION_ADMINS,
   CATALOG_READERS,
   CONNECTION_ADMINS,
@@ -55,6 +56,7 @@ export interface VisibleRailItem extends RailItem {
 export const ADMIN_LINKS: readonly NavLink[] = [
   { label: 'Users', icon: 'users', link: '/admin/users', roles: USER_ADMINS },
   { label: 'Data access', icon: 'shield', link: '/admin/access', roles: ACCESS_ADMINS },
+  { label: 'AI settings', icon: 'settings', link: '/admin/ai-settings', roles: AI_SETTINGS_ADMINS },
   { label: 'AI descriptions', icon: 'sparkles', link: '/admin/ai-descriptions', roles: AI_DESCRIPTION_ADMINS },
   { label: 'Search & embeddings', icon: 'search', link: '/admin/ai-search', roles: AI_ADMINS },
   { label: 'Accuracy', icon: 'check-check', link: '/admin/ai-accuracy', roles: AI_ADMINS },

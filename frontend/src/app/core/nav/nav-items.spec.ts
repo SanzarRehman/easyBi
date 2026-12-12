@@ -34,13 +34,14 @@ describe('railFor', () => {
     const admin = rail(['PLATFORM_ADMIN']).find((i) => i.id === 'admin')!;
     expect(admin.link).toBe('/admin/users');
     expect(admin.zone).toBe('bottom');
-    expect(admin.children.map((c) => c.label)).toEqual(['Users', 'Data access', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
+    expect(admin.children.map((c) => c.label)).toEqual(['Users', 'Data access', 'AI settings', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
   });
 
   it('data admins get Admin opening Data access (no Users page)', () => {
     const admin = rail(['DATA_ADMIN']).find((i) => i.id === 'admin')!;
     expect(admin.link).toBe('/admin/access');
     expect(admin.children.map((c) => c.label)).toEqual(['Data access', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
+    expect(admin.children.some((c) => c.link === '/admin/ai-settings')).toBeFalse();
     expect(admin.children.find((c) => c.label === 'Accuracy')!.link).toBe('/admin/ai-accuracy');
   });
 
