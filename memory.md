@@ -121,8 +121,9 @@ over the BRD.
   `EASYBI_SOURCE_*` in `deploy/.env`.
 - **Images are built without tests.** Run the tests before deploying.
 
-- **Deployed state (2026-12-12):** the server runs `main` @ 3e69621: waves 6 and 7, Neo4j, the security fixes,
-  the FULL/CROSS/range joins (Flyway V25), the `easybi_reader` data-store account and the Keycloak CSS fix.
+- **Deployed state (2026-12-12, morning):** the server runs `main` @ e6232f4: waves 6 and 7, Neo4j, the security
+  fixes, FULL/CROSS/range joins, the `easybi_reader` account, the Keycloak CSS fix, two AI channels, Ask
+  clarification, the look-back fix and Admin → AI settings (Flyway V27). AI is still off on both channels.
   - Ten extra admin test users, `user.test1` to `user.test10` (PLATFORM_ADMIN + DATA_ADMIN), exist in the server's
     Keycloak only (not in the realm file). The owner chose their password; it is not recorded here.
   - Sign-in through Keycloak works end to end. Neo4j is healthy and the graph syncs.
