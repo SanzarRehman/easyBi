@@ -246,7 +246,7 @@ public class CatalogQueryService {
                         select t.id, s.name as schema_name, t.name, t.object_type, t.db_comment, t.ai_description,
                                t.ai_status, t.row_estimate, t.column_count, dc.id as connection_id,
                                dc.name as connection_name, dc.type as connection_type,
-                               ts_rank(t.search_vector, q) * 2 + similarity(t.name, :name) * 3
+                               ts_rank_cd(t.search_vector, q) * 2 + similarity(t.name, :name) * 3
                                    + word_similarity(:name, t.name)
                                    + case when lower(t.name) = :name then 5 else 0 end as score
                         from bi_table t
