@@ -243,7 +243,7 @@ over the BRD.
     q67 q68) table recall@k rose from 0.49 to 0.61, and for the 6 join questions from 0.14 to 0.39. The model
     step of that run all failed on the Copilot utility-model rate limit; rerun it when the quota resets.
   - Through 9Router only `gh/gpt-4.1` and `gh/gpt-4o` work (gpt-6-luna, gpt-5.6-luna, hawk-*, mai-code-* are
-    model_not_supported; the oc/* and mmf/* providers fail inside 9Router) on this Copilot plan (others: model_not_supported;
+    model_not_supported; the oc/* and mmf/* providers fail inside 9Router);
     `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read). The server cannot reach the
     laptop's localhost router.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
