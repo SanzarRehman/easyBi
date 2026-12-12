@@ -24,9 +24,22 @@ public class GlossaryLookup {
                          String field, String label) {
     }
 
+    /**
+     * What the ontology says about a term: its kind, and for metrics and filters the rule (in the formula language,
+     * over the columns of {@code table}), plus its relations to other approved terms as phrases.
+     */
+    public record Semantics(String kind, Long tableId, String table, String expression, String filter, String unit,
+                            List<String> related) {
+    }
+
     /** An approved term found in a text, with what matched ({@code matched}: its name or a synonym). */
     public record MatchedTerm(long id, String key, String name, String definition, String matched,
-                              List<String> synonyms, List<Target> targets) {
+                              List<String> synonyms, List<Target> targets, Semantics semantics) {
+
+        public MatchedTerm(long id, String key, String name, String definition, String matched,
+                           List<String> synonyms, List<Target> targets) {
+            this(id, key, name, definition, matched, synonyms, targets, null);
+        }
     }
 
     /**
@@ -49,6 +62,7 @@ public class GlossaryLookup {
 
     static final int MAX_TARGETS_IN_PROMPT = 10;
     static final int MAX_SYNONYMS_IN_PROMPT = 10;
+    static final int MAX_RELATED_IN_PROMPT = 8;
 
     private final JdbcClient jdbc;
     private final GlossaryProperties.Ask ask;
@@ -140,6 +154,7 @@ public class GlossaryLookup {
                         targets.computeIfAbsent(rs.getLong("term_id"), k -> new ArrayList<>()).add(target);
                     }
                 });
+        Map<Long, Semantics> semantics = semantics(matched.keySet());
         Map<Long, MatchedTerm> byId = new HashMap<>();
         jdbc.sql("select id, key, name, definition from glossary_term where id in (:ids)")
                 .param("ids", matched.keySet())
@@ -147,7 +162,7 @@ public class GlossaryLookup {
                     long id = rs.getLong("id");
                     byId.put(id, new MatchedTerm(id, rs.getString("key"), rs.getString("name"),
                             rs.getString("definition"), matched.get(id), List.copyOf(synonyms.getOrDefault(id,
-                            List.of())), List.copyOf(targets.getOrDefault(id, List.of()))));
+                            List.of())), List.copyOf(targets.getOrDefault(id, List.of())), semantics.get(id)));
                 });
         List<MatchedTerm> result = new ArrayList<>();
         matched.keySet().forEach(id -> {
@@ -156,6 +171,52 @@ public class GlossaryLookup {
             }
         });
         return result;
+    }
+
+    /** Kinds, rules (on active tables) and relations to other approved terms ("Task PART_OF Process"). */
+    private Map<Long, Semantics> semantics(java.util.Collection<Long> ids) {
+        Map<Long, List<String>> related = new HashMap<>();
+        jdbc.sql("""
+                        select r.from_term_id, r.to_term_id, f.name as from_name, t.name as to_name, r.relation
+                        from glossary_term_relation r
+                        join glossary_term f on f.id = r.from_term_id and f.status = 'APPROVED'
+                        join glossary_term t on t.id = r.to_term_id and t.status = 'APPROVED'
+                        where r.from_term_id in (:ids) or r.to_term_id in (:ids)
+                        order by r.id""")
+                .param("ids", ids)
+                .query(rs -> {
+                    String phrase = rs.getString("from_name") + " " + rs.getString("relation") + " "
+                            + rs.getString("to_name");
+                    for (String side : List.of("from_term_id", "to_term_id")) {
+                        long id = rs.getLong(side);
+                        if (ids.contains(id)) {
+                            List<String> list = related.computeIfAbsent(id, k -> new ArrayList<>());
+                            if (list.size() < MAX_RELATED_IN_PROMPT && !list.contains(phrase)) {
+                                list.add(phrase);
+                            }
+                        }
+                    }
+                });
+        Map<Long, Semantics> out = new HashMap<>();
+        jdbc.sql("""
+                        select r.term_id, r.kind, r.expression, r.filter, r.unit, tb.id as table_id,
+                               s.name || '.' || tb.name as table_label
+                        from glossary_term_rule r
+                        left join bi_table tb on tb.id = r.table_id and tb.status = 'ACTIVE'
+                        left join bi_schema s on s.id = tb.schema_id
+                        where r.term_id in (:ids)""")
+                .param("ids", ids)
+                .query(rs -> {
+                    long id = rs.getLong("term_id");
+                    boolean computed = rs.getString("table_label") != null;
+                    out.put(id, new Semantics(rs.getString("kind"), computed ? rs.getLong("table_id") : null,
+                            rs.getString("table_label"), computed ? rs.getString("expression") : null,
+                            computed ? rs.getString("filter") : null, rs.getString("unit"),
+                            List.copyOf(related.getOrDefault(id, List.of()))));
+                });
+        related.forEach((id, phrases) -> out.putIfAbsent(id, new Semantics(null, null, null, null, null, null,
+                List.copyOf(phrases))));
+        return out;
     }
 
     /** Glossary hints for an Ask question; {@link AskHints#NONE} when no approved term occurs in it. */
@@ -168,6 +229,9 @@ public class GlossaryLookup {
         Map<Long, Set<String>> columns = new HashMap<>();
         Set<Long> datasets = new LinkedHashSet<>();
         for (MatchedTerm term : terms) {
+            if (term.semantics() != null && term.semantics().tableId() != null) {
+                tables.add(term.semantics().tableId());
+            }
             for (Target t : term.targets()) {
                 switch (t.type()) {
                     case TABLE -> tables.add(t.tableId());
@@ -200,6 +264,29 @@ public class GlossaryLookup {
             List<String> mapped = term.targets().stream().map(Target::label).limit(MAX_TARGETS_IN_PROMPT).toList();
             if (!mapped.isEmpty()) {
                 entry.put("mappedTo", mapped);
+            }
+            Semantics sem = term.semantics();
+            if (sem != null) {
+                if (sem.kind() != null) {
+                    entry.put("kind", sem.kind());
+                }
+                if (sem.expression() != null) {
+                    Map<String, Object> rule = new LinkedHashMap<>();
+                    rule.put("table", sem.table());
+                    rule.put("METRIC".equals(sem.kind()) ? "measure" : "condition", sem.expression());
+                    if (sem.filter() != null) {
+                        rule.put("onlyRowsWhere", sem.filter());
+                    }
+                    if (sem.unit() != null) {
+                        rule.put("unit", sem.unit());
+                    }
+                    entry.put("rule", rule);
+                } else if (sem.table() != null) {
+                    entry.put("mainTable", sem.table());
+                }
+                if (!sem.related().isEmpty()) {
+                    entry.put("related", sem.related());
+                }
             }
             int size = entry.toString().length();
             if (used + size > ask.maxContextChars()) {

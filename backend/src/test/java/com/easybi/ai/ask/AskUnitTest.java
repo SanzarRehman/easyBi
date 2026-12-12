@@ -157,7 +157,7 @@ class AskUnitTest {
     void theQuerySchemaTeachesTheNewConstructs() {
         String schema = json.writeValueAsString(AskPrompts.QUERY_SCHEMA);
         assertThat(schema).contains("calculatedFields", "having", "topN", "modifier", "PERCENT_OF_TOTAL", "BOTTOM");
-        assertThat(AskService.PROMPT_VERSION).isEqualTo(AskPrompts.VERSION).isEqualTo("ask-3");
+        assertThat(AskService.PROMPT_VERSION).isEqualTo(AskPrompts.VERSION).isEqualTo("ask-4");
         assertThat(AskPrompts.datasetSystem(java.time.LocalDate.of(2026, 1, 2)))
                 .contains("topN").contains("having").contains("__");
     }

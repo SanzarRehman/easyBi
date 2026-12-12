@@ -30,8 +30,9 @@ final class AskPrompts {
     /**
      * Version of the Ask prompts and answer schemas, recorded with every eval run. Change it whenever a prompt or
      * schema changes. 2: calculated fields, measure modifiers, HAVING and top N; repairs quote the errors[] list.
+     * 3: catalog notes (kinds, roles, code meanings). 4: glossary kinds, metric and filter rules, term relations.
      */
-    static final String VERSION = "ask-3";
+    static final String VERSION = "ask-4";
 
     /** Operators a HAVING condition accepts. */
     static final List<String> HAVING_OPERATORS = List.of("EQ", "NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN",
@@ -279,7 +280,16 @@ final class AskPrompts {
         }
         return "The glossary block has the approved business definitions of terms used in the question. Read the "
                 + "question with these meanings; the tables, columns and datasets a term is mapped to (mappedTo) "
-                + "are the preferred source for it; candidate columns mapped to one are marked glossaryTerm.\n" + PromptData.block("glossary", terms, json) + "\n\n";
+                + "are the preferred source for it; candidate columns mapped to one are marked glossaryTerm. "
+                + "A term's \"kind\" says what it names: CONCEPT (a business thing; \"mainTable\" holds one row "
+                + "per thing), ATTRIBUTE (a property of a concept), METRIC or FILTER. A METRIC or FILTER with a "
+                + "\"rule\" is defined exactly, in the formula language over the columns of rule.table: when the "
+                + "question uses the term, compute it that way and no other. For a METRIC use rule.measure as an "
+                + "aggregate calculated field (aggregation NONE) and add rule.onlyRowsWhere as a filter (or inside "
+                + "the formula with IF/CASE when other measures must not be filtered); for a FILTER add "
+                + "rule.condition as a row-level calculated field and filter on it being true. Write the columns "
+                + "with the field names of your query. \"related\" lists how the term relates to others "
+                + "(HAS, PART_OF, IS_A, ATTRIBUTE_OF, MEASURES, RELATED_TO).\n" + PromptData.block("glossary", terms, json) + "\n\n";
     }
 
     // ---- schema helpers ---------------------------------------------------------------------------------------

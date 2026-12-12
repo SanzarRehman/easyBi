@@ -922,6 +922,43 @@ shape.
   synonyms and the names of mapped objects. It never sends data values. It is rate-limited and audited like the
   other AI features.
 
+### Ontology: what a term means
+
+A term can carry a **rule** that says what kind of thing it names and, for numbers and conditions, how to compute
+it. Terms can also be linked to each other. Both are optional; a term without them works as before.
+
+- **Kinds.**
+  - `CONCEPT`: a thing, such as Customer. The table is optional (its main table).
+  - `ATTRIBUTE`: a property of a thing, such as Region. The table is optional.
+  - `METRIC`: a number computed over rows. It needs a table and an aggregate formula, such as `SUM([total_amount])`.
+    It can also have a row filter (`[status] = 'COMPLETED'`) and a unit.
+  - `FILTER`: a condition on each row, such as `[status] = 'OPEN'`. It needs a table.
+- **Formulas** use the report formula language, with the table's columns as fields. They are compiled when saved
+  (nothing runs): `400` when a metric does not aggregate, or a filter is not a true/false condition on each row.
+- **Relations** are `HAS`, `PART_OF`, `IS_A`, `ATTRIBUTE_OF`, `MEASURES` and `RELATED_TO`, from one term to
+  another. Self-links and duplicates are refused.
+- **Ask.** For an approved matching term, the `glossary` block entry also carries `kind`, plus either
+  `rule: {table, measure | condition, onlyRowsWhere?, unit?}` (metric and filter) or `mainTable` (concept and
+  attribute), plus `related` (up to 8 phrases such as "Order HAS Order line"). The rule's table becomes a
+  candidate table. The model writes the formula into the structured query; the compiler still checks it and
+  applies security.
+- **Graph.** The `glossary` partition projects approved terms (`BusinessTerm`, property `type` = the kind or
+  `TERM`) and their domains (`BusinessDomain`), with the edges `BELONGS_TO_DOMAIN`, `COMPUTED_ON` (term → table),
+  `HAS_BUSINESS_TERM` (mapped table or column → term) and one edge per relation. It refreshes within
+  `easybi.graph.content-poll-millis` of a change.
+
+| Method and path | Who | Body | Returns |
+|---|---|---|---|
+| `GET /api/glossary/terms/{id}/ontology` | readers | | `{termId, rule, relations}`; `rule` is `null` when none is set |
+| `PUT /api/glossary/terms/{id}/rule` | stewards | `{"kind", "tableId"?, "expression"?, "filter"?, "unit"?}` | `{termId, kind, tableId, table, expression, filter, unit, updatedBy, updatedAt}` |
+| `DELETE /api/glossary/terms/{id}/rule` | stewards | | `204`; `404` when there is no rule |
+| `POST /api/glossary/rules/check` | stewards | the same body as `PUT …/rule` | `{ok, message, type}`; nothing is saved |
+| `POST /api/glossary/terms/{id}/relations` | stewards | `{"toTermId", "relation"}` | `201` with `{id, relation, direction, termId, termKey, termName, termStatus}` |
+| `DELETE /api/glossary/relations/{relationId}` | stewards | | `204` |
+
+Rule and relation changes are audited (`GLOSSARY_TERM_RULE_SAVED`, `GLOSSARY_TERM_RULE_REMOVED`,
+`GLOSSARY_TERM_RELATED`, `GLOSSARY_TERM_UNRELATED`). In the app, the term page has a **Meaning** tab.
+
 ### Properties
 
 | Property | Environment variable | Default | Meaning |
@@ -1285,6 +1322,9 @@ longer exist.
 | `USED_BY_REPORT` | Dataset → report (latest and published versions). |
 | `CONTAINS_VISUAL` | Dashboard → report. |
 | `DEPENDS_ON` | Dashboard → dataset. |
+
+The glossary adds `BusinessTerm` and `BusinessDomain` nodes (uids `term:<key>`, `domain:<key>`); see
+"Ontology: what a term means".
 
 Other features add partitions through the `GraphContributor` SPI (`com.easybi.graph.sync`), a bean that returns
 nodes and edges for its own partition name.

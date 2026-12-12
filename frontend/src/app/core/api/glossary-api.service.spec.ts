@@ -118,4 +118,25 @@ describe('GlossaryApi', () => {
     expect(req.request.context.get(SILENT_ERRORS)).toBeTrue();
     req.flush({});
   });
+
+  it('reads and writes the ontology of a term', () => {
+    api.ontology(7).subscribe();
+    expect(expectRequest('GET', '/api/glossary/terms/7/ontology').request.context.get(SILENT_ERRORS)).toBeTrue();
+    const rule = { kind: 'METRIC' as const, tableId: 3, expression: 'sum([total])', filter: null, unit: 'USD' };
+    api.saveRule(7, rule, { silent: true }).subscribe();
+    const put = expectRequest('PUT', '/api/glossary/terms/7/rule');
+    expect(put.request.body).toEqual(rule);
+    expect(put.request.context.get(SILENT_ERRORS)).toBeTrue();
+    api.deleteRule(7).subscribe();
+    expectRequest('DELETE', '/api/glossary/terms/7/rule');
+    api.checkRule(rule).subscribe();
+    const check = expectRequest('POST', '/api/glossary/rules/check');
+    expect(check.request.body).toEqual(rule);
+    expect(check.request.context.get(SILENT_ERRORS)).toBeTrue();
+    api.relate(7, 9, 'HAS').subscribe();
+    expect(expectRequest('POST', '/api/glossary/terms/7/relations').request.body).toEqual({ toTermId: 9, relation: 'HAS' });
+    api.unrelate(4).subscribe();
+    expectRequest('DELETE', '/api/glossary/relations/4');
+    backend.match(() => true).forEach((r) => r.flush({}));
+  });
 });

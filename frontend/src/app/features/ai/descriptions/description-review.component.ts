@@ -41,7 +41,7 @@ export class DescriptionReviewComponent {
   protected readonly tableText = signal('');
   protected readonly columnTexts = signal<Record<string, string>>({});
   protected readonly tableExtras = signal<TableExtras>({});
-  protected readonly columnExtras = signal<Record<string, ColumnExtras>>({});
+  protected readonly columnExtras = signal<Partial<Record<string, ColumnExtras>>>({});
   protected readonly kinds = TABLE_KINDS;
   protected readonly roles = COLUMN_ROLES;
   protected readonly hasCodes = hasCodes;

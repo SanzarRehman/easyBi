@@ -1,0 +1,199 @@
+@if (ontology.error(); as error) {
+  <eb-error-state [error]="error" title="Could not load the meaning" (retry)="ontology.reload()" />
+} @else if (!ontology.value()) {
+  <eb-skeleton [rows]="4" />
+} @else {
+  <div class="eb-stack">
+    <section class="card" aria-labelledby="meaning-heading" data-test="meaning">
+      <div class="section-head">
+        <h2 id="meaning-heading">How Ask reads “{{ termName() }}”</h2>
+        @if (canEdit() && !editing()) {
+          <button type="button" class="eb-btn eb-btn--sm" (click)="edit()" [disabled]="busy()" data-test="edit-rule">
+            <eb-icon name="edit" [size]="14" /> {{ rule() ? 'Edit' : 'Set the meaning' }}
+          </button>
+        }
+      </div>
+
+      @if (editing()) {
+        <form class="rule-form" (submit)="$event.preventDefault(); save()" data-test="rule-form">
+          <fieldset class="kinds">
+            <legend class="eb-field__label">The term names</legend>
+            @for (k of kinds; track k) {
+              <label class="kind" [class.is-on]="kind() === k">
+                <input type="radio" name="kind" [value]="k" [checked]="kind() === k" (change)="setKind(k)" [attr.data-kind]="k" />
+                <span class="kind__label">{{ kindMeta[k].label }}</span>
+                <span class="eb-subtle small">{{ kindMeta[k].hint }}</span>
+              </label>
+            }
+          </fieldset>
+
+          <div class="eb-field picker">
+            <label for="rule-table">Table @if (!formula()) {<span class="eb-subtle">(optional)</span>}</label>
+            @if (table(); as t) {
+              <div class="chosen" data-test="chosen-table">
+                <eb-icon name="table" [size]="14" /> <span class="eb-mono">{{ t.label }}</span>
+                <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="chooseTable(null)" aria-label="Choose another table"><eb-icon name="x" [size]="12" /></button>
+              </div>
+            } @else {
+              <input id="rule-table" class="eb-input" placeholder="Search tables" autocomplete="off" (input)="searchTables($any($event.target).value)" data-test="table-search" />
+              @if (tableOptions().length) {
+                <ul role="listbox" class="options" aria-label="Tables">
+                  @for (o of tableOptions(); track o.id) {
+                    <li role="option" [attr.aria-selected]="false">
+                      <button type="button" (click)="chooseTable(o)" data-test="table-option"><span class="eb-mono">{{ o.label }}</span> <span class="eb-subtle small">{{ o.detail }}</span></button>
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          </div>
+
+          @if (formula()) {
+            <div class="eb-field">
+              <label for="rule-expression">{{ kind() === 'METRIC' ? 'Formula' : 'Condition' }}</label>
+              <textarea id="rule-expression" class="eb-textarea eb-mono" rows="3" maxlength="4000" [value]="expression()" (input)="expression.set($any($event.target).value); check.set(null)" data-test="expression"></textarea>
+              <span class="eb-field__hint">Columns in brackets, for example {{ kindMeta[kind()].example }}</span>
+            </div>
+          }
+          @if (kind() === 'METRIC') {
+            <div class="metric-extras">
+              <div class="eb-field">
+                <label for="rule-filter">Only rows where <span class="eb-subtle">(optional)</span></label>
+                <input id="rule-filter" class="eb-input eb-mono" maxlength="4000" [value]="filter()" (input)="filter.set($any($event.target).value); check.set(null)" data-test="filter" />
+              </div>
+              <div class="eb-field unit">
+                <label for="rule-unit">Unit <span class="eb-subtle">(optional)</span></label>
+                <input id="rule-unit" class="eb-input" maxlength="40" placeholder="USD, minutes, %" [value]="unit()" (input)="unit.set($any($event.target).value)" data-test="unit" />
+              </div>
+            </div>
+          }
+
+          @if (check(); as c) {
+            <p class="check" [class.is-ok]="c.ok" [class.is-bad]="!c.ok" role="status" data-test="check">
+              <eb-icon [name]="c.ok ? 'check' : 'alert'" [size]="14" /> {{ c.message }}
+            </p>
+          }
+          @if (error(); as e) {
+            <p class="eb-field__error" role="alert" data-test="rule-error">{{ e }}</p>
+          }
+
+          <div class="form-actions">
+            @if (rule()) {
+              <button type="button" class="eb-btn eb-btn--danger-ghost" (click)="removeRule()" [disabled]="busy()" data-test="remove-rule">Remove</button>
+            }
+            <span class="eb-spacer"></span>
+            <button type="button" class="eb-btn" (click)="cancel()" [disabled]="busy()">Cancel</button>
+            @if (formula()) {
+              <button type="button" class="eb-btn" (click)="runCheck()" [disabled]="busy()" data-test="check-rule">Check</button>
+            }
+            <button type="submit" class="eb-btn eb-btn--primary" [disabled]="busy()" data-test="save-rule">Save</button>
+          </div>
+        </form>
+      } @else if (rule()) {
+        @let r = rule()!;
+        <dl class="eb-dl rule" data-test="rule">
+          <dt>Kind</dt>
+          <dd><span class="eb-badge eb-badge--info">{{ kindMeta[r.kind].label }}</span></dd>
+          <dt>Table</dt>
+          <dd>
+            @if (r.tableId) {
+              <a class="eb-mono" [routerLink]="['/catalog/tables', r.tableId]">{{ r.table }}</a>
+            } @else {
+              —
+            }
+          </dd>
+          @if (r.expression) {
+            <dt>{{ r.kind === 'METRIC' ? 'Formula' : 'Condition' }}</dt>
+            <dd><code class="eb-mono formula">{{ r.expression }}</code></dd>
+          }
+          @if (r.filter) {
+            <dt>Only rows where</dt>
+            <dd><code class="eb-mono formula">{{ r.filter }}</code></dd>
+          }
+          @if (r.unit) {
+            <dt>Unit</dt>
+            <dd>{{ r.unit }}</dd>
+          }
+          @if (r.updatedAt) {
+            <dt>Updated</dt>
+            <dd>{{ r.updatedAt | ebAgo }} by {{ r.updatedBy }}</dd>
+          }
+        </dl>
+      } @else {
+        <p class="eb-subtle" data-test="no-rule">
+          No meaning set. Ask matches the term by its name, synonyms and mappings only.
+          @if (canEdit()) {
+            Say what it names, and for a metric or filter, how to compute it.
+          }
+        </p>
+      }
+    </section>
+
+    <section class="card" aria-labelledby="relations-heading">
+      <h2 id="relations-heading">Related terms</h2>
+      @if (outgoing().length || incoming().length) {
+        <ul role="list" class="relations">
+          @for (r of outgoing().concat(incoming()); track r.id) {
+            @let p = phrase(r, termName());
+            <li class="relation" data-test="relation">
+              <span [class.self]="r.direction === 'OUT'">{{ p.from }}</span>&ngsp;
+              <span class="verb">{{ p.verb }}</span>&ngsp;
+              @if (r.direction === 'OUT') {
+                <a [routerLink]="['/glossary/terms', r.termId]">{{ p.to }}</a>
+              } @else {
+                <span class="self">{{ p.to }}</span>
+              }
+              @if (r.direction === 'IN') {
+                <a class="eb-subtle small" [routerLink]="['/glossary/terms', r.termId]">open {{ r.termName }}</a>
+              }
+              @if (r.termStatus !== 'APPROVED') {
+                <span class="eb-badge" title="Only approved terms reach Ask and the graph">{{ r.termStatus.toLowerCase().replace('_', ' ') }}</span>
+              }
+              <span class="eb-spacer"></span>
+              @if (canEdit()) {
+                <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [disabled]="busy()" (click)="unrelate(r)" [attr.aria-label]="'Remove relation ' + p.from + ' ' + p.verb + ' ' + p.to">
+                  <eb-icon name="trash" [size]="14" />
+                </button>
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="eb-subtle" data-test="no-relations">No related terms.</p>
+      }
+
+      @if (canEdit()) {
+        <form class="relate" (submit)="$event.preventDefault(); relate()" data-test="relate-form">
+          <span class="self">{{ termName() }}</span>
+          <label class="eb-visually-hidden" for="relation-kind">Relation</label>
+          <select id="relation-kind" class="eb-select" (change)="setRelation($any($event.target).value)">
+            @for (k of relations; track k) {
+              <option [value]="k" [selected]="k === relation()">{{ relationLabels[k] }}</option>
+            }
+          </select>
+          <div class="picker">
+            @if (other(); as o) {
+              <div class="chosen" data-test="chosen-term">
+                {{ o.label }}
+                <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="chooseTerm(null)" aria-label="Choose another term"><eb-icon name="x" [size]="12" /></button>
+              </div>
+            } @else {
+              <label class="eb-visually-hidden" for="relation-term">Other term</label>
+              <input id="relation-term" class="eb-input" placeholder="Search terms" autocomplete="off" (input)="searchTerms($any($event.target).value)" data-test="term-search" />
+              @if (termOptions().length) {
+                <ul role="listbox" class="options" aria-label="Terms">
+                  @for (o of termOptions(); track o.id) {
+                    <li role="option" [attr.aria-selected]="false">
+                      <button type="button" (click)="chooseTerm(o)" data-test="term-option">{{ o.label }} <span class="eb-subtle small eb-mono">{{ o.detail }}</span></button>
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          </div>
+          <button type="submit" class="eb-btn" [disabled]="busy() || !other()" data-test="add-relation"><eb-icon name="plus" [size]="14" /> Add</button>
+        </form>
+      }
+    </section>
+  </div>
+}

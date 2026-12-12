@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed, fakeAsync, flush } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { CatalogApi } from '@core/api/catalog-api.service';
 import { GlossaryApi } from '@core/api/glossary-api.service';
 import { TermView } from '@core/api/glossary-models';
 import { Role } from '@core/api/models';
@@ -27,7 +28,7 @@ describe('TermDetailComponent', () => {
   let navigate: jasmine.Spy;
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<GlossaryApi>('GlossaryApi', ['term', 'domains', 'versions', 'addSynonym', 'removeSynonym', 'removeMapping', 'deleteTerm', 'discardRevision']);
+    api = jasmine.createSpyObj<GlossaryApi>('GlossaryApi', ['term', 'domains', 'versions', 'addSynonym', 'removeSynonym', 'removeMapping', 'deleteTerm', 'discardRevision', 'ontology']);
     api.domains.and.returnValue(of(DOMAINS));
     api.versions.and.returnValue(of([version(), version({ version: 2, changeType: 'SUBMITTED', status: 'IN_REVIEW', comment: null, author: 'sam' })]));
     dialogs = jasmine.createSpyObj<DialogService>('DialogService', ['open', 'confirm']);
@@ -41,6 +42,7 @@ describe('TermDetailComponent', () => {
       providers: [
         provideRouter([]),
         { provide: GlossaryApi, useValue: api },
+        { provide: CatalogApi, useValue: jasmine.createSpyObj<CatalogApi>('CatalogApi', ['search']) },
         { provide: AuthService, useValue: fakeAuth(roles) },
         { provide: DialogService, useValue: dialogs },
         { provide: ToastService, useValue: toast },
@@ -266,6 +268,14 @@ describe('TermDetailComponent', () => {
     expect(api.discardRevision).toHaveBeenCalledWith(7);
     expect(el.querySelector('[data-test="revision"]')).toBeNull();
     expect(toast.success).toHaveBeenCalledWith('Revision discarded.');
+  }));
+
+  it('shows the meaning tab with the ontology card, editable by stewards', fakeAsync(() => {
+    api.ontology.and.returnValue(of({ termId: 7, rule: null, relations: [] }));
+    render(term(), ['DATA_STEWARD'], 'meaning');
+    expect(api.ontology).toHaveBeenCalledWith(7);
+    expect(el.querySelector('eb-term-ontology [data-test="no-rule"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="edit-rule"]')).not.toBeNull();
   }));
 
   it('switches tabs through the URL and shows the history', fakeAsync(() => {

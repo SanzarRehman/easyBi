@@ -111,7 +111,7 @@ export function reviewAll(
   status: ReviewStatus,
   tableText: string | null,
   columnTexts: Record<string, string>,
-  columnExtras: Record<string, ColumnExtras> = {},
+  columnExtras: Partial<Record<string, ColumnExtras>> = {},
   tableExtras?: TableExtras,
 ): ReviewRequest | null {
   const pending = view.columns.filter((c) => c.aiStatus === 'SUGGESTED');

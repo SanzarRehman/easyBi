@@ -9,7 +9,13 @@ import {
   TargetType,
   TermCreateRequest,
   TermForObject,
+  TermOntology,
   TermQuery,
+  TermRelation,
+  TermRelationKind,
+  TermRule,
+  TermRuleCheck,
+  TermRuleRequest,
   TermSummary,
   TermUpdateRequest,
   TermVersion,
@@ -141,6 +147,33 @@ export class GlossaryApi {
   /** Terms mapped to a table (and its columns), a column, a dataset (and its fields) or a dataset field. */
   termsFor(type: TargetType, id: number, field?: string | null): Observable<TermForObject[]> {
     return this.http.get<TermForObject[]>(`${BASE}/mappings`, { params: params({ type, id, field }), context: readContext() });
+  }
+
+  // ---- Ontology: what a term is and how Ask computes it
+
+  ontology(id: number): Observable<TermOntology> {
+    return this.http.get<TermOntology>(`${BASE}/terms/${id}/ontology`, { context: readContext() });
+  }
+
+  saveRule(id: number, request: TermRuleRequest, options?: WriteOptions): Observable<TermRule> {
+    return this.http.put<TermRule>(`${BASE}/terms/${id}/rule`, request, { context: writeContext(options) });
+  }
+
+  deleteRule(id: number, options?: WriteOptions): Observable<void> {
+    return this.http.delete<void>(`${BASE}/terms/${id}/rule`, { context: writeContext(options) });
+  }
+
+  /** Validates a rule without saving it. Silent: the form shows the answer. */
+  checkRule(request: TermRuleRequest): Observable<TermRuleCheck> {
+    return this.http.post<TermRuleCheck>(`${BASE}/rules/check`, request, { context: readContext() });
+  }
+
+  relate(id: number, toTermId: number, relation: TermRelationKind, options?: WriteOptions): Observable<TermRelation> {
+    return this.http.post<TermRelation>(`${BASE}/terms/${id}/relations`, { toTermId, relation }, { context: writeContext(options) });
+  }
+
+  unrelate(relationId: number, options?: WriteOptions): Observable<void> {
+    return this.http.delete<void>(`${BASE}/relations/${relationId}`, { context: writeContext(options) });
   }
 
   private action(id: number, name: string, body: object, options?: WriteOptions): Observable<TermView> {

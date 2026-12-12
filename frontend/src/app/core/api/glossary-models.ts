@@ -225,3 +225,53 @@ export interface MatchedTerm {
   key: string;
   name: string;
 }
+
+/** What a term is in the ontology: a thing, a property of one, a number (metric) or a row condition (filter). */
+export type TermKind = 'CONCEPT' | 'ATTRIBUTE' | 'METRIC' | 'FILTER';
+export type TermRelationKind = 'HAS' | 'PART_OF' | 'IS_A' | 'ATTRIBUTE_OF' | 'MEASURES' | 'RELATED_TO';
+
+/** How Ask computes a term: its table, plus a formula for metrics (aggregate) and filters (row condition). */
+export interface TermRule {
+  termId: number;
+  kind: TermKind;
+  tableId: number | null;
+  /** "schema.table" */
+  table: string | null;
+  expression: string | null;
+  /** Metrics only: count only rows where this holds. */
+  filter: string | null;
+  unit: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface TermRuleRequest {
+  kind: TermKind;
+  tableId: number | null;
+  expression: string | null;
+  filter: string | null;
+  unit: string | null;
+}
+
+export interface TermRuleCheck {
+  ok: boolean;
+  message: string | null;
+  type: string | null;
+}
+
+/** A relation seen from one term: OUT ("this HAS Task") or IN ("Task PART_OF this"). */
+export interface TermRelation {
+  id: number;
+  relation: TermRelationKind;
+  direction: 'OUT' | 'IN';
+  termId: number;
+  termKey: string;
+  termName: string;
+  termStatus: TermStatus;
+}
+
+export interface TermOntology {
+  termId: number;
+  rule: TermRule | null;
+  relations: TermRelation[];
+}

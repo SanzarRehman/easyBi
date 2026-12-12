@@ -178,6 +178,28 @@ class GlossaryUnitTest {
     }
 
     @Test
+    void promptDataCarriesKindsMainTablesAndRelations() {
+        GlossaryLookup lookup = new GlossaryLookup(null, new GlossaryProperties(false,
+                new GlossaryProperties.Ask(5, 400, 4000)));
+        MatchedTerm concept = new MatchedTerm(1, "a", "Customer", "Who buys", "Customer", List.of(), List.of(),
+                new GlossaryLookup.Semantics("CONCEPT", 4L, "sales.customer", null, null, null,
+                        List.of("Customer HAS Order")));
+        MatchedTerm plain = new MatchedTerm(2, "b", "Region", "Where", "Region", List.of(), List.of(),
+                new GlossaryLookup.Semantics(null, null, null, null, null, null, List.of("Region ATTRIBUTE_OF X")));
+        MatchedTerm filter = new MatchedTerm(3, "c", "Open", "Not done", "Open", List.of(), List.of(),
+                new GlossaryLookup.Semantics("FILTER", 5L, "sales.sales_order", "[status] = 'OPEN'", null, null,
+                        List.of()));
+
+        List<Map<String, Object>> data = lookup.promptData(List.of(concept, plain, filter));
+        assertThat(data.get(0)).containsEntry("kind", "CONCEPT").containsEntry("mainTable", "sales.customer")
+                .containsEntry("related", List.of("Customer HAS Order")).doesNotContainKey("rule");
+        assertThat(data.get(1)).doesNotContainKeys("kind", "mainTable", "rule");
+        assertThat(data.get(2).get("rule")).isEqualTo(Map.of("table", "sales.sales_order",
+                "condition", "[status] = 'OPEN'"));
+        assertThat(data.get(2)).doesNotContainKey("related");
+    }
+
+    @Test
     void promptDataIsCappedPerDefinitionAndInTotal() {
         GlossaryLookup lookup = new GlossaryLookup(null, new GlossaryProperties(false,
                 new GlossaryProperties.Ask(5, 60, 200)));

@@ -192,6 +192,9 @@
             </aside>
           </div>
         }
+        @case ('meaning') {
+          <eb-term-ontology [termId]="t.id" [termName]="t.name" [canEdit]="canManage() && t.status !== 'DEPRECATED'" />
+        }
         @case ('mappings') {
           <section class="card" aria-labelledby="mappings-heading">
             <div class="section-head">

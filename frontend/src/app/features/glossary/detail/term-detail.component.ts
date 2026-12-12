@@ -34,13 +34,15 @@ import { MappingDialogComponent, MappingDialogData } from '../terms/mapping-dial
 import { TermActionData, TermActionDialogComponent, WorkflowAction } from '../terms/term-action-dialog.component';
 import { TermDialogComponent, TermDialogData } from '../terms/term-dialog.component';
 import { TermHistoryComponent } from './term-history.component';
+import { TermOntologyComponent } from './term-ontology.component';
 
-export type TermTab = 'overview' | 'mappings' | 'history';
-const TABS: readonly TermTab[] = ['overview', 'mappings', 'history'];
+export type TermTab = 'overview' | 'meaning' | 'mappings' | 'history';
+const TABS: readonly TermTab[] = ['overview', 'meaning', 'mappings', 'history'];
 
 /**
  * One term (/glossary/terms/:id): definition, status, domain, owner, synonyms, mappings, replacement links, review
- * comment, a pending revision next to the live text, and the history. Stewards get the actions the status allows.
+ * comment, a pending revision next to the live text, its meaning for Ask (kind, table, formula, related terms), and the
+ * history. Stewards get the actions the status allows.
  */
 @Component({
   selector: 'eb-term-detail',
@@ -53,6 +55,7 @@ const TABS: readonly TermTab[] = ['overview', 'mappings', 'history'];
     TabsComponent,
     TermStatusComponent,
     TermHistoryComponent,
+    TermOntologyComponent,
     AgoPipe,
     DateTimePipe,
   ],
@@ -86,6 +89,7 @@ export class TermDetailComponent {
   });
   protected readonly tabs = computed<TabItem[]>(() => [
     { id: 'overview', label: 'Overview' },
+    { id: 'meaning', label: 'Meaning' },
     { id: 'mappings', label: 'Mappings', count: this.term.value()?.mappings.length ?? null },
     { id: 'history', label: 'History' },
   ]);
