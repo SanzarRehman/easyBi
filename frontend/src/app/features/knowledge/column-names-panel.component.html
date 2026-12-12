@@ -1,0 +1,129 @@
+<form class="search eb-row" role="search" (submit)="$event.preventDefault(); search(q.value)">
+  <label class="eb-visually-hidden" for="names-q">Find a column name</label>
+  <input #q id="names-q" class="eb-input" type="search" placeholder="Find a column name, e.g. status" [value]="query()" />
+  <button type="submit" class="eb-btn eb-btn--sm eb-btn--outline"><eb-icon name="search" [size]="14" /> Find</button>
+  <span class="eb-subtle eb-num">{{ names.value()?.total ?? 0 | ebCount }} names used in two or more tables</span>
+</form>
+
+@if (names.error()) {
+  <eb-error-state [error]="names.error()" (retry)="names.reload()" />
+} @else if (names.isLoading() && !names.value()) {
+  <eb-skeleton [rows]="6" />
+} @else if (items().length === 0) {
+  <eb-empty-state icon="columns" title="No shared column names" message="No column name here appears in two or more tables." [compact]="true" />
+} @else {
+  <div class="eb-table-wrap">
+    <table class="eb-table">
+      <thead>
+        <tr>
+          <th scope="col">Column name</th>
+          <th scope="col" class="eb-num">Tables</th>
+          <th scope="col" class="eb-num">Described</th>
+          <th scope="col" class="eb-num">Reviewed</th>
+          <th scope="col">Meanings so far</th>
+          @if (canApply()) {
+            <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (n of items(); track n.name) {
+          <tr data-test="column-name">
+            <td class="eb-mono">{{ n.name }}</td>
+            <td class="eb-num">{{ n.columns | ebCount }}</td>
+            <td class="eb-num">{{ n.described | ebCount }}</td>
+            <td class="eb-num">{{ n.reviewed | ebCount }}</td>
+            <td>
+              @if (n.meanings.length === 0) {
+                <span class="eb-subtle">None yet</span>
+              }
+              <ul class="meanings">
+                @for (m of n.meanings; track $index) {
+                  <li>
+                    @if (roleLabel(m.role); as r) {
+                      <span class="eb-badge">{{ r }}</span>
+                    }
+                    {{ m.description || '—' }} <span class="eb-subtle">({{ m.columns }})</span>
+                  </li>
+                }
+              </ul>
+            </td>
+            @if (canApply()) {
+              <td>
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [attr.aria-expanded]="draft()?.name === n.name" (click)="edit(n)">
+                  <eb-icon name="edit" [size]="14" /> Set meaning
+                </button>
+              </td>
+            }
+          </tr>
+          @if (draft(); as d) {
+            @if (d.name === n.name) {
+              <tr class="editor-row">
+                <td [attr.colspan]="canApply() ? 6 : 5">
+                  <form class="editor eb-stack" (submit)="$event.preventDefault(); apply()" data-test="name-editor">
+                    @if (n.meanings.length > 1) {
+                      <div class="eb-row picks">
+                        <span class="eb-subtle">Start from:</span>
+                        @for (m of n.meanings; track $index) {
+                          <button type="button" class="eb-btn eb-btn--sm eb-btn--outline" (click)="use(m.description, m.role)">{{ m.description || '(no text)' }}</button>
+                        }
+                      </div>
+                    }
+                    <div class="eb-field">
+                      <label for="name-desc">What every <span class="eb-mono">{{ n.name }}</span> column means</label>
+                      <textarea id="name-desc" class="eb-textarea" rows="2" maxlength="2000" [value]="d.description" (input)="patch({ description: $any($event.target).value })"></textarea>
+                    </div>
+                    <div class="eb-row fields">
+                      <div class="eb-field">
+                        <label for="name-role">Role</label>
+                        <select id="name-role" class="eb-select" (change)="patch({ role: $any($event.target).value })">
+                          <option value="" [selected]="d.role === ''">Keep each column's role</option>
+                          @for (r of roles; track r.value) {
+                            <option [value]="r.value" [selected]="d.role === r.value">{{ r.label }}</option>
+                          }
+                        </select>
+                      </div>
+                      @if (d.role === 'MEASURE') {
+                        <div class="eb-field">
+                          <label for="name-unit">Unit</label>
+                          <input id="name-unit" class="eb-input" maxlength="40" [value]="d.unit" (input)="patch({ unit: $any($event.target).value })" />
+                        </div>
+                      }
+                    </div>
+                    @if (hasCodes(d.role)) {
+                      <div class="eb-field">
+                        <label for="name-codes">Codes, one per line as <span class="eb-mono">value = meaning</span></label>
+                        <textarea id="name-codes" class="eb-textarea eb-mono" rows="3" [value]="d.codes" (input)="patch({ codes: $any($event.target).value })"></textarea>
+                      </div>
+                    }
+                    <label class="eb-check">
+                      <input type="checkbox" [checked]="d.overwriteReviewed" (change)="patch({ overwriteReviewed: $any($event.target).checked })" />
+                      Also replace meanings a reviewer already approved
+                    </label>
+                    <div class="eb-row">
+                      <button type="submit" class="eb-btn eb-btn--sm eb-btn--primary" [disabled]="applying() || !d.description.trim()">
+                        {{ applying() ? 'Applying…' : 'Apply to all ' + n.columns + ' columns' }}
+                      </button>
+                      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="edit(n)">Cancel</button>
+                    </div>
+                  </form>
+                </td>
+              </tr>
+            }
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (pages() > 1) {
+    <nav class="pager eb-row" aria-label="Column name pages">
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="page() === 0" (click)="go(page() - 1)">
+        <eb-icon name="chevron-left" [size]="14" /> Previous
+      </button>
+      <span class="eb-subtle eb-num">Page {{ page() + 1 }} of {{ pages() }}</span>
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="page() + 1 >= pages()" (click)="go(page() + 1)">
+        Next <eb-icon name="chevron-right" [size]="14" />
+      </button>
+    </nav>
+  }
+}

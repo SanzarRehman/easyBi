@@ -1,0 +1,103 @@
+<div class="toolbar eb-row">
+  <div class="seg" role="group" aria-label="What to review">
+    <button type="button" class="eb-btn eb-btn--sm" [class.eb-btn--primary]="type() === 'DESCRIPTION'" [attr.aria-pressed]="type() === 'DESCRIPTION'" (click)="setType('DESCRIPTION')">
+      Descriptions
+    </button>
+    <button type="button" class="eb-btn eb-btn--sm" [class.eb-btn--primary]="type() === 'JOIN'" [attr.aria-pressed]="type() === 'JOIN'" (click)="setType('JOIN')">
+      Joins
+    </button>
+  </div>
+  <span class="eb-subtle eb-num" aria-live="polite">{{ total() | ebCount }} to review</span>
+  <span class="eb-spacer"></span>
+  @if (canDecide()) {
+    <span class="eb-subtle">{{ selected().size }} selected</span>
+    <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" [disabled]="!selected().size || deciding()" (click)="decide('APPROVE')" data-test="approve">
+      <eb-icon name="check" [size]="14" /> {{ deciding() === 'APPROVE' ? 'Approving…' : 'Approve' }}
+    </button>
+    <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" [disabled]="!selected().size || deciding()" (click)="decide('REJECT')" data-test="reject">
+      <eb-icon name="x" [size]="14" /> {{ deciding() === 'REJECT' ? 'Rejecting…' : 'Reject' }}
+    </button>
+  }
+</div>
+
+@if (inbox.error()) {
+  <eb-error-state [error]="inbox.error()" (retry)="inbox.reload()" />
+} @else if (inbox.isLoading() && !inbox.value()) {
+  <eb-skeleton [rows]="5" />
+} @else if (items().length === 0) {
+  <eb-empty-state
+    icon="check-circle"
+    [title]="type() === 'DESCRIPTION' ? 'No drafted descriptions to review' : 'No suggested joins to review'"
+    [message]="type() === 'DESCRIPTION' ? 'Generate descriptions under Admin → AI descriptions; drafts show up here.' : 'Scans suggest joins by name; type one yourself under Joins.'"
+    [compact]="true"
+  />
+} @else {
+  <ul class="list" data-test="inbox">
+    @if (canDecide()) {
+      <li class="all">
+        <label class="eb-check"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" /> Select all on this page</label>
+      </li>
+    }
+    @for (item of items(); track item.type + item.id) {
+      <li class="eb-card item" [class.is-open]="open() === item.id" data-test="inbox-item">
+        <div class="item__line">
+          @if (canDecide()) {
+            <input type="checkbox" [checked]="isSelected(item)" (change)="toggle(item)" [attr.aria-label]="'Select ' + item.title" />
+          }
+          <div class="item__text">
+            <div class="item__title">
+              <span class="eb-mono">{{ item.title }}</span>
+              @if (item.emptyWhenProfiled) {
+                <span class="eb-badge" title="The table had no rows when it was profiled">empty</span>
+              }
+            </div>
+            <div class="eb-subtle item__meta">
+              <span>{{ item.schema }}</span>
+              @if (item.usage) {
+                <span>· {{ item.usage | ebCount }} {{ item.usage === 1 ? 'query' : 'queries' }} in 90 days</span>
+              }
+              @if (item.type === 'DESCRIPTION' && item.pendingColumns) {
+                <span>· {{ item.pendingColumns | ebCount }} columns in draft</span>
+              }
+              @if (confidence(item); as c) {
+                <span>· {{ c }}</span>
+              }
+            </div>
+            @if (item.detail) {
+              <p class="item__detail">{{ item.detail }}</p>
+            }
+          </div>
+          @if (item.type === 'DESCRIPTION' && canDecide()) {
+            <button
+              type="button"
+              class="eb-btn eb-btn--ghost eb-btn--sm"
+              [attr.aria-expanded]="open() === item.id"
+              [attr.aria-controls]="'inbox-review-' + item.id"
+              (click)="toggleOpen(item)"
+            >
+              <eb-icon [name]="open() === item.id ? 'chevron-down' : 'chevron-right'" [size]="14" /> Edit
+            </button>
+          } @else if (item.type === 'JOIN') {
+            <a class="eb-btn eb-btn--ghost eb-btn--sm" routerLink="/catalog/relationships">Details</a>
+          }
+        </div>
+        @if (open() === item.id && item.type === 'DESCRIPTION') {
+          <div class="item__review" [id]="'inbox-review-' + item.id">
+            <eb-description-review [tableId]="item.id" [showTitle]="false" (reviewed)="reviewed()" />
+          </div>
+        }
+      </li>
+    }
+  </ul>
+  @if (pages() > 1) {
+    <nav class="pager eb-row" aria-label="Inbox pages">
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="page() === 0" (click)="go(page() - 1)">
+        <eb-icon name="chevron-left" [size]="14" /> Previous
+      </button>
+      <span class="eb-subtle eb-num">Page {{ page() + 1 }} of {{ pages() }}</span>
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="page() + 1 >= pages()" (click)="go(page() + 1)">
+        Next <eb-icon name="chevron-right" [size]="14" />
+      </button>
+    </nav>
+  }
+}

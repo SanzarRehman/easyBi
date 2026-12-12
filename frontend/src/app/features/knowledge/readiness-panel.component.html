@@ -1,0 +1,66 @@
+@if (schemas().length === 0) {
+  <p class="eb-subtle" data-test="no-schemas">No schema in scope has tables yet. Scan a connection under Data → Metadata scans.</p>
+}
+<div class="cards">
+  @for (r of schemas(); track r.schemaId) {
+    <section class="eb-card card" [attr.aria-labelledby]="'ready-' + r.schemaId" data-test="readiness-card">
+      <div class="eb-card__header">
+        <eb-icon name="database" />
+        <h2 [id]="'ready-' + r.schemaId" class="eb-mono">{{ r.schema }}</h2>
+        <span class="eb-spacer"></span>
+        <span class="score score--{{ tone(r.score) }}" [attr.aria-label]="'Readiness ' + r.score + ' of 100'" data-test="score">{{ r.score }}</span>
+      </div>
+      <div class="eb-card__body eb-stack">
+        <p class="eb-subtle eb-num">
+          {{ r.tables | ebCount }} tables · {{ r.emptyTables | ebCount }} empty · {{ r.joinsVerified | ebCount }} verified joins
+          · {{ r.joinsPending | ebCount }} to review · {{ r.glossaryMappings | ebCount }} glossary links
+        </p>
+        <ul class="meters">
+          @for (m of meters(r); track m.label) {
+            <li [title]="m.hint">
+              <span class="meters__label">{{ m.label }}</span>
+              <span class="meters__bar" aria-hidden="true"><span [style.width.%]="pct(m.done, m.of)"></span></span>
+              <span class="meters__value eb-num">{{ m.done | ebCount }} / {{ m.of | ebCount }}</span>
+            </li>
+          }
+        </ul>
+        @let steps = nextSteps(r);
+        @if (steps.length) {
+          <div>
+            <h3 class="eb-label">Next</h3>
+            <ul class="steps" data-test="next-steps">
+              @for (s of steps; track s) {
+                <li>{{ s }}</li>
+              }
+            </ul>
+          </div>
+        }
+        <div class="eb-row actions">
+          <button type="button" class="eb-btn eb-btn--sm eb-btn--outline" (click)="openInbox.emit(r.schemaId)">
+            <eb-icon name="check-check" [size]="14" /> Review inbox
+          </button>
+          @if (canManage()) {
+            <a class="eb-btn eb-btn--sm eb-btn--ghost" routerLink="/admin/ai-descriptions"><eb-icon name="sparkles" [size]="14" /> Generate descriptions</a>
+          }
+        </div>
+        <div class="eb-field">
+          <label [for]="'ai-use-' + r.schemaId">What Ask may read</label>
+          @if (canManage()) {
+            <select
+              [id]="'ai-use-' + r.schemaId"
+              class="eb-select"
+              [disabled]="saving() === r.schemaId"
+              (change)="setAiUse(r, $any($event.target).value)"
+              data-test="ai-use"
+            >
+              <option value="DRAFTS" [selected]="r.aiUse === 'DRAFTS'">Reviewed text, and AI drafts marked as drafts</option>
+              <option value="APPROVED_ONLY" [selected]="r.aiUse === 'APPROVED_ONLY'">Only reviewed text</option>
+            </select>
+          } @else {
+            <p [id]="'ai-use-' + r.schemaId">{{ r.aiUse === 'APPROVED_ONLY' ? 'Only reviewed text' : 'Reviewed text, and AI drafts marked as drafts' }}</p>
+          }
+        </div>
+      </div>
+    </section>
+  }
+</div>

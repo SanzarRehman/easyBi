@@ -368,7 +368,10 @@ public class KnowledgeService {
         return new ColumnNamePage(items, p, s, total);
     }
 
-    /** One reviewed meaning for every column of a name in the schema (or in the given tables). */
+    /**
+     * One reviewed meaning for every column of a name in the schema (or in the given tables). Without a role, each
+     * column keeps its role, unit and code meanings; with one, unit and codes are replaced by the request's.
+     */
     @Transactional
     public ApplyResult applyName(AppUser user, ApplyName request) {
         if (request == null || request.name() == null || request.name().isBlank()) {
@@ -386,9 +389,11 @@ public class KnowledgeService {
         boolean overwrite = Boolean.TRUE.equals(request.overwriteReviewed());
         List<Long> tables = request.tableIds() == null || request.tableIds().isEmpty() ? null : request.tableIds();
         int count = jdbc.sql("""
-                        update bi_column c set ai_description = :text, ai_status = 'APPROVED', ai_role = :role,
-                               ai_unit = :unit, ai_values = cast(:values as jsonb), ai_reviewed_by = :user,
-                               ai_reviewed_at = now()
+                        update bi_column c set ai_description = :text, ai_status = 'APPROVED',
+                               ai_role = coalesce(cast(:role as varchar), c.ai_role),
+                               ai_unit = case when :keep then c.ai_unit else cast(:unit as varchar) end,
+                               ai_values = case when :keep then c.ai_values else cast(:values as jsonb) end,
+                               ai_reviewed_by = :user, ai_reviewed_at = now()
                         from bi_table t
                         where t.id = c.table_id and t.schema_id = :schema and t.status = 'ACTIVE'
                           and c.name = :name and (:overwrite or c.ai_status <> 'APPROVED')
@@ -397,7 +402,7 @@ public class KnowledgeService {
                 .param("unit", unit == null || unit.isEmpty() ? null : unit)
                 .param("values", values.isEmpty() ? null : json.writeValueAsString(values))
                 .param("user", user.username()).param("schema", request.schemaId()).param("name", request.name())
-                .param("overwrite", overwrite).param("all", tables == null)
+                .param("overwrite", overwrite).param("all", tables == null).param("keep", request.role() == null)
                 .param("tables", tables == null ? List.of(-1L) : tables)
                 .update();
         audit.record(user.username(), "KNOWLEDGE_COLUMN_NAME_APPLIED", "SCHEMA", request.schemaId(), Map.of(

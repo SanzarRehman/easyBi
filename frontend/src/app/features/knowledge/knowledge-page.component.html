@@ -1,0 +1,46 @@
+<div class="eb-page">
+  <eb-page-header title="Knowledge" subtitle="Prepare your data for questions: describe it, review what the AI drafted, and say how tables join.">
+    <span eyebrow class="eb-badge eb-badge--ai eyebrow"><eb-icon name="sparkles" [size]="11" /> Data preparation</span>
+    <div actions class="eb-field schema">
+      <label for="knowledge-schema" class="eb-visually-hidden">Schema</label>
+      <select id="knowledge-schema" class="eb-select" (change)="selectSchema($any($event.target).value)" data-test="schema">
+        <option value="" [selected]="schemaId() === null">All schemas</option>
+        @for (s of schemas(); track s.schemaId) {
+          <option [value]="s.schemaId" [selected]="schemaId() === s.schemaId">{{ s.schema }}</option>
+        }
+      </select>
+    </div>
+  </eb-page-header>
+
+  <eb-tabs [tabs]="tabs()" [selected]="tab()" (selectedChange)="selectTab($event)" label="Knowledge sections" idPrefix="knowledge" />
+
+  <div class="panel" role="tabpanel" [id]="'knowledge-panel-' + tab()" [attr.aria-labelledby]="'knowledge-tab-' + tab()">
+    @switch (tab()) {
+      @case ('readiness') {
+        @if (readiness.error()) {
+          <eb-error-state [error]="readiness.error()" (retry)="refresh()" />
+        } @else if (readiness.isLoading() && !readiness.value()) {
+          <eb-skeleton [rows]="6" />
+        } @else {
+          <eb-readiness-panel [schemas]="shown()" [canManage]="canManage()" (changed)="replace($event)" (openInbox)="openInbox($event)" />
+        }
+      }
+      @case ('inbox') {
+        <eb-inbox-panel [schemaId]="schemaId()" [canDecide]="canManage()" (changed)="refresh()" />
+      }
+      @case ('names') {
+        @if (namesSchema(); as id) {
+          @if (schemaId() === null && schemas().length > 1) {
+            <p class="eb-subtle">Showing <span class="eb-mono">{{ schemas()[0].schema }}</span>. Choose a schema above to see another.</p>
+          }
+          <eb-column-names-panel [schemaId]="id" [canApply]="canManage()" (changed)="refresh()" />
+        } @else if (!readiness.isLoading()) {
+          <p class="eb-subtle">No schema in scope has tables yet.</p>
+        }
+      }
+      @case ('joins') {
+        <eb-typed-join-panel [schemaId]="schemaId()" [schemaName]="schemaName()" (changed)="refresh()" />
+      }
+    }
+  </div>
+</div>

@@ -1,0 +1,57 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { KnowledgeApi } from './knowledge-api.service';
+
+describe('KnowledgeApi', () => {
+  let api: KnowledgeApi;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    api = TestBed.inject(KnowledgeApi);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('reads readiness, the inbox and column names with their filters', () => {
+    api.readiness().subscribe();
+    expect(http.expectOne('/api/knowledge/readiness').request.method).toBe('GET');
+    api.readiness(3).subscribe();
+    http.expectOne('/api/knowledge/readiness?schemaId=3').flush([]);
+
+    api.inbox().subscribe();
+    http.expectOne('/api/knowledge/inbox?type=DESCRIPTION&page=0&size=50').flush({ items: [] });
+    api.inbox({ schemaId: 2, type: 'JOIN', page: 1, size: 10 }).subscribe();
+    http.expectOne('/api/knowledge/inbox?schemaId=2&type=JOIN&page=1&size=10').flush({ items: [] });
+
+    api.columnNames({ schemaId: 2, q: '  status ' }).subscribe();
+    http.expectOne('/api/knowledge/column-names?schemaId=2&q=status&minTables=2&page=0&size=50').flush({ items: [] });
+    api.columnNames({ schemaId: 2, q: ' ', minTables: 3, page: 2, size: 5 }).subscribe();
+    http.expectOne('/api/knowledge/column-names?schemaId=2&minTables=3&page=2&size=5').flush({ items: [] });
+  });
+
+  it('sends decisions, column meanings, AI use and typed joins', () => {
+    api.decide([{ type: 'JOIN', id: 4 }], 'APPROVE').subscribe();
+    const decide = http.expectOne('/api/knowledge/inbox/decide');
+    expect(decide.request.body).toEqual({ items: [{ type: 'JOIN', id: 4 }], decision: 'APPROVE' });
+    decide.flush({ done: 1, failed: [] });
+
+    api.applyName({ schemaId: 1, name: 'tenant_id', description: 'The tenant.' }).subscribe();
+    const apply = http.expectOne('/api/knowledge/column-names/apply');
+    expect(apply.request.method).toBe('POST');
+    apply.flush({ columns: 3 });
+
+    api.setAiUse(1, 'APPROVED_ONLY').subscribe();
+    const use = http.expectOne('/api/knowledge/schemas/1/ai-use');
+    expect(use.request.method).toBe('PUT');
+    expect(use.request.body).toEqual({ aiUse: 'APPROVED_ONLY' });
+    use.flush({});
+
+    api.typeJoin({ schemaId: 1, text: 'a.x = b.y' }).subscribe();
+    const join = http.expectOne('/api/knowledge/joins');
+    expect(join.request.body).toEqual({ schemaId: 1, text: 'a.x = b.y' });
+    join.flush({});
+  });
+});

@@ -7,6 +7,7 @@ import {
   CATALOG_READERS,
   CONNECTION_ADMINS,
   GLOSSARY_READERS,
+  GLOSSARY_STEWARDS,
   SCAN_OPERATORS,
   USER_ADMINS,
   VIRTUAL_TABLE_READERS,
@@ -28,7 +29,7 @@ export interface NavLink {
   badge?: 'pendingRelationships';
 }
 
-export type RailId = 'home' | 'ask' | 'library' | 'spaces' | 'feed' | 'routines' | 'data' | 'glossary' | 'admin';
+export type RailId = 'home' | 'ask' | 'library' | 'spaces' | 'feed' | 'routines' | 'data' | 'glossary' | 'knowledge' | 'admin';
 
 export interface RailItem extends NavLink {
   id: RailId;
@@ -108,6 +109,7 @@ export const RAIL_ITEMS: readonly RailItem[] = [
     ],
   },
   { id: 'glossary', label: 'Glossary', icon: 'book', link: '/glossary', roles: GLOSSARY_READERS, hint: 'Business terms, their meaning and where they live in the data', match: ['/glossary'], zone: 'top' },
+  { id: 'knowledge', label: 'Knowledge', icon: 'sliders', link: '/knowledge', roles: GLOSSARY_STEWARDS, hint: 'Prepare data for questions: readiness, review inbox, column meanings and joins', match: ['/knowledge'], zone: 'top' },
   {
     id: 'admin',
     label: 'Admin',

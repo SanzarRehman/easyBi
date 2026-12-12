@@ -2,6 +2,7 @@ package com.easybi.knowledge;
 
 import com.easybi.ai.AiIntegrationTest;
 import com.easybi.catalog.scan.ScanService.ScanType;
+import com.easybi.knowledge.KnowledgeModel.ColumnRole;
 import com.easybi.knowledge.KnowledgeModel.TableKnowledge;
 import java.util.List;
 import java.util.Map;
@@ -169,6 +170,8 @@ class KnowledgeIT extends AiIntegrationTest {
                 "name", "status", "description", "Where it stands", "overwriteReviewed", true,
                 "tableIds", List.of(customer))), 200).get("columns").asInt()).isEqualTo(1);
         assertThat(knowledge.table(customer).column("status").description()).isEqualTo("Where it stands");
+        assertThat(knowledge.table(customer).column("status").role()).as("no role given: each column keeps its own")
+                .isEqualTo(ColumnRole.CODE);
         assertThat(post(steward, "/api/knowledge/column-names/apply", Map.of("schemaId", schema,
                 "name", "status", "description", " "))).hasStatus(400);
 

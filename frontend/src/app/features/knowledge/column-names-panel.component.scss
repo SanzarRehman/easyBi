@@ -1,0 +1,38 @@
+.search {
+  gap: var(--eb-space-2);
+  margin-bottom: var(--eb-space-3);
+  flex-wrap: wrap;
+
+  .eb-input {
+    max-width: 320px;
+  }
+}
+
+.meanings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: var(--eb-fs-sm);
+}
+
+.editor-row td {
+  background: var(--eb-surface-2);
+}
+
+.editor {
+  max-width: 720px;
+}
+
+.picks,
+.fields {
+  gap: var(--eb-space-2);
+  flex-wrap: wrap;
+}
+
+.pager {
+  justify-content: center;
+  gap: var(--eb-space-3);
+  margin-top: var(--eb-space-3);
+}

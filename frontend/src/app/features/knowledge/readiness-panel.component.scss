@@ -1,0 +1,67 @@
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: var(--eb-space-4);
+}
+
+h2 {
+  font-size: var(--eb-fs-md);
+  margin: 0;
+}
+
+.score {
+  font-weight: 700;
+  font-size: var(--eb-fs-lg);
+  min-width: 2.6em;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: var(--eb-radius-pill);
+
+  &--success { background: var(--eb-success-bg); color: var(--eb-success); }
+  &--warning { background: var(--eb-warning-bg); color: var(--eb-warning); }
+  &--danger { background: var(--eb-danger-bg); color: var(--eb-danger); }
+}
+
+.meters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+
+  li {
+    display: grid;
+    grid-template-columns: 1fr 90px auto;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--eb-fs-sm);
+  }
+
+  &__bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--eb-surface-3);
+    overflow: hidden;
+
+    span {
+      display: block;
+      height: 100%;
+      background: var(--eb-accent);
+    }
+  }
+
+  &__value {
+    min-width: 6em;
+    text-align: right;
+  }
+}
+
+.steps {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+  font-size: var(--eb-fs-sm);
+}
+
+.actions {
+  gap: 8px;
+}

@@ -1,0 +1,65 @@
+<section class="eb-card" aria-labelledby="typed-heading">
+  <div class="eb-card__header">
+    <eb-icon name="link" />
+    <h2 id="typed-heading">Type a join</h2>
+  </div>
+  <form class="eb-card__body eb-stack" (submit)="$event.preventDefault(); save()">
+    <p class="eb-subtle">
+      Write which columns match, as <span class="eb-mono">table.column = table.column</span>. Tables without a schema are looked up in
+      @if (schemaName()) {
+        <span class="eb-mono">{{ schemaName() }}</span>.
+      } @else {
+        the schema chosen above; with all schemas, write the schema too.
+      }
+      A typed join is verified at once, so Ask may join along it.
+    </p>
+    <div class="eb-field">
+      <label for="join-text">Join</label>
+      <input
+        id="join-text"
+        class="eb-input eb-mono"
+        maxlength="1000"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="orders.customer_id = customer.id"
+        [value]="text()"
+        (input)="text.set($any($event.target).value); error.set(null)"
+        [attr.aria-invalid]="!!error()"
+        [attr.aria-describedby]="error() ? 'join-error' : null"
+      />
+      @if (error()) {
+        <p id="join-error" class="eb-field__error" role="alert">{{ error() }}</p>
+      }
+    </div>
+    <div class="eb-field">
+      <label for="join-note">Why (optional)</label>
+      <input id="join-note" class="eb-input" maxlength="500" placeholder="From the CR-1042 data model" [value]="note()" (input)="note.set($any($event.target).value)" />
+    </div>
+    <div class="eb-row">
+      <button type="submit" class="eb-btn eb-btn--primary eb-btn--sm" [disabled]="saving() || !text().trim()">{{ saving() ? 'Saving…' : 'Save join' }}</button>
+      <a class="eb-btn eb-btn--ghost eb-btn--sm" routerLink="/catalog/relationships">All relationships</a>
+    </div>
+    <div>
+      <h3 class="eb-label">Examples</h3>
+      <ul class="examples">
+        @for (x of examples; track x) {
+          <li><button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-mono" (click)="text.set(x); error.set(null)">{{ x }}</button></li>
+        }
+      </ul>
+    </div>
+  </form>
+</section>
+
+@if (saved().length) {
+  <section class="eb-card saved" aria-labelledby="saved-heading">
+    <div class="eb-card__header">
+      <eb-icon name="check-circle" />
+      <h2 id="saved-heading">Saved just now</h2>
+    </div>
+    <ul class="eb-card__body list" data-test="saved-joins">
+      @for (rel of saved(); track rel.id) {
+        <li><span class="eb-mono">{{ label(rel) }}</span> <span class="eb-badge eb-badge--success">verified</span></li>
+      }
+    </ul>
+  </section>
+}

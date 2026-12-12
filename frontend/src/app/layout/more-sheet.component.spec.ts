@@ -43,13 +43,14 @@ describe('MoreSheetComponent', () => {
   const labels = (group: number) => cells(group).map((c) => c.querySelector('span')!.textContent!.trim());
 
   it('lists the rail items not in the tab bar, sections expanded to their pages', () => {
-    expect(labels(0)).toEqual(['Feed', 'Routines', 'Get data', 'Connections', 'Data catalog', 'Search', 'Relationships', 'Graph', 'Custom SQL', 'Metadata scans', 'Import & export', 'Glossary', 'Users', 'Data access', 'AI settings', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
+    expect(labels(0)).toEqual(['Feed', 'Routines', 'Get data', 'Connections', 'Data catalog', 'Search', 'Relationships', 'Graph', 'Custom SQL', 'Metadata scans', 'Import & export', 'Glossary', 'Knowledge', 'Users', 'Data access', 'AI settings', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
     expect(cells(0).some((c) => c.textContent!.includes('Soon'))).toBeFalse();
     expect(cells(0)[6].getAttribute('href')).toBe('/catalog/relationships');
     expect(cells(0)[8].getAttribute('href')).toBe('/catalog/custom-sql');
     expect(cells(0)[10].getAttribute('href')).toBe('/metadata');
     expect(cells(0)[11].getAttribute('href')).toBe('/glossary');
-    expect(cells(0)[12].getAttribute('href')).toBe('/admin/users');
+    expect(cells(0)[12].getAttribute('href')).toBe('/knowledge');
+    expect(cells(0)[13].getAttribute('href')).toBe('/admin/users');
   });
 
   it('closes when a destination is chosen', () => {

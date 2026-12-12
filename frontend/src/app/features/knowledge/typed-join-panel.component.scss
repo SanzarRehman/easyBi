@@ -1,0 +1,19 @@
+:host {
+  display: grid;
+  gap: var(--eb-space-4);
+  max-width: 760px;
+}
+
+h2 {
+  font-size: var(--eb-fs-md);
+  margin: 0;
+}
+
+.examples,
+.list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
