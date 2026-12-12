@@ -79,8 +79,8 @@ over the BRD.
 
 ## Stack and layout
 - `backend/` holds Spring Boot 4.2 on Java 25 (Maven wrapper), with:
-  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V27 on `main`, V28–V35 on
-    `feature/knowledge-prep`. V14–V19 are unused gaps; never reuse them.
+  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13 and V20–V35 on `main`
+    (V28–V35 came from `feature/knowledge-prep`). V14–V19 are unused gaps; never reuse them.
   - **Java text blocks drop leading spaces**, so `"... where x" + """\n and y"""` glues words together ("ewhere");
     start a concatenated SQL text block with `" " + """`. It caused a 500 twice.
   - Tests: Testcontainers 2 and JaCoCo (target 90% lines). `*IT` classes run under Failsafe.
@@ -132,9 +132,11 @@ over the BRD.
   `EASYBI_SOURCE_*` in `deploy/.env`.
 - **Images are built without tests.** Run the tests before deploying.
 
-- **Deployed state (2026-12-12, morning):** the server runs `main` @ e6232f4: waves 6 and 7, Neo4j, the security
+- **Deployed state (2026-12-12, afternoon):** the server runs `main` @ d2e8f51: waves 6 and 7, Neo4j, the security
   fixes, FULL/CROSS/range joins, the `easybi_reader` account, the Keycloak CSS fix, two AI channels, Ask
-  clarification, the look-back fix and Admin → AI settings (Flyway V27). AI is still off on both channels.
+  clarification, the look-back fix, Admin → AI settings, agentic Ask and knowledge preparation (Flyway V35; all 8
+  migrations applied in 0.1 s). A database backup from just before it is in `backups/easybi-20261212-093942.sql.gz`.
+  AI is still off on both channels.
   - Ten extra admin test users, `user.test1` to `user.test10` (PLATFORM_ADMIN + DATA_ADMIN), exist in the server's
     Keycloak only (not in the realm file). The owner chose their password; it is not recorded here.
   - Sign-in through Keycloak works end to end. Neo4j is healthy and the graph syncs.
@@ -264,7 +266,7 @@ over the BRD.
     oc/* and mmf/* providers fail inside 9Router;
     `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read. The server cannot reach the
     laptop's localhost router.
-  - **Agentic Ask (branch `feature/agentic-ask`, 2026-12-12, not merged):** owner: "it should be agentic,
+  - **Agentic Ask (branch `feature/agentic-ask`, 2026-12-12, merged into `main` with knowledge prep):** owner: "it should be agentic,
     multiple loops, hops"; "data may leave, but careful about cost". When no dataset fits, the model explores the
     catalog in steps with read-only tools (search_tables, describe_tables with verified links, join_path,
     column_values, check, preview; up to 4 per step), then gives the usual path proposal. Joins are still only
@@ -280,8 +282,8 @@ over the BRD.
       execution by two verified paths (execution_id_ or proc_inst_id_). Should the agent pick among verified
       paths (shown as an assumption), or keep asking the user?
     - Not done yet: showing the trace in the Ask/Home UI, live progress, an embedding model again.
-  - **Knowledge preparation (branch `feature/knowledge-prep`, 2026-12-12, on top of `feature/agentic-ask`, not
-    merged; Flyway V28–V35, package `knowledge`, `ai/learn`, `metadataio/knowledge`, Knowledge page `/knowledge`):**
+  - **Knowledge preparation (branch `feature/knowledge-prep`, 2026-12-12, on top of `feature/agentic-ask`, merged
+    into `main` (fast-forward) on 2026-12-12; Flyway V28–V35, package `knowledge`, `ai/learn`, `metadataio/knowledge`, Knowledge page `/knowledge`):**
     1. Grounded descriptions: drafted from profiles, registry joins, reviewed same-named columns and glossary terms;
        table kind and grain, column role, unit and code meanings (only values seen in the data). Jobs profile first,
        stop at a token budget, refresh the search index.
@@ -299,8 +301,12 @@ over the BRD.
     8. Knowledge packs: `GET /api/metadata/knowledge/export?connection=&schema=` and `POST .../knowledge/import`
        (dry run, apply, optional target `connection`), stewards only; UI on the metadata export/import pages.
     - Tests (2026-12-12, laptop): backend `./mvnw clean verify` 421 unit + 266 integration tests (1 skipped), 92.7%
-      lines; frontend 1,469 unit tests, 97.25% lines; `ng build` OK. Playwright not run on this branch. Proposed-
-      dataset examples in packs have no test yet.
+      lines; frontend 1,469 unit tests, 97.25% lines; `ng build` OK. Playwright: 49 passed, 2 skipped; 3 specs
+      fail locally only because AI is on there (they expect AI off). Proposed-dataset examples in packs have no
+      test yet.
+    - Table search ranks with `ts_rank_cd`: `ts_rank` scored a described table below its undescribed same-named
+      copies (prefix words in the description lower it), so a reviewed table fell out of the picker's top 20.
+      Ask's keyword retrieval (`CatalogRetriever`) still uses `ts_rank`; switch it only with an accuracy rerun.
     - Accuracy (run 11, same 12 hard questions, gpt-6.1-terra, agent, prompt agent-4, HYBRID with bge-m3, q60
       rerun as run 12 after a router failure): retrieval recall@k 0.75 (run 10: 0.49), tables 0.75 (0.83),
       definition 0.64 overall (0.64) and 0.76 on answered ones (0.77), 10 answered + 2 clarifications (q49, q62),
