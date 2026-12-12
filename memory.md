@@ -25,6 +25,15 @@ over the BRD.
   - Ask uses keyword plus embedding retrieval. A 68-question accuracy gold set exists for `bpa_final_1`.
   - Custom SQL tables may be written only by PLATFORM_ADMIN and DATA_ADMIN, because they bypass the policies of
     the tables they read.
+- **Knowledge preparation is the USP (owner, 2026-12-12):** "a full ecosystem so that our data is prepared and we
+  can generate any SQL from questions": AI-drafted table and column descriptions grounded in the data, metadata
+  generated where missing, an ontology on the glossary, human review (edit descriptions, type joins), documents
+  (CRs, specs) as a source, adapting when new tables or businesses arrive, and import/export of all of it.
+  - Everything the AI drafts is a draft until a person approves it; per schema, Ask can be limited to reviewed
+    knowledge only (`aiUse` APPROVED_ONLY).
+  - Documents yield facts only when the quoted text is found in the document; approving applies them as the steward.
+  - Verified examples are checked as the steward who saves them and shown to Ask only for callers who may read
+    everything they touch. Knowledge packs never carry data rows, only reviewed knowledge.
 - **Source data:** PostgreSQL first. Connectors also cover MySQL/MariaDB and SQL Server (queried live), plus CSV,
   Excel and REST API (imported into a managed Postgres store, `easybi_data`).
 - **Identity:** Keycloak via OIDC (the backend-for-frontend pattern, using a session cookie). A LOCAL password
@@ -70,8 +79,10 @@ over the BRD.
 
 ## Stack and layout
 - `backend/` holds Spring Boot 4.2 on Java 25 (Maven wrapper), with:
-  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V27. V14–V19 are
-    unused gaps; never reuse them.
+  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V27 on `main`, V28–V35 on
+    `feature/knowledge-prep`. V14–V19 are unused gaps; never reuse them.
+  - **Java text blocks drop leading spaces**, so `"... where x" + """\n and y"""` glues words together ("ewhere");
+    start a concatenated SQL text block with `" " + """`. It caused a 500 twice.
   - Tests: Testcontainers 2 and JaCoCo (target 90% lines). `*IT` classes run under Failsafe.
   - Packages: identity, access, catalog, source, connection, connector(+dialect), ingest, datastore, dataset,
     query (with its formula language), report, dashboard, ai (ask, embedding, eval), conversation, library, feed,
@@ -269,6 +280,34 @@ over the BRD.
       execution by two verified paths (execution_id_ or proc_inst_id_). Should the agent pick among verified
       paths (shown as an assumption), or keep asking the user?
     - Not done yet: showing the trace in the Ask/Home UI, live progress, an embedding model again.
+  - **Knowledge preparation (branch `feature/knowledge-prep`, 2026-12-12, on top of `feature/agentic-ask`, not
+    merged; Flyway V28–V35, package `knowledge`, `ai/learn`, `metadataio/knowledge`, Knowledge page `/knowledge`):**
+    1. Grounded descriptions: drafted from profiles, registry joins, reviewed same-named columns and glossary terms;
+       table kind and grain, column role, unit and code meanings (only values seen in the data). Jobs profile first,
+       stop at a token budget, refresh the search index.
+    2. Review workspace: readiness per schema (0–100), one inbox ordered by usage with bulk approve/reject, one
+       meaning per column name across tables, `aiUse` per schema, joins typed as text.
+    3. Joins: checked against the data (share of values found), joins the names hide suggested from values, and
+       the preferred path where Ask would have to ask.
+    4. Ontology: term kind (concept, attribute, metric, filter), its table and checked formula, typed relations;
+       Ask's glossary block uses them; projected into the graph.
+    5. Documents (PDF, .docx, text) read by the metadata channel into quoted facts, reviewed then applied; impact.
+    6. Adapting: each scan is compared with the last; new/changed/removed tables become KNOWLEDGE_CHANGE feed items;
+       "Prepare" a schema in one step.
+    7. Learning: thumbs on answers, steward review, verified examples shown to Ask (eval leaves them out unless
+       `examples: true`).
+    8. Knowledge packs: `GET /api/metadata/knowledge/export?connection=&schema=` and `POST .../knowledge/import`
+       (dry run, apply, optional target `connection`), stewards only; UI on the metadata export/import pages.
+    - Tests (2026-12-12, laptop): backend `./mvnw clean verify` 421 unit + 266 integration tests (1 skipped), 92.7%
+      lines; frontend 1,469 unit tests, 97.25% lines; `ng build` OK. Playwright not run on this branch. Proposed-
+      dataset examples in packs have no test yet.
+    - Accuracy (run 11, same 12 hard questions, gpt-6.1-terra, agent, prompt agent-4, HYBRID with bge-m3, q60
+      rerun as run 12 after a router failure): retrieval recall@k 0.75 (run 10: 0.49), tables 0.75 (0.83),
+      definition 0.64 overall (0.64) and 0.76 on answered ones (0.77), 10 answered + 2 clarifications (q49, q62),
+      3.9 model calls and 5.1 tool calls per question (5.0 and 8.1), about 31k tokens. q50 fell from 0.89 to 0.17.
+      Nothing in the dev data is reviewed yet (only AI drafts, no preferred paths, no examples), so this measures
+      drafts; preferred join paths (phase 3) are the steward's answer to the q49/q62 clarifications.
+    - Embedding job (bge-m3) indexed 1,596 of 1,651 objects; 55 had nothing to embed.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
   - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed and merged
     (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
