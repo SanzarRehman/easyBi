@@ -244,7 +244,7 @@ over the BRD.
     step of that run all failed on the Copilot utility-model rate limit; rerun it when the quota resets.
   - Through 9Router only `gh/gpt-4.1` and `gh/gpt-4o` work (gpt-6-luna, gpt-5.6-luna, hawk-*, mai-code-* are
     model_not_supported; the oc/* and mmf/* providers fail inside 9Router);
-    `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read). The server cannot reach the
+    `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read. The server cannot reach the
     laptop's localhost router.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
   - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed and merged
