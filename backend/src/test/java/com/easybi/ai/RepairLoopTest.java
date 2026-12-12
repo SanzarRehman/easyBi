@@ -39,12 +39,10 @@ class RepairLoopTest {
     private AiGateway gateway(boolean enabled, int perMinute) {
         AiSettings settings = AiSettings.resolve(enabled, AiProviderType.OPENAI_COMPATIBLE, "http://stub", null,
                 "m", null, null, null, null, null, null, null, null, null);
-        AiProperties properties = new AiProperties(enabled, null, null, null, "m", null, null, null, null, null, null,
-                perMinute, null, null, null, null);
-        return new AiGateway(settings, prompt -> {
+        return new AiGateway(AiChannels.shared(settings, prompt -> {
             prompts.add(prompt);
             return new AiCompletion(answers.removeFirst(), null, new AiCompletion.Usage(5, 3, 8), "stop", "m");
-        }, audit, json, properties);
+        }, perMinute), audit, json);
     }
 
     private RepairLoop.Request request(int rounds) {
@@ -128,10 +126,9 @@ class RepairLoopTest {
     void unexpectedProviderErrorsAreAuditedAndWrapped() {
         AiSettings settings = AiSettings.resolve(true, AiProviderType.OPENAI_COMPATIBLE, "http://stub", null, "m",
                 null, null, null, null, null, null, null, null, null);
-        AiGateway broken = new AiGateway(settings, prompt -> {
+        AiGateway broken = new AiGateway(AiChannels.shared(settings, prompt -> {
             throw new IllegalStateException("boom");
-        }, audit, json, new AiProperties(true, null, null, null, "m", null, null, null, null, null, null, null, null,
-                null, null, null));
+        }, 30), audit, json);
         AiPrompt prompt = new AiPrompt("s", List.of(AiPrompt.AiMessage.user("q")), null, null);
         assertThatThrownBy(() -> broken.complete("x", Feature.ASK, prompt, null))
                 .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.reason()).isEqualTo("PROVIDER_ERROR"));

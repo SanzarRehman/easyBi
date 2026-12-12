@@ -1143,12 +1143,32 @@ export interface DashboardRun {
 export type AiProvider = 'OPENAI' | 'GEMINI' | 'OPENAI_COMPATIBLE';
 export type AiFeature = 'TABLE_DESCRIPTIONS' | 'ASK' | 'EXPLAIN';
 
-/** GET /api/ai/status. `features` lists what this user may use (TABLE_DESCRIPTIONS for admins only). */
+export type AiChannelName = 'INTERACTIVE' | 'METADATA';
+
+/**
+ * One AI channel: INTERACTIVE (Ask, Explain) or METADATA (descriptions, glossary drafts, embeddings).
+ * `sharedWithInteractive`: the metadata channel is not configured and uses the interactive settings.
+ */
+export interface AiChannelStatus {
+  name: AiChannelName | string;
+  enabled: boolean;
+  provider: AiProvider | string | null;
+  model: string | null;
+  embeddingModel: string | null;
+  sharedWithInteractive: boolean;
+  features: string[];
+}
+
+/**
+ * GET /api/ai/status. `enabled`: any channel is on. `provider`/`model`: the interactive channel's.
+ * `features` lists what this user may use (TABLE_DESCRIPTIONS for admins only). Older backends send no `channels`.
+ */
 export interface AiStatus {
   enabled: boolean;
   provider: AiProvider | string | null;
   model: string | null;
   features: (AiFeature | string)[];
+  channels?: AiChannelStatus[];
 }
 
 /** POST /api/ai/ask */
@@ -1157,6 +1177,9 @@ export interface AskRequest {
   question: string;
   datasetId?: number | null;
   run?: boolean;
+  /** Answers a clarification (its `id`): the server asks its question again with option `choice` (0-based). */
+  clarificationId?: number | null;
+  choice?: number | null;
 }
 
 /** A query whose dataset may not exist yet (`datasetId` missing when a dataset is proposed). */
@@ -1356,6 +1379,9 @@ export interface ConversationMessage {
   /** Only in the response that ran it; re-run `answer.query` for stored messages. */
   result?: QueryResult | null;
   resultError?: string | null;
+  /** A USER message answering a clarification: the clarification's id and the option chosen, in words. */
+  clarificationId?: number | null;
+  choice?: string | null;
 }
 
 export interface ConversationDetail {

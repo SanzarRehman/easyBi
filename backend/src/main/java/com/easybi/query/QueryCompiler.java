@@ -200,8 +200,14 @@ public final class QueryCompiler {
         private final Map<String, CalculatedField> adHoc = new LinkedHashMap<>();
         private final Map<String, FormulaCompiler.Result> formulas = new HashMap<>();
         private AnalyticStatement.Top top;
+        /** While set, filters compare each row's date moved forward by this offset (look-back aggregates). */
+        private Shift shift;
         private boolean othersAsText;
         private int dimensionCount;
+
+        /** An offset of {@code n} periods of {@code unit}. */
+        private record Shift(TimeGrain unit, int n) {
+        }
 
         /** A measure that could be overstated by fan-out: its label and the tables it adds up. */
         private record FanOut(String label, Set<String> tables) {
@@ -268,10 +274,11 @@ public final class QueryCompiler {
 
             String noRowsReason = noRowsReason();
             String from = from(dataset.base());
-            List<String> where = new ArrayList<>();
+            List<String> secure = new ArrayList<>();
             if (!prefiltered.contains(dataset.base().alias())) {
-                addSecurity(where, dataset.base());
+                addSecurity(secure, dataset.base());
             }
+            List<String> where = new ArrayList<>(secure);
             where.addAll(conditions);
             fanOutWarnings();
 
@@ -285,7 +292,11 @@ public final class QueryCompiler {
             String statement;
             String prefix = "";
             if (analytic) {
-                prefix = AnalyticStatement.with(dialect, aggregate, windows, top, dimensionCount, outer);
+                Map<String, String> earlier = new LinkedHashMap<>();
+                Map<Integer, String> wide = new LinkedHashMap<>();
+                lookBack(q.filters(), from, secure, earlier, wide);
+                prefix = AnalyticStatement.with(dialect, aggregate, windows, top, dimensionCount, outer, earlier,
+                        wide);
                 statement = AnalyticStatement.select(dialect, dimensionCount, sources, windows, top, outer, sortKeys,
                         this::othersLabel);
             } else {
@@ -333,6 +344,105 @@ public final class QueryCompiler {
                 sql.append(" having ").append(String.join(" and ", having));
             }
             return sql.toString();
+        }
+
+        /**
+         * Look-back aggregates for the comparisons and moving averages whose dates the query filters: the aggregated
+         * query with those date filters applied to each row's date moved forward by the offset (for a moving average,
+         * by any offset up to its periods), so the earlier periods they read are not filtered out. Row security,
+         * the other filters and HAVING stay as they are.
+         */
+        private void lookBack(List<Filter> filters, String from, List<String> secure, Map<String, String> earlier,
+                              Map<Integer, String> wide) {
+            for (int j = 0; j < windows.size(); j++) {
+                AnalyticStatement.Window w = windows.get(j);
+                boolean moving = w.type() == ModifierType.MOVING_AVERAGE;
+                if (w.shiftUnit() == null && !moving) {
+                    continue;
+                }
+                List<Integer> along = alongFilters(filters, w.along());
+                TimeGrain grain = moving ? grainOf(w.along()) : w.shiftUnit();
+                if (along.isEmpty() || grain == null) {
+                    continue;
+                }
+                if (moving) {
+                    List<Integer> offsets = new ArrayList<>();
+                    for (int k = 0; k < w.periods(); k++) {
+                        offsets.add(k);
+                    }
+                    wide.put(j, aggregate("a", from, shifted(filters, along, secure, grain, offsets)));
+                } else if (!earlier.containsKey(AnalyticStatement.key(w))) {
+                    earlier.put(AnalyticStatement.key(w), aggregate("a", from, shifted(filters, along, secure, grain,
+                            List.of(w.shift()))));
+                }
+            }
+        }
+
+        /** Indexes of the filters on the (temporal, unmasked) field the dimension {@code along} groups. */
+        private List<Integer> alongFilters(List<Filter> filters, int along) {
+            ResultColumn a = columns.get(along);
+            List<Integer> indexes = new ArrayList<>();
+            if (a.masked() || a.field() == null) {
+                return indexes;
+            }
+            for (int i = 0; i < filters.size(); i++) {
+                if (a.field().equals(filters.get(i).field()) && temporal(filters.get(i).field())) {
+                    indexes.add(i);
+                }
+            }
+            return indexes;
+        }
+
+        private boolean temporal(String field) {
+            Item item = item(field);
+            if (item instanceof CalcItem c) {
+                return c.result().type().temporal();
+            }
+            UsableField u = ((ColumnItem) item).usable();
+            return !u.masked() && u.field().dataType().temporal();
+        }
+
+        /** The time grain of a dimension: its own, or DAY for a plain date; null otherwise. */
+        private TimeGrain grainOf(int dimension) {
+            ResultColumn a = columns.get(dimension);
+            return a.timeGrain() != null ? a.timeGrain()
+                    : a.dataType() == DataKind.DATE && !a.masked() ? TimeGrain.DAY : null;
+        }
+
+        /** The WHERE of a look-back aggregate: the date filters hold for the row's date moved by one of the offsets. */
+        private List<String> shifted(List<Filter> filters, List<Integer> along, List<String> secure, TimeGrain unit,
+                                     List<Integer> offsets) {
+            List<String> where = new ArrayList<>(secure);
+            for (int i = 0; i < conditions.size(); i++) {
+                if (!along.contains(i)) {
+                    where.add(conditions.get(i));
+                }
+            }
+            List<String> alternatives = new ArrayList<>();
+            for (int k : offsets) {
+                List<String> parts = new ArrayList<>();
+                for (int i : along) {
+                    parts.add(k == 0 ? conditions.get(i) : shiftedFilter(filters.get(i), new Shift(unit, k)));
+                }
+                alternatives.add("(" + String.join(" and ", parts) + ")");
+            }
+            where.add(alternatives.size() == 1 ? alternatives.getFirst()
+                    : "(" + String.join(" or ", alternatives) + ")");
+            return where;
+        }
+
+        private String shiftedFilter(Filter f, Shift offset) {
+            shift = offset;
+            try {
+                return filter(f);
+            } finally {
+                shift = null;
+            }
+        }
+
+        /** The expression moved by the current shift, when there is one. */
+        private String shifted(String expression) {
+            return shift == null ? expression : dialect.shiftTemporal(shift.unit(), expression, shift.n());
         }
 
         /** The first column of the kept rows, as text when the Others row makes the column text. */
@@ -895,18 +1005,19 @@ public final class QueryCompiler {
                             + "'having'");
                 }
                 if (f.operator() == Operator.RELATIVE_DATE) {
-                    return relativeDate(c.name(), c.result().sql(), c.result().type(), false, texts.getFirst());
+                    return relativeDate(c.name(), shifted(c.result().sql()), c.result().type(), false,
+                            texts.getFirst());
                 }
-                return condition(c.result().sql(), c.result().type(), f.operator(), texts);
+                return condition(shifted(c.result().sql()), c.result().type(), f.operator(), texts);
             }
             UsableField u = ((ColumnItem) item).usable();
             if (f.operator() == Operator.RELATIVE_DATE) {
-                return relativeDate(u.field().name(), u.raw(dialect), u.field().dataType(), u.masked(),
+                return relativeDate(u.field().name(), shifted(u.raw(dialect)), u.field().dataType(), u.masked(),
                         texts.getFirst());
             }
-            // Masked fields are compared in their masked (text) form.
-            return condition(u.visible(dialect), u.masked() ? DataKind.TEXT : u.field().dataType(), f.operator(),
-                    texts);
+            // Masked fields are compared in their masked (text) form (and never shifted: see alongFilters).
+            return condition(shifted(u.visible(dialect)), u.masked() ? DataKind.TEXT : u.field().dataType(),
+                    f.operator(), texts);
         }
 
         /** {@code e} compared with bound values of {@code kind}. */

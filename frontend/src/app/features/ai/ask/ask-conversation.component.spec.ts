@@ -11,7 +11,6 @@ import { ApiError } from '@core/http/api-error';
 import { ECHARTS, fakeAuth } from '@features/reports/testing/report-fixtures';
 import { NEVER, Subject } from 'rxjs';
 import { askAnswer, clarificationAnswer, proposedAnswer } from '../testing/ai-fixtures';
-import { clarifiedQuestion } from './ask-answer.component';
 import { AskActions } from './ask-actions.service';
 import { AskConversationComponent } from './ask-conversation.component';
 import { AskSession } from './ask-session.service';
@@ -130,7 +129,7 @@ describe('AskConversationComponent', () => {
     expect(actions.saveAsReport).toHaveBeenCalled();
   });
 
-  it('shows a clarification with its options, and a choice asks again with it appended', async () => {
+  it('shows a clarification with its options, and a choice answers it by id and index', async () => {
     render();
     type('Tasks per process');
     press('Enter');
@@ -148,12 +147,31 @@ describe('AskConversationComponent', () => {
     fixture.detectChanges();
     expect(ask).toHaveBeenCalledTimes(2);
     expect(ask.calls.mostRecent().args[0]).toEqual(
-      jasmine.objectContaining({ workspaceId: 5, question: 'Tasks per process (act_ru_task.execution_id_ → act_ru_execution.id_)', datasetId: 2 }),
+      jasmine.objectContaining({ workspaceId: 5, question: 'Tasks per process', datasetId: 2, clarificationId: 31, choice: 1, run: true }),
     );
+    // The clarification shows the choice instead of its buttons; the new turn shows what it answers.
+    expect(el.querySelector('[data-test="ask-clarification-chosen"]')!.textContent).toContain('act_ru_task.execution_id_ → act_ru_execution.id_');
+    expect(el.querySelectorAll('[data-test="ask-clarification-option"]').length).toBe(0);
+    expect(el.querySelector('[data-test="ask-choice"]')!.textContent).toContain('act_ru_task.execution_id_');
     // While the second question is open, another choice is ignored.
     options[0].click();
     expect(ask).toHaveBeenCalledTimes(2);
-    expect(clarifiedQuestion('  Why? ', ' that one ')).toBe('Why? (that one)');
+    answers[1].next(askAnswer());
+    fixture.detectChanges();
+    expect(el.querySelectorAll('eb-chart').length).toBe(1);
+  });
+
+  it('a clarification without an id cannot be answered by a click', async () => {
+    render();
+    type('Tasks per process');
+    press('Enter');
+    const old = clarificationAnswer();
+    answers[0].next({ ...old, clarification: { question: old.clarification!.question, options: old.clarification!.options } });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-test="ask-clarification-option"]').length).toBe(0);
+    expect(el.querySelector('[data-test="ask-clarification"]')!.textContent).toContain('Ask again naming the join');
   });
 
   it('offers Add to dashboard from a dashboard editor', () => {

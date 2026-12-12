@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AiApi } from '@core/api/ai-api.service';
-import { AiFeature, AiStatus } from '@core/api/models';
+import { AiChannelName, AiChannelStatus, AiFeature, AiStatus } from '@core/api/models';
 import { AuthService } from '@core/auth/auth.service';
 import { firstValueFrom } from 'rxjs';
 
@@ -26,6 +26,8 @@ export class AiStatusService {
   readonly canAsk = computed(() => this.has('ASK'));
   readonly canExplain = computed(() => this.has('EXPLAIN'));
   readonly canDescribe = computed(() => this.has('TABLE_DESCRIPTIONS'));
+  /** The metadata channel (descriptions, glossary drafts, embeddings); null until loaded. */
+  readonly metadata = computed(() => channelOf(this.state(), 'METADATA'));
 
   constructor() {
     effect(() => {
@@ -58,8 +60,34 @@ export class AiStatusService {
     return this.pending;
   }
 
+  /** Asks again (after an administrator changed the AI settings); resolves to "disabled" on any error. */
+  refresh(): Promise<AiStatus> {
+    this.pending = null;
+    return this.load();
+  }
+
+  channel(name: AiChannelName): AiChannelStatus | null {
+    return channelOf(this.state(), name);
+  }
+
   private settle(status: AiStatus): AiStatus {
     this.state.set(status);
     return status;
   }
+}
+
+/** The named channel; an older backend without `channels` has one shared channel, built from the top level. */
+export function channelOf(status: AiStatus | null, name: AiChannelName): AiChannelStatus | null {
+  if (!status) return null;
+  const found = status.channels?.find((c) => c.name === name);
+  if (found) return found;
+  return {
+    name,
+    enabled: status.enabled,
+    provider: status.provider,
+    model: status.model,
+    embeddingModel: null,
+    sharedWithInteractive: name === 'METADATA',
+    features: [],
+  };
 }

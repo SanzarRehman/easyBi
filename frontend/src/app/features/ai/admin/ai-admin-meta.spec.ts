@@ -6,9 +6,12 @@ import { metrics } from './testing/ai-admin-fixtures';
 
 describe('AI admin meta', () => {
   it('explains every reason, and rebuilding helps only when nothing is embedded yet', () => {
-    expect(Object.keys(REASON_TEXT).length).toBe(5);
+    expect(Object.keys(REASON_TEXT).length).toBe(6);
     expect(REASON_TEXT.AI_DISABLED.text).toContain('EASYBI_AI_ENABLED');
+    expect(REASON_TEXT.AI_DISABLED.text).toContain('EASYBI_AI_METADATA_ENABLED');
+    expect(REASON_TEXT.REINDEX_REQUIRED.text).toContain('Rebuild');
     expect(BLOCKING_REASONS).not.toContain('NOT_EMBEDDED');
+    expect(BLOCKING_REASONS).not.toContain('REINDEX_REQUIRED');
   });
 
   it('formats percentages and shares', () => {

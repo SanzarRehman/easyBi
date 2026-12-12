@@ -106,6 +106,14 @@ ensure_env_keys() {
   # Embeddings for hybrid retrieval (needs the AI provider settings above). Blank model = keyword search only.
   add_key EASYBI_AI_EMBEDDING_MODEL ""
   add_key EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS ""
+  # Metadata AI channel (descriptions, glossary drafts, embeddings), e.g. a local model. Blank ENABLED = use the
+  # EASYBI_AI_* settings; true = its own provider below. See backend/README.md, "Two AI channels".
+  add_key EASYBI_AI_METADATA_ENABLED ""
+  add_key EASYBI_AI_METADATA_PROVIDER ""
+  add_key EASYBI_AI_METADATA_BASE_URL ""
+  add_key EASYBI_AI_METADATA_API_KEY ""
+  add_key EASYBI_AI_METADATA_MODEL ""
+  add_key EASYBI_AI_METADATA_EMBEDDING_MODEL ""
   # The managed data store's query account (custom SQL on imported data runs as it, so it must not be a superuser).
   add_key EASYBI_DATASTORE_READ_PASSWORD "$(rand_hex 24)"
   chmod 600 "$ENV_FILE"

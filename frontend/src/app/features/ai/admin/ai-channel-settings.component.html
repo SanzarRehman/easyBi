@@ -1,0 +1,260 @@
+@let c = channel();
+@let o = options();
+<section class="eb-card" [attr.aria-labelledby]="headingId()" [attr.data-test]="'ai-channel-' + c.channel.toLowerCase()">
+  <div class="eb-card__header">
+    <eb-icon [name]="isMetadata() ? 'database' : 'message'" />
+    <h2 [id]="headingId()">{{ title() }}</h2>
+    @if (c.effective.enabled) {
+      <span class="eb-badge eb-badge--success" data-test="channel-state"><eb-icon name="check-circle" [size]="11" /> On · {{ c.effective.model || '—' }}</span>
+    } @else {
+      <span class="eb-badge" data-test="channel-state">Off</span>
+    }
+    @if (isMetadata() && c.effective.sharedWithInteractive) {
+      <span class="eb-badge eb-badge--outline">Same as interactive</span>
+    }
+    <span class="spacer"></span>
+    @if (c.savedInUi) {
+      <span class="eb-badge eb-badge--accent" data-test="saved-in-ui">Saved in app @if (c.updatedAt) { · {{ c.updatedAt | ebAgo }} }</span>
+    } @else {
+      <span class="eb-badge eb-badge--outline" data-test="saved-in-ui">Environment only</span>
+    }
+  </div>
+
+  <div class="eb-card__body eb-stack">
+    <p class="lead">
+      @if (isMetadata()) {
+        Table descriptions, glossary drafts and embeddings. It can run on a local model (for example Ollama on the server).
+      } @else {
+        Ask, Explain, Home, conversations and accuracy runs. Usually a hosted API model.
+      }
+    </p>
+
+    <form [formGroup]="form" (ngSubmit)="save()" class="eb-stack" novalidate>
+      @if (isMetadata()) {
+        <div class="eb-field">
+          <label class="eb-switch">
+            <input type="checkbox" role="switch" [checked]="shared()" (change)="setShared($any($event.target).checked)" data-test="shared-toggle" />
+            Same as interactive
+          </label>
+          <span class="eb-field__hint">
+            On: descriptions, glossary drafts and embeddings use the interactive channel's provider, model and key; only the embedding model below applies.
+            Environment: {{ environmentEnabledLabel() }}.
+          </span>
+        </div>
+      }
+
+      @if (!shared()) {
+        <div class="eb-form-grid">
+          <div class="eb-field">
+            <label for="{{ headingId() }}-enabled">Channel <ng-container *ngTemplateOutlet="src; context: { $implicit: 'enabled' }" /></label>
+            <select class="eb-select" id="{{ headingId() }}-enabled" formControlName="enabled" data-test="field-enabled">
+              <option value="">Environment ({{ environmentEnabledLabel() }})</option>
+              <option value="ON">On</option>
+              <option value="OFF">Off</option>
+            </select>
+          </div>
+          <div class="eb-field">
+            <label for="{{ headingId() }}-provider">Provider <ng-container *ngTemplateOutlet="src; context: { $implicit: 'provider' }" /></label>
+            <select class="eb-select" id="{{ headingId() }}-provider" formControlName="provider" data-test="field-provider">
+              <option value="">Environment ({{ providerLabels[c.fields.provider.environment ?? ''] || c.fields.provider.environment || 'default' }})</option>
+              @for (p of o.providers; track p) {
+                <option [value]="p">{{ providerLabels[p] || p }}</option>
+              }
+            </select>
+          </div>
+          <div class="eb-field">
+            <label for="{{ headingId() }}-model">Model <ng-container *ngTemplateOutlet="src; context: { $implicit: 'model' }" /></label>
+            <input class="eb-input" id="{{ headingId() }}-model" formControlName="model" [placeholder]="hint(c.fields.model)" autocomplete="off" data-test="field-model" />
+          </div>
+        </div>
+
+        <div class="eb-field">
+          <label for="{{ headingId() }}-url">Base URL <ng-container *ngTemplateOutlet="src; context: { $implicit: 'baseUrl' }" /></label>
+          <input class="eb-input eb-mono" id="{{ headingId() }}-url" formControlName="baseUrl" [placeholder]="hint(c.fields.baseUrl)" autocomplete="off" data-test="field-baseUrl" />
+          @if (form.controls.baseUrl.invalid) {
+            <span class="eb-field__error" data-test="url-error">Use an http:// or https:// address without spaces.</span>
+          } @else {
+            <span class="eb-field__hint">Blank uses the environment or the provider's default. A model on the server is http://host.docker.internal:&lt;port&gt;/v1. Never put a key in the URL.</span>
+          }
+        </div>
+
+        <div class="eb-field" data-test="api-key">
+          <span class="eb-field__label">API key</span>
+          @if (replacingKey()) {
+            <div class="key-row">
+              <input class="eb-input eb-mono" type="password" [formControl]="newKey" autocomplete="new-password" placeholder="Paste the new key" aria-label="New API key" data-test="key-input" />
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="cancelReplace()">Cancel</button>
+            </div>
+            <span class="eb-field__hint">Stored encrypted. It is never shown again, only whether one is set.</span>
+          } @else {
+            <div class="key-row" data-test="key-status">
+              @switch (keyAction()) {
+                @case ('CLEAR') {
+                  <span class="key-state"><eb-icon name="x-circle" [size]="14" /> No key will be used</span>
+                }
+                @case ('ENVIRONMENT') {
+                  <span class="key-state"><eb-icon name="server" [size]="14" /> {{ c.apiKey.environmentKeySet ? "The environment's key will be used" : 'The environment has no key' }}</span>
+                }
+                @default {
+                  @if (c.apiKey.apiKeySet) {
+                    <span class="key-state"><eb-icon name="lock" [size]="14" /> Key is set @if (c.apiKey.last4) { <span class="eb-mono">…{{ c.apiKey.last4 }}</span> } · {{ c.apiKey.source === 'UI' ? 'saved in the app' : 'from the environment' }}</span>
+                  } @else {
+                    <span class="key-state eb-subtle">{{ c.apiKey.source === 'NONE' ? 'Removed in the app: no key is sent' : 'No key set' }}</span>
+                  }
+                }
+              }
+              <button type="button" class="eb-btn eb-btn--sm" (click)="replacingKey.set(true)" [disabled]="!o.secretKeyConfigured" data-test="key-replace">
+                {{ c.apiKey.apiKeySet ? 'Replace' : 'Set key' }}
+              </button>
+              @if (keyAction() === 'KEEP') {
+                @if (c.apiKey.apiKeySet) {
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="setKeyAction('CLEAR')" data-test="key-clear">Remove</button>
+                }
+                @if (c.apiKey.source !== 'ENVIRONMENT') {
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="setKeyAction('ENVIRONMENT')" data-test="key-env">Use environment key</button>
+                }
+              } @else {
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="setKeyAction('KEEP')" data-test="key-undo">Undo</button>
+              }
+            </div>
+            @if (!o.secretKeyConfigured) {
+              <span class="eb-field__hint">The server has no EASYBI_SECRET_KEY, so keys cannot be saved in the app; set the key in the environment instead.</span>
+            }
+          }
+        </div>
+      }
+
+      <div class="eb-field">
+        <label for="{{ headingId() }}-embed">
+          Embedding model <ng-container *ngTemplateOutlet="src; context: { $implicit: 'embeddingModel' }" />
+        </label>
+        <input class="eb-input" id="{{ headingId() }}-embed" formControlName="embeddingModel" [placeholder]="hint(c.fields.embeddingModel)" autocomplete="off" data-test="field-embeddingModel" />
+        <span class="eb-field__hint">
+          @if (isMetadata()) {
+            Embeds the catalog and Ask's questions. Blank uses the environment, then the interactive channel's embedding model.
+          } @else {
+            Only a fallback: embeddings always run on the metadata channel, which uses this when it has no embedding model of its own.
+          }
+        </span>
+        @if (embeddingChanging()) {
+          <div class="eb-banner eb-banner--warning" role="note" data-test="embedding-warning">
+            <eb-icon name="alert" />
+            <div class="eb-banner__body">
+              <div class="eb-banner__title">The stored embeddings will need a rebuild</div>
+              Embeddings made with another model are ignored ("Reindex required") until you rebuild them on Search &amp; embeddings. Until then Ask uses keyword search only.
+            </div>
+          </div>
+        }
+      </div>
+
+      @if (!shared()) {
+        <details class="advanced" data-test="advanced">
+          <summary>Advanced settings</summary>
+          <div class="eb-form-grid">
+            <div class="eb-field">
+              <label for="{{ headingId() }}-timeout">Timeout (seconds) <ng-container *ngTemplateOutlet="src; context: { $implicit: 'timeoutSeconds' }" /></label>
+              <input class="eb-input" type="number" min="1" max="600" id="{{ headingId() }}-timeout" formControlName="timeoutSeconds" [placeholder]="hint(c.fields.timeoutSeconds)" />
+            </div>
+            <div class="eb-field">
+              <label for="{{ headingId() }}-tokens">Max output tokens <ng-container *ngTemplateOutlet="src; context: { $implicit: 'maxOutputTokens' }" /></label>
+              <input class="eb-input" type="number" min="1" max="200000" id="{{ headingId() }}-tokens" formControlName="maxOutputTokens" [placeholder]="hint(c.fields.maxOutputTokens)" />
+            </div>
+            <div class="eb-field">
+              <label for="{{ headingId() }}-temp">Temperature <ng-container *ngTemplateOutlet="src; context: { $implicit: 'temperature' }" /></label>
+              <input class="eb-input" id="{{ headingId() }}-temp" formControlName="temperature" [placeholder]="hint(c.fields.temperature)" />
+              <span class="eb-field__hint">0 to 2, or "omit" to send none.</span>
+            </div>
+            <div class="eb-field">
+              <label for="{{ headingId() }}-rate">Requests per user per minute <ng-container *ngTemplateOutlet="src; context: { $implicit: 'rateLimitPerMinute' }" /></label>
+              <input class="eb-input" type="number" min="1" max="10000" id="{{ headingId() }}-rate" formControlName="rateLimitPerMinute" [placeholder]="hint(c.fields.rateLimitPerMinute)" />
+            </div>
+            <div class="eb-field">
+              <label for="{{ headingId() }}-tlp">Token-limit parameter <ng-container *ngTemplateOutlet="src; context: { $implicit: 'tokenLimitParam' }" /></label>
+              <select class="eb-select" id="{{ headingId() }}-tlp" formControlName="tokenLimitParam">
+                <option value="">Environment ({{ c.fields.tokenLimitParam.environment || 'provider default' }})</option>
+                @for (p of o.tokenLimitParams; track p) {
+                  <option [value]="p">{{ p }}</option>
+                }
+              </select>
+            </div>
+            <div class="eb-field">
+              <label for="{{ headingId() }}-rf">Response format <ng-container *ngTemplateOutlet="src; context: { $implicit: 'responseFormat' }" /></label>
+              <select class="eb-select" id="{{ headingId() }}-rf" formControlName="responseFormat">
+                <option value="">Environment ({{ c.fields.responseFormat.environment || 'provider default' }})</option>
+                @for (f of o.responseFormats; track f) {
+                  <option [value]="f">{{ f }}</option>
+                }
+              </select>
+            </div>
+          </div>
+          <h3 class="group-title">Gemini</h3>
+          <div class="eb-form-grid">
+            <div class="eb-field">
+              <label for="{{ headingId() }}-gv">API version <ng-container *ngTemplateOutlet="src; context: { $implicit: 'geminiApiVersion' }" /></label>
+              <input class="eb-input" id="{{ headingId() }}-gv" formControlName="geminiApiVersion" [placeholder]="hint(c.fields.geminiApiVersion)" />
+            </div>
+            <div class="eb-field">
+              <label for="{{ headingId() }}-gr">Revision <ng-container *ngTemplateOutlet="src; context: { $implicit: 'geminiApiRevision' }" /></label>
+              <input class="eb-input" id="{{ headingId() }}-gr" formControlName="geminiApiRevision" [placeholder]="hint(c.fields.geminiApiRevision)" />
+            </div>
+            <div class="eb-field">
+              <label for="{{ headingId() }}-gt">Thinking level <ng-container *ngTemplateOutlet="src; context: { $implicit: 'geminiThinkingLevel' }" /></label>
+              <select class="eb-select" id="{{ headingId() }}-gt" formControlName="geminiThinkingLevel">
+                <option value="">Environment ({{ c.fields.geminiThinkingLevel.environment || 'none' }})</option>
+                @for (t of o.thinkingLevels; track t) {
+                  <option [value]="t">{{ t }}</option>
+                }
+              </select>
+            </div>
+          </div>
+        </details>
+      }
+
+      @if (error(); as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="save-error">
+          <eb-icon name="alert" />
+          <div class="eb-banner__body">{{ message }}</div>
+        </div>
+      }
+
+      <div class="actions">
+        <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving() || form.invalid || newKey.invalid || !dirty()" data-test="save">
+          @if (saving()) { <eb-spinner [size]="14" /> } @else { <eb-icon name="save" [size]="14" /> } Save
+        </button>
+        <button type="button" class="eb-btn eb-btn--danger-ghost" (click)="reset()" [disabled]="resetting() || !c.savedInUi" data-test="reset">
+          <eb-icon name="refresh" [size]="14" /> Reset to environment
+        </button>
+        <span class="spacer"></span>
+        <button type="button" class="eb-btn" (click)="test('COMPLETION')" [disabled]="testing() !== null" data-test="test">
+          @if (testing() === 'COMPLETION') { <eb-spinner [size]="14" /> } @else { <eb-icon name="plug" [size]="14" /> } Test connection
+        </button>
+        @if (isMetadata()) {
+          <button type="button" class="eb-btn" (click)="test('EMBEDDING')" [disabled]="testing() !== null" data-test="test-embedding">
+            @if (testing() === 'EMBEDDING') { <eb-spinner [size]="14" /> } @else { <eb-icon name="layers" [size]="14" /> } Test embedding
+          </button>
+        }
+      </div>
+      @if (dirty()) {
+        <p class="eb-subtle test-note">Test connection uses the saved settings; save first to test your changes.</p>
+      }
+    </form>
+
+    @if (testResult(); as r) {
+      <div class="eb-banner" [class.eb-banner--success]="r.ok" [class.eb-banner--danger]="!r.ok" role="status" data-test="test-result">
+        <eb-icon [name]="r.ok ? 'check-circle' : 'x-circle'" />
+        <div class="eb-banner__body">
+          <div class="eb-banner__title">{{ r.ok ? 'Connection works' : 'Connection failed' }}</div>
+          {{ r.message }}@if (r.model) { · <span class="eb-mono">{{ r.model }}</span> }@if (r.ok) { · {{ r.millis }} ms }
+        </div>
+      </div>
+    }
+  </div>
+</section>
+
+<ng-template #src let-name>
+  @if (source(name) === 'UI') {
+    <span class="eb-badge eb-badge--accent src" title="Saved in the app">App</span>
+  } @else {
+    <span class="eb-badge eb-badge--outline src" title="From the environment (deploy/.env)">Env</span>
+  }
+</ng-template>

@@ -86,6 +86,24 @@ services:
       # Embeddings for hybrid retrieval (blank model = keyword search only) and their scope.
       EASYBI_AI_EMBEDDING_MODEL: ${EASYBI_AI_EMBEDDING_MODEL:-}
       EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS: ${EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS:-}
+      # Metadata AI channel (descriptions, glossary drafts, embeddings), e.g. a local model on this host. Blank
+      # ENABLED = use the EASYBI_AI_* channel above. A model on the host is http://host.docker.internal:<port>/v1
+      # and must listen on the docker bridge, not only 127.0.0.1 (see backend/README.md, "Two AI channels").
+      EASYBI_AI_METADATA_ENABLED: ${EASYBI_AI_METADATA_ENABLED:-}
+      EASYBI_AI_METADATA_PROVIDER: ${EASYBI_AI_METADATA_PROVIDER:-}
+      EASYBI_AI_METADATA_BASE_URL: ${EASYBI_AI_METADATA_BASE_URL:-}
+      EASYBI_AI_METADATA_API_KEY: ${EASYBI_AI_METADATA_API_KEY:-}
+      EASYBI_AI_METADATA_MODEL: ${EASYBI_AI_METADATA_MODEL:-}
+      EASYBI_AI_METADATA_EMBEDDING_MODEL: ${EASYBI_AI_METADATA_EMBEDDING_MODEL:-}
+      EASYBI_AI_METADATA_TIMEOUT_SECONDS: ${EASYBI_AI_METADATA_TIMEOUT_SECONDS:-}
+      EASYBI_AI_METADATA_MAX_OUTPUT_TOKENS: ${EASYBI_AI_METADATA_MAX_OUTPUT_TOKENS:-}
+      EASYBI_AI_METADATA_TEMPERATURE: ${EASYBI_AI_METADATA_TEMPERATURE:-}
+      EASYBI_AI_METADATA_TOKEN_LIMIT_PARAM: ${EASYBI_AI_METADATA_TOKEN_LIMIT_PARAM:-}
+      EASYBI_AI_METADATA_RESPONSE_FORMAT: ${EASYBI_AI_METADATA_RESPONSE_FORMAT:-}
+      EASYBI_AI_METADATA_RATE_LIMIT_PER_MINUTE: ${EASYBI_AI_METADATA_RATE_LIMIT_PER_MINUTE:-}
+      EASYBI_AI_METADATA_GEMINI_API_VERSION: ${EASYBI_AI_METADATA_GEMINI_API_VERSION:-}
+      EASYBI_AI_METADATA_GEMINI_API_REVISION: ${EASYBI_AI_METADATA_GEMINI_API_REVISION:-}
+      EASYBI_AI_METADATA_GEMINI_THINKING_LEVEL: ${EASYBI_AI_METADATA_GEMINI_THINKING_LEVEL:-}
       # Relationship graph (Neo4j is a projection; PostgreSQL stays the system of record).
       EASYBI_GRAPH_URI: bolt://neo4j:7687
       EASYBI_GRAPH_USERNAME: neo4j
@@ -93,8 +111,9 @@ services:
       EASYBI_GRAPH_SCOPE_SCHEMAS: ${EASYBI_GRAPH_SCOPE_SCHEMAS:-}
       SERVER_FORWARD_HEADERS_STRATEGY: native
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
-    # The backend reaches Keycloak's public issuer URL through the host's TLS proxy.
-    extra_hosts: ["${EASYBI_DOMAIN}:host-gateway"]
+    # The backend reaches Keycloak's public issuer URL through the host's TLS proxy, and a model served on the
+    # host (Ollama, vLLM, LM Studio) as host.docker.internal.
+    extra_hosts: ["${EASYBI_DOMAIN}:host-gateway", "host.docker.internal:host-gateway"]
     depends_on:
       platform-db: { condition: service_healthy }
       keycloak: { condition: service_healthy }

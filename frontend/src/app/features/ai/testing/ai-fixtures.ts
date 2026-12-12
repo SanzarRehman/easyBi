@@ -57,6 +57,7 @@ export function clarificationAnswer(): AskResponse {
     warnings: null,
     result: null,
     clarification: {
+      id: 31,
       question: 'Which join should be used?',
       options: ['act_ru_task.proc_def_id_ → act_re_procdef.id_', 'act_ru_task.execution_id_ → act_ru_execution.id_'],
     },
@@ -133,6 +134,12 @@ export function job(patch: Partial<DescriptionJob> = {}): DescriptionJob {
 }
 
 /** One question and its answer (or failure) as stored with a conversation. */
+/** A USER message answering clarification 31 with option `option`, then the answer. */
+export function choiceExchange(id: number, question: string, option: string): ConversationMessage[] {
+  const [user, reply] = exchange(id, question, { withResult: true });
+  return [{ ...user, clarificationId: 31, choice: option }, reply];
+}
+
 export function exchange(
   id: number,
   question: string,

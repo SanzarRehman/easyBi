@@ -22,6 +22,10 @@ public class AiRateLimiter {
         this.clock = clock;
     }
 
+    public int perMinute() {
+        return perMinute;
+    }
+
     /** Records the request and returns true when it is within the limit. */
     public boolean tryAcquire(long userId) {
         Deque<Instant> calls = recent.computeIfAbsent(userId, k -> new ArrayDeque<>());

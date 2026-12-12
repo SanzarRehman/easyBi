@@ -45,6 +45,18 @@ class AiAskIT extends AiIntegrationTest {
         assertThat(status.get("model").asString()).isEqualTo("stub-model");
         assertThat(status.get("features").toString()).contains("ASK", "EXPLAIN").doesNotContain("TABLE_DESCRIPTIONS");
         assertThat(status.toString()).doesNotContain("127.0.0.1", "stub-key-123", "baseUrl");
+        // No easybi.ai.metadata.* in this context: the metadata channel uses the interactive settings.
+        JsonNode interactive = status.get("channels").get(0);
+        assertThat(interactive.get("name").asString()).isEqualTo("INTERACTIVE");
+        assertThat(interactive.get("model").asString()).isEqualTo("stub-model");
+        assertThat(interactive.get("features").toString()).contains("ASK", "EXPLAIN");
+        JsonNode metadata = status.get("channels").get(1);
+        assertThat(metadata.get("name").asString()).isEqualTo("METADATA");
+        assertThat(metadata.get("enabled").asBoolean()).isTrue();
+        assertThat(metadata.get("sharedWithInteractive").asBoolean()).isTrue();
+        assertThat(metadata.get("model").asString()).isEqualTo("stub-model");
+        assertThat(metadata.get("embeddingModel").asString()).isEqualTo("stub-embed");
+        assertThat(metadata.get("features").toString()).contains("TABLE_DESCRIPTION", "GLOSSARY_DRAFT", "EMBEDDING");
     }
 
     @Test

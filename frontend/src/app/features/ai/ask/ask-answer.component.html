@@ -2,6 +2,9 @@
 @let a = answer();
 <article class="turn" [attr.aria-labelledby]="headingId()" [attr.data-test]="'ask-turn-' + t.id">
   <p class="question"><eb-icon name="message" [size]="14" /> <span>{{ t.question }}</span></p>
+  @if (t.choice) {
+    <p class="choice eb-subtle" data-test="ask-choice"><eb-icon name="check" [size]="12" /> Joined along: <span>{{ t.choice.option }}</span></p>
+  }
 
   @if (t.state === 'asking') {
     <div class="answer pending"><eb-spinner [size]="14" /> Thinking about your question…</div>
@@ -22,14 +25,25 @@
         <span class="eb-badge eb-badge--ai"><eb-icon name="sparkles" [size]="11" /> AI question</span>
       </div>
       <h3 class="title" [id]="headingId()">{{ c.question }}</h3>
-      <p class="eb-subtle">Choose one to get an answer. Your question is asked again with the choice added.</p>
-      <ul class="options" role="list" [attr.aria-labelledby]="headingId()">
-        @for (option of c.options; track $index) {
-          <li>
-            <button type="button" class="eb-btn eb-btn--sm option" (click)="choose.emit(option)" data-test="ask-clarification-option">{{ option }}</button>
-          </li>
-        }
-      </ul>
+      @if (t.chosen) {
+        <p class="eb-subtle" data-test="ask-clarification-chosen">You chose: <strong>{{ t.chosen }}</strong></p>
+      } @else if (canChoose()) {
+        <p class="eb-subtle">Choose one to get an answer: your question is asked again joined that way.</p>
+        <ul class="options" role="list" [attr.aria-labelledby]="headingId()">
+          @for (option of c.options; track $index) {
+            <li>
+              <button type="button" class="eb-btn eb-btn--sm option" (click)="choose.emit($index)" data-test="ask-clarification-option">{{ option }}</button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <ul class="options" role="list" [attr.aria-labelledby]="headingId()">
+          @for (option of c.options; track $index) {
+            <li class="eb-subtle">{{ option }}</li>
+          }
+        </ul>
+        <p class="eb-subtle">Ask again naming the join you mean.</p>
+      }
     </div>
   } @else if (a) {
     <div class="answer">

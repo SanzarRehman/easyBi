@@ -52,6 +52,15 @@ class JoinPlanner {
      * @param names     a table's display name (schema.table) by id
      */
     Plan plan(List<Requested> requested, Set<String> used, LongFunction<String> names) {
+        return plan(requested, used, names, List.of());
+    }
+
+    /**
+     * As above; where tables join in several equally short ways, a path the user chose earlier ({@code choices}, the
+     * latest last) is used when it is one of the verified paths found now. A choice never adds a path: it only picks
+     * among the verified ones.
+     */
+    Plan plan(List<Requested> requested, Set<String> used, LongFunction<String> names, List<JoinChoice> choices) {
         Requested base = requested.getFirst();
         Map<Long, String> tree = new LinkedHashMap<>();
         Map<Long, String> wanted = new LinkedHashMap<>();
@@ -80,15 +89,16 @@ class JoinPlanner {
                         + names.apply(base.tableId()));
                 continue;
             }
-            JoinPath path = choose(result, wanted.keySet(), tree.keySet());
+            JoinPath path = chosen(result, choices);
             if (path == null) {
-                List<JoinPath> all = new ArrayList<>();
-                all.add(result.path());
-                all.addAll(result.alternatives());
+                path = choose(result, wanted.keySet(), tree.keySet());
+            }
+            if (path == null) {
+                List<JoinPath> all = all(result);
                 return new Plan(List.of(), warnings, new Clarification("There is more than one way to join "
                         + names.apply(base.tableId()) + " to " + names.apply(r.tableId()) + ". Which one do you "
-                        + "mean? Ask again naming it (for example with the column).",
-                        all.stream().map(JoinPlanner::describe).toList()));
+                        + "mean?", all.stream().map(JoinPlanner::describe).toList(),
+                        all.stream().map(JoinChoice::of).toList()));
             }
             for (Hop hop : path.hops()) {
                 if (tree.containsKey(hop.toTableId())) {
@@ -109,6 +119,30 @@ class JoinPlanner {
         return new Plan(tables, warnings, null);
     }
 
+    /** The found path the user chose (the latest matching choice), or null; only among ambiguous results. */
+    static JoinPath chosen(JoinPathResult result, List<JoinChoice> choices) {
+        if (!result.ambiguous() || choices == null) {
+            return null;
+        }
+        List<JoinPath> all = all(result);
+        for (int i = choices.size() - 1; i >= 0; i--) {
+            JoinChoice choice = choices.get(i);
+            for (JoinPath p : all) {
+                if (choice.matches(p)) {
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<JoinPath> all(JoinPathResult result) {
+        List<JoinPath> all = new ArrayList<>();
+        all.add(result.path());
+        all.addAll(result.alternatives());
+        return all;
+    }
+
     /**
      * The path to use: the only one, or among equally short ones the single one whose tables are all wanted or
      * already joined. Null when that leaves more than one (the user has to choose).
@@ -117,10 +151,7 @@ class JoinPlanner {
         if (!result.ambiguous()) {
             return result.path();
         }
-        List<JoinPath> all = new ArrayList<>();
-        all.add(result.path());
-        all.addAll(result.alternatives());
-        List<JoinPath> known = all.stream().filter(p -> p.hops().stream()
+        List<JoinPath> known = all(result).stream().filter(p -> p.hops().stream()
                 .allMatch(h -> wanted.contains(h.toTableId()) || joined.contains(h.toTableId()))).toList();
         return known.size() == 1 ? known.getFirst() : null;
     }

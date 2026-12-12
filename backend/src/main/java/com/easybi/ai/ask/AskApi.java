@@ -4,6 +4,7 @@ import com.easybi.dataset.DatasetApi.DatasetRequest;
 import com.easybi.query.QueryDefinition;
 import com.easybi.query.QueryResult;
 import com.easybi.report.ReportApi.VisualSpec;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.List;
 
 /** Request and response shapes of "Ask" (natural language to a report draft). */
@@ -13,10 +14,19 @@ public final class AskApi {
     }
 
     /**
-     * @param datasetId optional: ask over this dataset only
-     * @param run       also run the drafted query (only over an existing dataset) and return the result
+     * @param datasetId       optional: ask over this dataset only
+     * @param run             also run the drafted query (only over an existing dataset) and return the result
+     * @param clarificationId answers a clarification Ask asked earlier (its {@code id}): the clarification's question
+     *                        is asked again with the chosen join path; {@code question}, {@code workspaceId} and
+     *                        {@code datasetId} are then taken from the clarification
+     * @param choice          with {@code clarificationId}: the index of the chosen option (0-based)
      */
-    public record AskRequest(Long workspaceId, String question, Long datasetId, Boolean run) {
+    public record AskRequest(Long workspaceId, String question, Long datasetId, Boolean run, Long clarificationId,
+                             Integer choice) {
+
+        public AskRequest(Long workspaceId, String question, Long datasetId, Boolean run) {
+            this(workspaceId, question, datasetId, run, null, null);
+        }
     }
 
     /**
@@ -39,7 +49,20 @@ public final class AskApi {
                               int repairRounds, Clarification clarification) {
     }
 
-    /** A question back to the user, with the choices (each a join path in words, for example). */
-    public record Clarification(String question, List<String> options) {
+    /**
+     * A question back to the user, with the choices (each a join path in words). {@code id} identifies the stored
+     * clarification the user's choice refers to (null until stored). The verified paths behind the options stay on
+     * the server ({@code paths}, same order as {@code options}).
+     */
+    public record Clarification(Long id, String question, List<String> options,
+                                @JsonIgnore List<JoinChoice> paths) {
+
+        public Clarification(String question, List<String> options, List<JoinChoice> paths) {
+            this(null, question, options, paths);
+        }
+
+        Clarification withId(long newId) {
+            return new Clarification(newId, question, options, paths);
+        }
     }
 }

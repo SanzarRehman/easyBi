@@ -1,6 +1,7 @@
 package com.easybi.ai.embedding;
 
 import com.easybi.ai.AiGateway;
+import com.easybi.ai.AiGateway.Feature;
 import com.easybi.ai.embedding.EmbeddingApi.JobView;
 import com.easybi.ai.embedding.EmbeddingDocuments.Document;
 import com.easybi.ai.embedding.EmbeddingStore.Stored;
@@ -78,16 +79,16 @@ public class EmbeddingJobService {
     }
 
     public JobView start(AppUser user, boolean full) {
-        ai.requireEnabled();
+        ai.requireEnabled(Feature.EMBEDDING);
         if (!ai.embeddingsConfigured()) {
-            throw new ApiException(HttpStatus.CONFLICT, "No embedding model is configured "
-                    + "(easybi.ai.embedding-model), or the AI provider cannot embed");
+            throw new ApiException(HttpStatus.CONFLICT, "No embedding model is configured on the metadata AI channel "
+                    + "(easybi.ai.metadata.embedding-model or easybi.ai.embedding-model), or its provider cannot embed");
         }
         if (!vectors.available()) {
             throw new ApiException(HttpStatus.CONFLICT, "The platform database has no pgvector extension; "
                     + "embeddings cannot be stored");
         }
-        String model = ai.settings().embeddingModel();
+        String model = ai.embeddingModel();
         long id;
         try {
             id = jdbc.sql("""

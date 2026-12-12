@@ -50,3 +50,5 @@ export const VIRTUAL_TABLE_AUTHORS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_A
 export const COPY_ADMINS: readonly Role[] = CONNECTION_ADMINS;
 /** Search & embeddings and Accuracy (eval) under Admin. */
 export const AI_ADMINS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
+/** Admin → AI settings: providers, base URLs and keys of the AI channels (the base URL can reach internal hosts). */
+export const AI_SETTINGS_ADMINS: readonly Role[] = ['PLATFORM_ADMIN'];

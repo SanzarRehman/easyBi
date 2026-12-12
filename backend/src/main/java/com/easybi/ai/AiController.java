@@ -3,7 +3,7 @@ package com.easybi.ai;
 import com.easybi.ai.AiGateway.AiStatus;
 import com.easybi.ai.ask.AskApi.AskRequest;
 import com.easybi.ai.ask.AskApi.AskResponse;
-import com.easybi.ai.ask.AskService;
+import com.easybi.ai.ask.AskClarifications;
 import com.easybi.ai.explain.ExplainApi.ExplainRequest;
 import com.easybi.ai.explain.ExplainApi.ExplainResponse;
 import com.easybi.ai.explain.ExplainService;
@@ -24,10 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class AiController {
 
     private final AiGateway ai;
-    private final AskService ask;
+    private final AskClarifications ask;
     private final ExplainService explain;
 
-    public AiController(AiGateway ai, AskService ask, ExplainService explain) {
+    public AiController(AiGateway ai, AskClarifications ask, ExplainService explain) {
         this.ai = ai;
         this.ask = ask;
         this.explain = explain;
@@ -38,6 +38,7 @@ public class AiController {
         return ai.status(user);
     }
 
+    /** A question, or (with {@code clarificationId} and {@code choice}) the answer to a clarification Ask asked. */
     @PostMapping("/ask")
     public AskResponse ask(@AuthenticationPrincipal AppUser user, @RequestBody AskRequest body) {
         return ask.ask(user, body);

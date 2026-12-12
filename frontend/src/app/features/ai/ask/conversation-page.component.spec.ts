@@ -16,7 +16,7 @@ import { DialogService } from '@shared/components/dialog/dialog.service';
 import { WorkspaceContext } from '@shared/workspace/workspace-context.service';
 import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { memoryStorage } from '../../../layout/testing/shell-fakes';
-import { AI_RESULT, clarificationAnswer, conversationDetail, exchange } from '../testing/ai-fixtures';
+import { AI_RESULT, choiceExchange, clarificationAnswer, conversationDetail, exchange } from '../testing/ai-fixtures';
 import { AskActions } from './ask-actions.service';
 import { ConversationPageComponent } from './conversation-page.component';
 
@@ -37,7 +37,7 @@ describe('ConversationPageComponent', () => {
   }
 
   async function render(options: Options = {}): Promise<void> {
-    api = jasmine.createSpyObj<ConversationApi>('ConversationApi', ['get', 'create', 'ask', 'update', 'delete']);
+    api = jasmine.createSpyObj<ConversationApi>('ConversationApi', ['get', 'create', 'ask', 'choose', 'update', 'delete']);
     api.get.and.returnValue(options.get ?? of(conversationDetail(9, [...exchange(1, 'Tasks per month?'), ...exchange(3, 'And per owner?')])));
     api.update.and.callFake((id, patch) => of(conversationDetail(id, undefined, { title: patch.title ?? 'x', titleCustom: true })));
     api.delete.and.returnValue(of(undefined));
@@ -168,14 +168,33 @@ describe('ConversationPageComponent', () => {
       expect(navigate).not.toHaveBeenCalled();
     });
 
-    it('answers a stored clarification by asking a follow-up with the chosen option', async () => {
-      await render({ id: '9', get: of(conversationDetail(9, exchange(1, 'Tasks per process?', { answer: clarificationAnswer() }))) });
+    it('answers a stored clarification by id and index, and shows the choice and the answer', async () => {
+      const asked = exchange(1, 'Tasks per process?', { answer: clarificationAnswer() });
+      await render({ id: '9', get: of(conversationDetail(9, asked)) });
       expect(el.querySelector('[data-test="ask-clarification"]')!.textContent).toContain('Which join should be used?');
-      api.ask.and.returnValue(of(conversationDetail(9, [...exchange(1, 'Tasks per process?', { answer: clarificationAnswer() }), ...exchange(5, 'x', { withResult: true })])));
+      const option = 'act_ru_task.proc_def_id_ → act_re_procdef.id_';
+      api.choose.and.returnValue(of(conversationDetail(9, [...asked, ...choiceExchange(5, 'Tasks per process?', option)])));
       el.querySelector<HTMLButtonElement>('[data-test="ask-clarification-option"]')!.click();
       await settle();
-      expect(api.ask).toHaveBeenCalledWith(9, 'Tasks per process? (act_ru_task.proc_def_id_ → act_re_procdef.id_)', null);
+      expect(api.choose).toHaveBeenCalledWith(9, 31, 0);
+      expect(api.ask).not.toHaveBeenCalled();
       expect(answers().length).toBe(2);
+      expect(el.querySelector('[data-test="ask-clarification-chosen"]')!.textContent).toContain(option);
+      expect(el.querySelector('[data-test="ask-choice"]')!.textContent).toContain(option);
+      expect(answers()[1].querySelector('.question')!.textContent).toContain('Tasks per process?');
+    });
+
+    it('renders a stored history of question, clarification, choice and answer', async () => {
+      const option = 'act_ru_task.execution_id_ → act_ru_execution.id_';
+      await render({
+        id: '9',
+        get: of(conversationDetail(9, [...exchange(1, 'Tasks per process?', { answer: clarificationAnswer() }), ...choiceExchange(5, 'Tasks per process?', option)])),
+      });
+      expect(answers().length).toBe(2);
+      expect(el.querySelectorAll('[data-test="ask-clarification-option"]').length).toBe(0);
+      expect(el.querySelector('[data-test="ask-clarification-chosen"]')!.textContent).toContain(option);
+      expect(answers()[1].querySelector('[data-test="ask-choice"]')!.textContent).toContain(option);
+      expect(answers()[1].querySelector('eb-chart')).not.toBeNull();
     });
 
     it('shows an error with retry when it cannot be loaded', async () => {

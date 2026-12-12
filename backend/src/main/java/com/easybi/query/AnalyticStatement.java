@@ -17,6 +17,12 @@ import java.util.function.UnaryOperator;
  * conditions on modified measures, so a filtered-out row never takes a top N place), and the final select filters,
  * orders and caps the result. Nothing is computed in Java and no rows the user may not see ever enter {@code q1}.
  *
+ * <p>When the query filters the date a comparison or moving average runs along, the earlier periods it reads were
+ * filtered out of {@code q1}. Those modifiers then read look-back aggregates instead: the same aggregated query
+ * (same row security, other filters and HAVING) with the date filters applied to each row's date moved forward by
+ * the offset ({@code e<k>} per comparison offset; {@code m<j>}, with its window values in {@code n<j>}, per moving
+ * average). They are only joined to the rows of {@code q1}, so the result never has a row outside the filter.
+ *
  * <p>Column names: {@code a<i>} for the aggregated items, {@code w<j>} for window values, {@code rn} for the rank,
  * {@code c<k>} for the result columns.
  */
@@ -62,12 +68,34 @@ final class AnalyticStatement {
     /** The common table expressions to put before the capped final statement. */
     static String with(SqlDialect d, String aggregate, List<Window> windows, Top top, int dimensions,
                        List<String> outer) {
+        return with(d, aggregate, windows, top, dimensions, outer, Map.of(), Map.of());
+    }
+
+    /**
+     * As above, with look-back aggregates: {@code earlier} by comparison key ({@link #key(Window)}), {@code wide}
+     * by the index of a moving-average window.
+     */
+    static String with(SqlDialect d, String aggregate, List<Window> windows, Top top, int dimensions,
+                       List<String> outer, Map<String, String> earlier, Map<Integer, String> wide) {
         StringBuilder sql = new StringBuilder("with ").append(d.quote("q1")).append(" as (").append(aggregate)
                 .append(")");
+        Map<String, String> earlierNames = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : earlier.entrySet()) {
+            String name = "e" + earlierNames.size();
+            earlierNames.put(e.getKey(), name);
+            sql.append(", ").append(d.quote(name)).append(" as (").append(e.getValue()).append(")");
+        }
+        for (Map.Entry<Integer, String> m : wide.entrySet()) {
+            Window w = windows.get(m.getKey());
+            sql.append(", ").append(d.quote("m" + m.getKey())).append(" as (").append(m.getValue()).append("), ")
+                    .append(d.quote("n" + m.getKey())).append(" as (select ").append(d.quote("x")).append(".*, ")
+                    .append(movingAverage(d, dimensions, w)).append(" as ").append(d.quote("v")).append(" from ")
+                    .append(d.quote("m" + m.getKey())).append(" as ").append(d.quote("x")).append(")");
+        }
         String last = "q1";
         if (!windows.isEmpty()) {
-            sql.append(", ").append(d.quote("q2")).append(" as (").append(windows(d, dimensions, windows))
-                    .append(")");
+            sql.append(", ").append(d.quote("q2")).append(" as (")
+                    .append(windows(d, dimensions, windows, earlierNames, wide.keySet())).append(")");
             last = "q2";
         }
         if (top != null) {
@@ -167,9 +195,26 @@ final class AnalyticStatement {
                 + String.join(", ", order);
     }
 
-    /** {@code q2}: the aggregated rows with one window value per modifier, joined to earlier periods as needed. */
-    private static String windows(SqlDialect d, int dimensions, List<Window> windows) {
+    /** The key of a comparison's earlier-period join: the dimension it runs along and the offset. */
+    static String key(Window w) {
+        return w.along() + ":" + w.shiftUnit() + ":" + w.shift();
+    }
+
+    private static String movingAverage(SqlDialect d, int dimensions, Window w) {
+        return d.avg(d.column("x", "a" + w.measure())) + " over (" + partitionExcept(d, dimensions, w.along())
+                + "order by " + order(d, col(d, Source.item(w.along())), false) + " rows between "
+                + (w.periods() - 1) + " preceding and current row)";
+    }
+
+    /**
+     * {@code q2}: the aggregated rows with one window value per modifier, joined to earlier periods as needed (from
+     * {@code q1}, or from the look-back aggregate named in {@code earlier}); a moving average in {@code wide} is read
+     * from its look-back window values {@code n<j>}, matched on every dimension.
+     */
+    private static String windows(SqlDialect d, int dimensions, List<Window> windows, Map<String, String> earlier,
+                                  java.util.Set<Integer> wide) {
         Map<String, String> joins = new LinkedHashMap<>();
+        List<String> wideJoins = new ArrayList<>();
         List<String> select = new ArrayList<>();
         select.add(d.quote("x") + ".*");
         for (int j = 0; j < windows.size(); j++) {
@@ -182,13 +227,23 @@ final class AnalyticStatement {
                         + ")");
                 case RUNNING_TOTAL -> "sum(" + m + ") over (" + others + "order by " + along
                         + " rows between unbounded preceding and current row)";
-                case MOVING_AVERAGE -> d.avg(m) + " over (" + others + "order by " + along + " rows between "
-                        + (w.periods() - 1) + " preceding and current row)";
+                case MOVING_AVERAGE -> {
+                    if (!wide.contains(j)) {
+                        yield movingAverage(d, dimensions, w);
+                    }
+                    String alias = "pm" + j;
+                    List<String> on = new ArrayList<>();
+                    for (int i = 0; i < dimensions; i++) {
+                        on.add(d.nullSafeEquals(d.column(alias, "a" + i), d.column("x", "a" + i)));
+                    }
+                    wideJoins.add(" left join " + d.quote("n" + j) + " as " + d.quote(alias) + " on "
+                            + String.join(" and ", on));
+                    yield d.column(alias, "v");
+                }
                 case RANK, DENSE_RANK -> w.type().name().toLowerCase(java.util.Locale.ROOT) + "() over ("
                         + partition(d, w.partition()) + "order by " + order(d, m, w.desc()) + ")";
                 default -> {
-                    String alias = joins.computeIfAbsent(w.along() + ":" + w.shiftUnit() + ":" + w.shift(),
-                            k -> "p" + joins.size());
+                    String alias = joins.computeIfAbsent(key(w), k -> "p" + joins.size());
                     String previous = d.column(alias, "a" + w.measure());
                     yield switch (w.type()) {
                         case PREVIOUS_PERIOD_VALUE, LAST_YEAR_VALUE -> previous;
@@ -214,9 +269,10 @@ final class AnalyticStatement {
                     on.add(d.nullSafeEquals(d.column(p, "a" + i), d.column("x", "a" + i)));
                 }
             }
-            sql.append(" left join ").append(d.quote("q1")).append(" as ").append(d.quote(p)).append(" on ")
-                    .append(String.join(" and ", on));
+            sql.append(" left join ").append(d.quote(earlier.getOrDefault(join.getKey(), "q1"))).append(" as ")
+                    .append(d.quote(p)).append(" on ").append(String.join(" and ", on));
         }
+        wideJoins.forEach(sql::append);
         return sql.toString();
     }
 

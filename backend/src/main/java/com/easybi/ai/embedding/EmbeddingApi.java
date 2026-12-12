@@ -32,7 +32,8 @@ public final class EmbeddingApi {
     /**
      * Whether hybrid retrieval is on. {@code retrievalMode} is HYBRID when embeddings can be searched, else
      * KEYWORD_ONLY; {@code reason} says why not (AI_DISABLED, NO_EMBEDDING_MODEL, PROVIDER_UNSUPPORTED,
-     * PGVECTOR_MISSING, NOT_EMBEDDED), {@code message} in words.
+     * PGVECTOR_MISSING, NOT_EMBEDDED, REINDEX_REQUIRED: the stored vectors were made by another model or with another
+     * dimension, so they are ignored until a rebuild), {@code message} in words.
      */
     public record Status(boolean available, String retrievalMode, String reason, String message, String provider,
                          String model, Integer configuredDimensions, Integer dimension, boolean pgvector,

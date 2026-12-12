@@ -1,10 +1,10 @@
 package com.easybi.ai;
 
+import com.easybi.ai.AiChannel.Kind;
 import com.easybi.ai.provider.AiCompletion;
 import com.easybi.ai.provider.AiException;
 import com.easybi.ai.provider.AiJson;
 import com.easybi.ai.provider.AiPrompt;
-import com.easybi.ai.provider.AiProvider;
 import com.easybi.ai.provider.AiSettings;
 import com.easybi.ai.provider.EmbeddingTask;
 import com.easybi.audit.AuditService;
@@ -14,63 +14,106 @@ import com.easybi.identity.Role;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The one way features reach the model: checks the assistant is configured, applies the per-user rate limit, calls
- * the provider, parses JSON defensively, and writes an {@code AI_REQUEST} audit event for every call (feature,
- * provider, model, token counts, time, outcome and a hash of the prompt; never prompt text or data values).
+ * The one way features reach the model: picks the feature's channel ({@link Feature#channel()}), checks it is
+ * configured, applies that channel's per-user rate limit, calls its provider, parses JSON defensively, and writes an
+ * {@code AI_REQUEST} audit event for every call (feature, channel, provider, model, token counts, time, outcome and
+ * a hash of the prompt; never prompt text or data values).
  */
 @Service
 public class AiGateway {
 
-    public enum Feature { TABLE_DESCRIPTION, ASK, EXPLAIN, GLOSSARY_DRAFT, EMBEDDING }
+    /** What a call is for; each feature belongs to one channel. */
+    public enum Feature {
+        TABLE_DESCRIPTION(Kind.METADATA), ASK(Kind.INTERACTIVE), EXPLAIN(Kind.INTERACTIVE),
+        GLOSSARY_DRAFT(Kind.METADATA), EMBEDDING(Kind.METADATA);
 
-    public record AiStatus(boolean enabled, String provider, String model, List<String> features) {
+        private final Kind channel;
+
+        Feature(Kind channel) {
+            this.channel = channel;
+        }
+
+        public Kind channel() {
+            return channel;
+        }
     }
 
-    private final AiSettings settings;
-    private final AiProvider provider;
-    private final AiRateLimiter limiter;
+    /**
+     * {@code enabled}: at least one channel is on. {@code provider} and {@code model}: the interactive channel's
+     * (null when it is off). {@code features}: what this user can use. {@code channels}: both channels.
+     */
+    public record AiStatus(boolean enabled, String provider, String model, List<String> features,
+                           List<ChannelStatus> channels) {
+    }
+
+    /**
+     * One channel, never its base URL or key. {@code features} are the {@link Feature}s routed to it;
+     * {@code sharedWithInteractive}: the metadata channel is not configured and uses the interactive settings.
+     */
+    public record ChannelStatus(String name, boolean enabled, String provider, String model, String embeddingModel,
+                                boolean sharedWithInteractive, List<String> features) {
+    }
+
+    private final AiChannelRegistry channels;
     private final AuditService audit;
     private final JsonMapper json;
 
-    public AiGateway(AiSettings settings, AiProvider provider, AuditService audit, JsonMapper json,
-                     AiProperties properties) {
-        this.settings = settings;
-        this.provider = provider;
-        this.limiter = new AiRateLimiter(properties.rateLimitPerMinute() == null ? 30
-                : properties.rateLimitPerMinute(), Clock.systemUTC());
+    @Autowired
+    public AiGateway(AiChannelRegistry channels, AuditService audit, JsonMapper json) {
+        this.channels = channels;
         this.audit = audit;
         this.json = json;
     }
 
-    public AiSettings settings() {
-        return settings;
+    /** Fixed channels (tests). */
+    public AiGateway(AiChannels channels, AuditService audit, JsonMapper json) {
+        this(new AiChannelRegistry(channels), audit, json);
     }
 
-    public void requireEnabled() {
-        if (!settings.enabled()) {
+    /** The channel a feature runs on now (the AI settings can change at runtime; keep the result for one call). */
+    public AiChannel channel(Feature feature) {
+        return channels.current().of(feature.channel());
+    }
+
+    /** The settings of the feature's channel. */
+    public AiSettings settings(Feature feature) {
+        return channel(feature).settings();
+    }
+
+    public boolean enabled(Feature feature) {
+        return channel(feature).enabled();
+    }
+
+    /** The feature's channel is configured, else 503 NOT_CONFIGURED. */
+    public void requireEnabled(Feature feature) {
+        if (!enabled(feature)) {
             throw AiException.notConfigured();
         }
     }
 
-    /** For interactive requests: configured, and within the caller's per-minute allowance. */
+    /** For interactive requests: configured, and within the caller's per-minute allowance on that channel. */
     public void admit(AppUser user, Feature feature) {
-        requireEnabled();
-        if (!limiter.tryAcquire(user.id())) {
+        AiChannel channel = channel(feature);
+        if (!channel.enabled()) {
+            throw AiException.notConfigured();
+        }
+        if (!channel.limiter().tryAcquire(user.id())) {
             audit.record(user.username(), "AI_REQUEST", "AI_FEATURE", feature.name(), AuditService.Outcome.DENIED,
-                    Map.of("feature", feature.name(), "reason", "RATE_LIMITED"));
+                    Map.of("feature", feature.name(), "channel", feature.channel().name(), "reason", "RATE_LIMITED"));
             throw new AiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED",
                     "Too many AI requests; wait a minute and try again");
         }
@@ -81,10 +124,18 @@ public class AiGateway {
      * The completion's {@code json} is the first JSON object in the answer, or null.
      */
     public AiCompletion complete(String actor, Feature feature, AiPrompt prompt, Map<String, ?> context) {
-        requireEnabled();
+        if (feature == Feature.EMBEDDING) {
+            throw new IllegalArgumentException("Embeddings go through embed()");
+        }
+        AiChannel channel = channel(feature);
+        if (!channel.enabled()) {
+            throw AiException.notConfigured();
+        }
+        AiSettings settings = channel.settings();
         Instant start = Instant.now();
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("feature", feature.name());
+        details.put("channel", channel.kind().name());
         details.put("provider", settings.provider().name());
         details.put("model", settings.model());
         details.put("promptHash", hash(prompt));
@@ -97,7 +148,7 @@ public class AiGateway {
             });
         }
         try {
-            AiCompletion completion = provider.complete(prompt);
+            AiCompletion completion = channel.provider().complete(prompt);
             completion = completion.withJson(AiJson.firstObject(completion.text(), json).orElse(null));
             details.put("millis", Duration.between(start, Instant.now()).toMillis());
             putIfPresent(details, "promptTokens", completion.usage().inputTokens());
@@ -120,24 +171,35 @@ public class AiGateway {
         }
     }
 
-    /** True when the assistant is on, an embedding model is configured and the provider can embed. */
+    /** True when the metadata channel is on, has an embedding model and its provider can embed. */
     public boolean embeddingsConfigured() {
-        return settings.enabled() && settings.embeddingModel() != null && provider.supportsEmbeddings();
+        return channel(Feature.EMBEDDING).canEmbed();
+    }
+
+    /** The embedding model documents and questions are embedded with, or null when embeddings are off. */
+    public String embeddingModel() {
+        AiChannel channel = channel(Feature.EMBEDDING);
+        return channel.canEmbed() ? channel.settings().embeddingModel() : null;
     }
 
     /**
-     * Embeds texts with the configured embedding model, audited like every model call ({@code AI_REQUEST}, feature
-     * EMBEDDING: provider, model, number of texts, characters, time and outcome; never the texts).
+     * Embeds texts on the metadata channel: catalog documents and Ask's questions alike, so their vectors are
+     * comparable. Audited like every model call ({@code AI_REQUEST}, feature EMBEDDING: channel, provider, model,
+     * number of texts, characters, time and outcome; never the texts).
      */
     public List<float[]> embed(String actor, List<String> texts, EmbeddingTask task, Integer dimensions,
                                Map<String, ?> context) {
-        if (!embeddingsConfigured()) {
+        AiChannel channel = channel(Feature.EMBEDDING);
+        AiSettings settings = channel.settings();
+        if (!channel.canEmbed()) {
             throw settings.enabled() ? AiException.unsupported("No embedding model is configured "
-                    + "(easybi.ai.embedding-model)") : AiException.notConfigured();
+                    + "(easybi.ai.metadata.embedding-model or easybi.ai.embedding-model), or the provider cannot "
+                    + "embed") : AiException.notConfigured();
         }
         Instant start = Instant.now();
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("feature", Feature.EMBEDDING.name());
+        details.put("channel", channel.kind().name());
         details.put("provider", settings.provider().name());
         details.put("model", settings.embeddingModel());
         details.put("task", task.name());
@@ -151,7 +213,7 @@ public class AiGateway {
             });
         }
         try {
-            List<float[]> vectors = provider.embed(texts, task, dimensions);
+            List<float[]> vectors = channel.provider().embed(texts, task, dimensions);
             details.put("millis", Duration.between(start, Instant.now()).toMillis());
             details.put("dimension", vectors.isEmpty() ? 0 : vectors.getFirst().length);
             audit.record(actor, "AI_REQUEST", "AI_FEATURE", Feature.EMBEDDING.name(), AuditService.Outcome.SUCCESS,
@@ -172,16 +234,34 @@ public class AiGateway {
         }
     }
 
-    /** What the caller can use; never the base URL or key. */
+    /** What the caller can use, and both channels; never a base URL or key. */
     public AiStatus status(AppUser user) {
-        if (!settings.enabled()) {
-            return new AiStatus(false, null, null, List.of());
+        AiChannels channels = this.channels.current();
+        AiChannel interactive = channels.interactive();
+        AiChannel metadata = channels.metadata();
+        List<String> features = new ArrayList<>();
+        if (metadata.enabled() && (user.hasRole(Role.PLATFORM_ADMIN) || user.hasRole(Role.DATA_ADMIN))) {
+            features.add("TABLE_DESCRIPTIONS");
         }
-        List<String> features = new ArrayList<>(List.of("ASK", "EXPLAIN"));
-        if (user.hasRole(Role.PLATFORM_ADMIN) || user.hasRole(Role.DATA_ADMIN)) {
-            features.addFirst("TABLE_DESCRIPTIONS");
+        if (interactive.enabled()) {
+            features.addAll(List.of("ASK", "EXPLAIN"));
         }
-        return new AiStatus(true, settings.provider().name(), settings.model(), List.copyOf(features));
+        List<ChannelStatus> list = List.of(channelStatus(interactive, false),
+                channelStatus(metadata, channels.metadataShared()));
+        return new AiStatus(interactive.enabled() || metadata.enabled(),
+                interactive.enabled() ? interactive.settings().provider().name() : null,
+                interactive.enabled() ? interactive.settings().model() : null, List.copyOf(features), list);
+    }
+
+    private static ChannelStatus channelStatus(AiChannel channel, boolean shared) {
+        List<String> routed = Arrays.stream(Feature.values()).filter(f -> f.channel() == channel.kind())
+                .map(Feature::name).toList();
+        AiSettings s = channel.settings();
+        if (!s.enabled()) {
+            return new ChannelStatus(channel.kind().name(), false, null, null, null, shared, routed);
+        }
+        return new ChannelStatus(channel.kind().name(), true, s.provider().name(), s.model(),
+                channel.canEmbed() ? s.embeddingModel() : null, shared, routed);
     }
 
     private static void putIfPresent(Map<String, Object> details, String key, Object value) {

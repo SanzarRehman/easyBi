@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard, roleGuard } from '@core/auth/guards';
 import { aiFeatureGuard } from '@core/ai/ai-guards';
-import { ACCESS_ADMINS, AI_ADMINS, AI_DESCRIPTION_ADMINS, CATALOG_READERS, CONNECTION_ADMINS, GLOSSARY_READERS, SCAN_OPERATORS, USER_ADMINS } from '@core/auth/roles';
+import { ACCESS_ADMINS, AI_ADMINS, AI_DESCRIPTION_ADMINS, AI_SETTINGS_ADMINS, CATALOG_READERS, CONNECTION_ADMINS, GLOSSARY_READERS, SCAN_OPERATORS, USER_ADMINS } from '@core/auth/roles';
 import { ShellComponent } from '@layout/shell.component';
 
 export const routes: Routes = [
@@ -116,6 +116,13 @@ export const routes: Routes = [
         title: 'Conversation · EasyBI',
         data: { breadcrumb: 'Ask AI' },
         loadComponent: () => import('@features/ai/ask/conversation-page.component').then((m) => m.ConversationPageComponent),
+      },
+      {
+        path: 'admin/ai-settings',
+        canActivate: [roleGuard(AI_SETTINGS_ADMINS)],
+        title: 'AI settings · EasyBI',
+        data: { breadcrumb: 'AI settings' },
+        loadComponent: () => import('@features/ai/admin/ai-settings.component').then((m) => m.AiSettingsComponent),
       },
       {
         path: 'admin/ai-descriptions',

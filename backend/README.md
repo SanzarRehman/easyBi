@@ -8,7 +8,10 @@ The AI features (table/column descriptions, "ask a question", "explain this resu
 When off, every AI endpoint answers `503 AI assistant is not configured` and `GET /api/ai/status` returns
 `{"enabled": false, ...}`.
 
-Configure the assistant with environment variables only. Never put keys in property files or in the repository.
+The assistant has **two channels** (see [Two AI channels](#two-ai-channels)): `easybi.ai.*` is the interactive
+channel, `easybi.ai.metadata.*` the metadata channel. Configure them with environment variables (the defaults), or
+as a platform administrator in the app under **Admin → AI settings** (see [AI settings in the app](#ai-settings-in-the-app)).
+Never put keys in property files or in the repository.
 The API key is never logged, never returned by any endpoint and never put in a URL.
 
 ### Properties
@@ -20,16 +23,24 @@ The API key is never logged, never returned by any endpoint and never put in a U
 | `easybi.ai.base-url` | `EASYBI_AI_BASE_URL` | per provider | Always overrides the preset. Required for `OPENAI_COMPATIBLE`. |
 | `easybi.ai.api-key` | `EASYBI_AI_API_KEY` | none | Required for `OPENAI` and `GEMINI`, optional for `OPENAI_COMPATIBLE`. |
 | `easybi.ai.model` | `EASYBI_AI_MODEL` | none | Required. There is no default model. |
-| `easybi.ai.embedding-model` | `EASYBI_AI_EMBEDDING_MODEL` | none | Embedding model for hybrid retrieval (see [Hybrid retrieval](#hybrid-retrieval-and-embeddings)). None: Ask is keyword-only. |
+| `easybi.ai.embedding-model` | `EASYBI_AI_EMBEDDING_MODEL` | none | Fallback for `easybi.ai.metadata.embedding-model` (embeddings run on the metadata channel; see [Hybrid retrieval](#hybrid-retrieval-and-embeddings)). None in either: Ask is keyword-only. |
 | `easybi.ai.timeout-seconds` | `EASYBI_AI_TIMEOUT_SECONDS` | `60` | Per-request timeout. A timeout returns 504. |
 | `easybi.ai.max-output-tokens` | `EASYBI_AI_MAX_OUTPUT_TOKENS` | `2048` | Output token limit sent to the provider. |
 | `easybi.ai.temperature` | `EASYBI_AI_TEMPERATURE` | per provider | A number 0–2, or `none` to leave it out. |
 | `easybi.ai.token-limit-param` | `EASYBI_AI_TOKEN_LIMIT_PARAM` | per provider | `MAX_TOKENS`, `MAX_COMPLETION_TOKENS` or `NONE` (OpenAI-style providers). |
 | `easybi.ai.response-format` | `EASYBI_AI_RESPONSE_FORMAT` | per provider | `JSON_OBJECT`, `JSON_SCHEMA` or `NONE`. |
-| `easybi.ai.rate-limit-per-minute` | `EASYBI_AI_RATE_LIMIT_PER_MINUTE` | `30` | AI requests per user per minute; more returns 429. |
+| `easybi.ai.rate-limit-per-minute` | `EASYBI_AI_RATE_LIMIT_PER_MINUTE` | `30` | Interactive requests per user per minute; more returns 429. |
 | `easybi.ai.gemini.api-version` | `EASYBI_AI_GEMINI_API_VERSION` | `v1` | Interactions API version path segment (for example `v1beta`). |
 | `easybi.ai.gemini.api-revision` | `EASYBI_AI_GEMINI_API_REVISION` | none | Sent as the `Api-Revision` header when set (for example `2026-05-20`). |
 | `easybi.ai.gemini.thinking-level` | `EASYBI_AI_GEMINI_THINKING_LEVEL` | none | `minimal`, `low`, `medium`, `high` or `xhigh`; left out when unset. |
+| `easybi.ai.metadata.enabled` | `EASYBI_AI_METADATA_ENABLED` | blank | Metadata channel switch. Blank: not configured, metadata features use the interactive channel. `true`: its own provider with the settings below. `false`: metadata features off. |
+| `easybi.ai.metadata.provider` | `EASYBI_AI_METADATA_PROVIDER` | `OPENAI_COMPATIBLE` | As `easybi.ai.provider`. |
+| `easybi.ai.metadata.base-url` | `EASYBI_AI_METADATA_BASE_URL` | per provider | As `easybi.ai.base-url`. |
+| `easybi.ai.metadata.api-key` | `EASYBI_AI_METADATA_API_KEY` | none | As `easybi.ai.api-key`. |
+| `easybi.ai.metadata.model` | `EASYBI_AI_METADATA_MODEL` | none | Chat model for descriptions and glossary drafts. Required when enabled. |
+| `easybi.ai.metadata.embedding-model` | `EASYBI_AI_METADATA_EMBEDDING_MODEL` | `easybi.ai.embedding-model` | Embedding model for documents and Ask's questions. Applies even while `enabled` is blank. |
+| `easybi.ai.metadata.timeout-seconds`, `max-output-tokens`, `temperature`, `token-limit-param`, `response-format`, `gemini.api-version`, `gemini.api-revision`, `gemini.thinking-level` | `EASYBI_AI_METADATA_TIMEOUT_SECONDS`, `..._MAX_OUTPUT_TOKENS`, `..._TEMPERATURE`, `..._TOKEN_LIMIT_PARAM`, `..._RESPONSE_FORMAT`, `..._GEMINI_API_VERSION`, `..._GEMINI_API_REVISION`, `..._GEMINI_THINKING_LEVEL` | per provider | As the `easybi.ai.*` settings of the same name. Blank means the provider default, not the interactive value. |
+| `easybi.ai.metadata.rate-limit-per-minute` | `EASYBI_AI_METADATA_RATE_LIMIT_PER_MINUTE` | `easybi.ai.rate-limit-per-minute` | Metadata requests per user per minute (its own counter). |
 | `easybi.ai.descriptions.include-sample-values` | `EASYBI_AI_DESCRIPTIONS_SAMPLE_VALUES` | `false` | Send up to 3 short sample values per visible, unmasked column when describing a table. |
 | `easybi.ai.explain.send-result-data` | `EASYBI_AI_EXPLAIN_SEND_RESULT_DATA` | `true` | Send result rows (already secured for the user) when explaining a result. |
 | `easybi.ai.explain.max-rows` | `EASYBI_AI_EXPLAIN_MAX_ROWS` | `200` | Rows sent when explaining. |
@@ -105,6 +116,95 @@ export EASYBI_AI_MODEL=<the model name the server serves>
 Requests go to `POST {base-url}/chat/completions`. If the server does not support `response_format`, set
 `EASYBI_AI_RESPONSE_FORMAT=NONE`. EasyBi still reads the first JSON object out of the answer.
 
+### Two AI channels
+
+The server runs Ask on a hosted API model, but ingestion and metadata building may run on a local model. So there
+are two independent channels, each with its own settings, provider client and per-user rate limiter:
+
+| Channel | Properties | Features (`AiGateway.Feature`) |
+|---|---|---|
+| interactive | `easybi.ai.*` | `ASK` (Ask, its table selection and repair loop, conversations, Home, the eval harness), `EXPLAIN` (explain, feed narratives, daily briefing) |
+| metadata | `easybi.ai.metadata.*` | `TABLE_DESCRIPTION` (single tables and description jobs), `GLOSSARY_DRAFT`, `EMBEDDING` (documents **and** Ask's question vector) |
+
+- **Backward compatible.** Existing `EASYBI_AI_*` settings keep working: with `EASYBI_AI_METADATA_ENABLED` blank,
+  the metadata channel uses the interactive settings (still with its own rate counter). Only
+  `EASYBI_AI_METADATA_EMBEDDING_MODEL` applies in that case; other metadata settings are ignored with a warning.
+- **Independent switches.** `EASYBI_AI_ENABLED=false` with `EASYBI_AI_METADATA_ENABLED=true` gives descriptions,
+  drafts and embeddings on a local model while Ask is off; `EASYBI_AI_METADATA_ENABLED=false` turns metadata
+  features off while Ask stays on. An enabled channel with invalid settings stops startup, naming its properties.
+- **Startup log.** One line per channel: provider and models, never keys or URLs.
+- **Audit.** Every `AI_REQUEST` event carries `channel` (`INTERACTIVE` or `METADATA`).
+- **Status.** `GET /api/ai/status` returns `enabled` (any channel on), `provider` and `model` (the interactive
+  channel's), the caller's `features`, and `channels[]`: `name`, `enabled`, `provider`, `model`, `embeddingModel`,
+  `sharedWithInteractive` and the routed `features`. Never a base URL or key.
+- **Embeddings.** Ask's question is embedded on the metadata channel with the same model as the stored documents,
+  or the vectors would not be comparable. See the model guard under [Hybrid retrieval](#hybrid-retrieval-and-embeddings).
+
+**Local model on the server (Ollama example).** Ollama serves an OpenAI-compatible API at `/v1`:
+
+```sh
+# deploy/.env
+EASYBI_AI_METADATA_ENABLED=true
+EASYBI_AI_METADATA_PROVIDER=OPENAI_COMPATIBLE
+EASYBI_AI_METADATA_BASE_URL=http://host.docker.internal:11434/v1
+EASYBI_AI_METADATA_MODEL=llama3.1:8b           # any chat model pulled into Ollama
+EASYBI_AI_METADATA_EMBEDDING_MODEL=nomic-embed-text
+EASYBI_AI_METADATA_TIMEOUT_SECONDS=180          # local models are slower
+# EASYBI_AI_METADATA_RESPONSE_FORMAT=NONE       # if the server rejects response_format
+```
+
+The backend container reaches the host as `host.docker.internal` (`extra_hosts: host.docker.internal:host-gateway`
+in `deploy/docker-compose.prod.yml`). On Linux that address is the docker bridge, so the model server must listen
+there, not only on 127.0.0.1: for Ollama set `OLLAMA_HOST=0.0.0.0:11434` (or the bridge address, e.g.
+`172.17.0.1:11434`) in its systemd unit, and keep the port closed to the internet with the firewall (allow only
+the docker subnets, for example `ufw allow from 172.16.0.0/12 to any port 11434`). vLLM: `--host 0.0.0.0`;
+LM Studio: "Serve on local network". After changing the embedding model, rebuild the embeddings.
+
+### AI settings in the app
+
+A platform administrator can set every channel setting in the app (**Admin → AI settings**) instead of, or on top
+of, the environment variables: enabled, provider, base URL, API key, model, embedding model, timeout, max output
+tokens, temperature, token-limit param, response format, rate limit per minute, and the Gemini api-version,
+revision and thinking level.
+
+- **Precedence.** A value saved in the app overrides the environment value. A field left blank falls back to the
+  environment (`EASYBI_AI_*` / `EASYBI_AI_METADATA_*`), then to the provider's default, so an existing `deploy/.env`
+  keeps working unchanged and stays the default. "Reset to environment" forgets everything saved for one channel.
+  The page marks each value `App` (saved in the app) or `Env`.
+- **Metadata fallback unchanged.** The metadata channel's `enabled` is `ON`, `OFF` or `SHARED` ("Same as
+  interactive", what a blank `EASYBI_AI_METADATA_ENABLED` means); the saved values go through the same channel
+  building and checks as the environment at startup.
+- **Storage.** One row per channel in `ai_channel_setting` (Flyway V27); NULL columns mean "environment". The API key
+  is encrypted with `EASYBI_SECRET_KEY` (AES-GCM, bound to the channel, like connection secrets) and is never
+  returned: responses carry only `apiKeySet`, its `source` (`UI`, `ENVIRONMENT` or `NONE`) and, for keys of 16+
+  characters, the last 4. Without `EASYBI_SECRET_KEY` a key cannot be saved in the app (409). A saved key that
+  cannot be decrypted (the secret key changed) is ignored with a warning; the environment key applies.
+- **Applied at runtime.** A save is validated, stored and swapped in atomically (`AiChannelRegistry`): requests
+  already running finish on the channel they started with, the next ones use the new settings, no restart. A
+  channel whose settings did not change keeps its provider and rate counter. At startup the saved settings apply
+  over the environment; saved settings that no longer pass the checks are logged and ignored (the platform still
+  starts on the environment). One backend instance per database is assumed: another instance sees a change only
+  after a restart.
+- **Embedding model.** When a save or reset gives the metadata channel another embedding model, the response says
+  so (`embeddingModelChanged`), the stored vectors are ignored (`REINDEX_REQUIRED` on the embeddings status) and
+  the page asks for confirmation before saving and links to the rebuild.
+- **Security.** Only `PLATFORM_ADMIN` may read or change these settings (`@PreAuthorize`; the page is hidden for
+  everyone else). This is deliberate: the base URL may point at hosts inside the server's network
+  (`host.docker.internal` is the intended way to reach a local model), so letting anyone else set it would be a
+  server-side request forgery risk. Every field is validated: provider and enum values, base URL `http`/`https`
+  with a host and no user name, password, query or fragment, numeric ranges (timeout 1–600 s, max output tokens
+  1–200,000, rate 1–10,000 per minute, temperature 0–2 or `omit`), Gemini version/revision formats, and length
+  limits (URL and key 500, model names 200). Every save, reset and test is audited (`AI_SETTINGS_UPDATE`,
+  `AI_SETTINGS_RESET`, `AI_SETTINGS_TEST` on `AI_CHANNEL`) with the fields changed, before and after; the key
+  appears only as "saved in the app", "replaced", "environment" or "none".
+
+| Endpoint (PLATFORM_ADMIN) | |
+|---|---|
+| `GET /api/admin/ai/settings` | `{channels: [{channel, fields: {<name>: {value, environment, source: UI\|ENVIRONMENT}}, apiKey: {apiKeySet, last4, source, environmentKeySet}, effective: {enabled, sharedWithInteractive, provider, baseUrl, model, embeddingModel, timeoutSeconds, maxOutputTokens, temperature, tokenLimitParam, responseFormat, rateLimitPerMinute, geminiApiVersion, geminiApiRevision, geminiThinkingLevel}, savedInUi, updatedBy, updatedAt}], providers, tokenLimitParams, responseFormats, thinkingLevels, secretKeyConfigured}`. `fields` names: `enabled`, `provider`, `baseUrl`, `model`, `embeddingModel`, `timeoutSeconds`, `maxOutputTokens`, `temperature`, `tokenLimitParam`, `responseFormat`, `rateLimitPerMinute`, `geminiApiVersion`, `geminiApiRevision`, `geminiThinkingLevel`. Base URLs are shown without credentials. |
+| `PUT /api/admin/ai/settings/{interactive\|metadata}` | Body: the same field names (null or blank = environment) plus `apiKey` (a new key; blank or absent keeps the saved one) or `keyAction`: `KEEP` (default), `CLEAR` (send no key at all) or `ENVIRONMENT` (forget the saved key). Replaces what was saved for the channel. Answers `{settings, embeddingModelChanged, previousEmbeddingModel, embeddingModel}`; 400 with every problem found. |
+| `POST /api/admin/ai/settings/{channel}/reset` | Forgets the channel's saved settings (409 if the environment alone is not valid). Same answer as PUT. |
+| `POST /api/admin/ai/settings/{channel}/test` | Body optional `{"kind": "COMPLETION"\|"EMBEDDING"}`. Sends one tiny request (a "ping" completion, or one embedding with the embedding model) through the channel as saved, only when called. `{ok, channel, kind, provider, model, millis, message}`; `message` is the safe error text (never the key or the provider's body). |
+
 ### Errors from the provider
 
 | Provider answer | EasyBi answer |
@@ -144,8 +244,19 @@ How the proposal is made (the model never writes SQL and never gives joins):
    join-path service (Neo4j when configured, else the platform database). Tables between them that the model did
    not name (bridge tables) are added, with a warning such as `Joined sales.order_line to link inventory.product`.
    - Several equally short paths: when exactly one uses only tables already named or joined, it is used.
-     Otherwise the answer is a question back: `clarification: {question, options: ["a.x → b.id, then …", …]}`,
+     Otherwise the answer is a question back: `clarification: {id, question, options: ["a.x → b.id, then …", …]}`,
      with no query and no proposed dataset; `explanation` repeats the question.
+   - The clarification is stored (table `ask_clarification`, with the verified path behind each option; the paths
+     never leave the server). The user answers it **by id and option index**: `POST /api/ai/ask` with
+     `{"clarificationId", "choice", "run"?}` (side panel), or `POST /api/conversations/{id}/messages` with the same
+     fields when it belongs to that conversation. Only the owner can answer (else `404`; a conversation's
+     clarification only in its conversation), and `choice` must be an offered option (else `400`). The stored
+     question is asked again, and the planner uses exactly the chosen path, but only while it is still one of the
+     verified paths it finds; otherwise it asks again. Row and column security apply as for any answer.
+   - In a conversation, every path chosen so far applies to later questions too, so the same clarification is not
+     asked again. The answering USER message carries `clarificationId` and `choice` (the option in words); its
+     `question` is the question asked again. Clarifications outside conversations are deleted with the conversation
+     retention (`easybi.conversations.retention-days`).
    - No verified path: a table no field uses is left out with a warning (`… was left out: no verified relationship
      links it to …`); a table the fields use is sent back to the model for correction (repair rounds), and the
      final error says that no verified relationship links the tables.
@@ -191,7 +302,9 @@ Ask finds candidate tables and datasets with three ranked lists, fused by recipr
 3. **Glossary pins**: tables mapped to approved glossary terms found in the question. Their weight (3 by default)
    keeps them first.
 
-Without an embedding model, or when embedding the question fails, Ask uses lists 1 and 3 only; nothing breaks and
+Embeddings run on the metadata channel (model `easybi.ai.metadata.embedding-model`, else
+`easybi.ai.embedding-model`); the question is embedded there too, with the same model as the documents. Without an
+embedding model, or when embedding the question fails, Ask uses lists 1 and 3 only; nothing breaks and
 `GET /api/ai/embeddings/status` says why (`retrievalMode: KEYWORD_ONLY` with a `reason`).
 
 **What is embedded.** Active catalog tables (name, words of the name, description, up to 120 column names),
@@ -206,6 +319,13 @@ dimension changed, removes the vectors of objects that are gone and of other mod
 index per dimension: HNSW by default (`vector(n)` up to 2,000 dimensions, `halfvec(n)` up to 4,000; above that,
 search is exact). The migration enables the `vector` extension when the database allows it. Without pgvector,
 embeddings are unavailable and Ask stays keyword-only. The platform image `pgvector/pgvector:pg17` has it.
+
+**Model guard.** Search only compares vectors stored under the configured embedding model and with the question's
+length. Vectors of another model (for example after moving embeddings to a local model), or stored with another
+length than `easybi.ai.embeddings.dimensions`, are ignored: the status says `reason: REINDEX_REQUIRED` and Ask stays
+keyword-only until a rebuild, which removes the old rows. A question vector whose length differs from the stored
+one is dropped (logged) rather than compared. The guard keys on the model name: the same name served by another
+provider counts as the same model, so rebuild with `full: true` after such a switch.
 
 **Jobs.** A rebuild is a background job (one at a time). Texts are sent in batches of `batch-size`, at most
 `requests-per-minute` requests, with `max-retries` retries and growing pauses on errors. Bad credentials, a
@@ -255,7 +375,7 @@ Endpoints (`PLATFORM_ADMIN` or `DATA_ADMIN`):
 
 | Method and path | Answer |
 |---|---|
-| `GET /api/ai/embeddings/status` | `{available, retrievalMode: HYBRID\|KEYWORD_ONLY, reason, message, provider, model, configuredDimensions, dimension, pgvector, indexType, indexPresent, scopeSchemas, objects: [{type, total, embedded}], lastJob, retrieval: {rrfK, keywordWeight, vectorWeight, glossaryWeight, vectorPool, minDatasetSimilarity}}`. `reason`: `AI_DISABLED`, `NO_EMBEDDING_MODEL`, `PROVIDER_UNSUPPORTED`, `PGVECTOR_MISSING`, `NOT_EMBEDDED` or null. `type`: `TABLE`, `COLUMN`, `GLOSSARY_TERM`, `DATASET`, `DATASET_FIELD`. |
+| `GET /api/ai/embeddings/status` | `{available, retrievalMode: HYBRID\|KEYWORD_ONLY, reason, message, provider, model, configuredDimensions, dimension, pgvector, indexType, indexPresent, scopeSchemas, objects: [{type, total, embedded}], lastJob, retrieval: {rrfK, keywordWeight, vectorWeight, glossaryWeight, vectorPool, minDatasetSimilarity}}`. `reason`: `AI_DISABLED`, `NO_EMBEDDING_MODEL`, `PROVIDER_UNSUPPORTED`, `PGVECTOR_MISSING`, `NOT_EMBEDDED`, `REINDEX_REQUIRED` or null; `provider` and `model` are the metadata channel's. `type`: `TABLE`, `COLUMN`, `GLOSSARY_TERM`, `DATASET`, `DATASET_FIELD`. |
 | `POST /api/ai/embeddings/rebuild` | Body optional `{"full": true}` (re-embed everything). 202 with the job: `{id, status: RUNNING\|SUCCEEDED\|FAILED\|CANCELLED, model, fullRebuild, triggeredBy, total, processed, embedded, unchanged, removed, failed, requests, dimension, cancelRequested, startedAt, finishedAt, lastError}`. 409 when a job is running, no embedding model is configured or pgvector is missing; 503 when the assistant is off. |
 | `GET /api/ai/embeddings/jobs?limit=20` | Latest jobs, newest first. |
 | `GET /api/ai/embeddings/jobs/{id}` | One job (404 if unknown). |
@@ -528,6 +648,11 @@ function over the grouped result, so row security has already been applied to ev
 - Period comparisons need a date dimension, with or without a time grain (without one, each day is a period).
   - They look up the period by date, so a missing month gives NULL rather than the wrong row.
   - "Last year" means 12 months back, or 52 weeks for `WEEK`, so weekdays line up.
+- A filter on the date a comparison or moving average runs along does not hide the earlier periods it needs: they
+  are read from a look-back aggregate (the same query, row security, other filters and HAVING, with the date
+  filters applied to each row's date moved forward by the offset). Only the filtered periods are returned. So with
+  a 2026 filter, January 2026 still shows December 2025 as its previous period. Running totals start within the
+  filter.
 - Modifiers need a numeric measure, except the ranks.
 - Percentages come back as fractions (0.25) with format `PERCENT`. Division by zero gives NULL.
 - Labels describe the modifier, for example `Revenue (running total)` or `Revenue (% change vs last year)`.
@@ -836,7 +961,7 @@ Lists that page take `page` (0-based, at most 10000) and `size` (1–100) and an
 | `GET /api/conversations` | `q`, `archived` (false), `page`, `size` | page of conversation summaries, newest activity first |
 | `GET /api/conversations/{id}` | | conversation with messages |
 | `POST /api/conversations` | `{"workspaceId", "question", "datasetId"?, "run"?}` | `201` conversation; the title is the first question (one line, ≤80 characters) |
-| `POST /api/conversations/{id}/messages` | `{"question", "datasetId"?, "run"?}` | `200` conversation |
+| `POST /api/conversations/{id}/messages` | `{"question", "datasetId"?, "run"?}`, or `{"clarificationId", "choice", "run"?}` to answer a clarification of this conversation | `200` conversation |
 | `PATCH /api/conversations/{id}` | `{"title"?, "archived"?}` | `200` conversation |
 | `DELETE /api/conversations/{id}` | | `204` |
 | `GET /api/library` | `tab` (`all`, `recent`, `favorites`, `shared`), `type`, `q`, `workspaceId`, `page`, `size` | page of library items |

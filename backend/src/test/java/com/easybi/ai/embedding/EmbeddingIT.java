@@ -241,4 +241,24 @@ class EmbeddingIT extends AiIntegrationTest {
         assertThat(job.get("status").asString()).isEqualTo("FAILED");
         assertThat(job.get("lastError").asString()).contains("restart");
     }
+
+    @Test
+    void vectorsOfAnotherModelAreIgnoredUntilARebuild() {
+        platform.sql("""
+                        insert into ai_embedding (object_key, object_type, model, dimension, content_hash, embedding)
+                        values ('TABLE:0', 'TABLE', 'old-local-embed', 3, 'h', cast('[1,2,3]' as vector))""")
+                .update();
+        JsonNode stale = status();
+        assertThat(stale.get("retrievalMode").asString()).isEqualTo("KEYWORD_ONLY");
+        assertThat(stale.get("reason").asString()).isEqualTo("REINDEX_REQUIRED");
+        assertThat(stale.get("message").asString()).contains("old-local-embed").contains("stub-embed");
+        assertThat(stale.get("dimension").isNull()).isTrue();
+
+        JsonNode rebuilt = rebuild(false);
+        assertThat(rebuilt.get("status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(rebuilt.get("removed").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(platform.sql("select count(*) from ai_embedding where model = 'old-local-embed'")
+                .query(Integer.class).single()).isZero();
+        assertThat(status().get("retrievalMode").asString()).isEqualTo("HYBRID");
+    }
 }

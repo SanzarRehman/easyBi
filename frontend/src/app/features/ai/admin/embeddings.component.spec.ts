@@ -47,7 +47,7 @@ describe('EmbeddingsComponent', () => {
   it('keyword-only with AI off: the reason in plain words, and rebuild is blocked', fakeAsync(() => {
     render();
     expect(q('[data-test="emb-mode"]')!.textContent).toContain('Keywords only');
-    expect(q('[data-test="emb-reason"]')!.textContent).toContain('The AI assistant is off');
+    expect(q('[data-test="emb-reason"]')!.textContent).toContain('The AI model for metadata is off');
     expect(q('[data-test="emb-reason"]')!.textContent).toContain('The AI assistant is disabled.');
     expect(q('[data-test="emb-reason"]')!.classList).toContain('eb-banner--warning');
     expect(q('[data-test="emb-objects"]')!.textContent).toContain('0 of 4,264');

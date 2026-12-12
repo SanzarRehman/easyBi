@@ -1,5 +1,6 @@
 package com.easybi.conversation;
 
+import com.easybi.ai.ask.AskApi.Clarification;
 import com.easybi.ai.ask.AskApi.PriorTurn;
 import com.easybi.conversation.ConversationApi.MessageRole;
 import com.easybi.conversation.ConversationApi.MessageStatus;
@@ -43,5 +44,18 @@ class ConversationUnitTest {
         assertThat(turns).extracting(PriorTurn::datasetId).containsExactly(7L, 8L);
         assertThat(turns.getFirst().query().datasetId()).isEqualTo(7L);
         assertThat(ConversationService.history(List.of())).isEmpty();
+    }
+
+    @Test
+    void aClarificationIsNotContextButTheAnswerToItsChoiceIs() {
+        MessageView asked = new MessageView(2, MessageRole.ASSISTANT, null, new StoredAnswer(null, null, null, null,
+                null, null, "Which?", List.of(), List.of(), 0, new Clarification(9L, "Which?", List.of("a", "b"),
+                null)), MessageStatus.SUCCESS, null, null, null, null);
+        MessageView choice = new MessageView(3, MessageRole.USER, "q", null, MessageStatus.SUCCESS, null, null, null,
+                null, 9L, "b");
+        List<PriorTurn> turns = ConversationService.history(List.of(user(1, "q"), asked, choice, answer(4, 7L)));
+        assertThat(turns).extracting(PriorTurn::question).containsExactly("q");
+        assertThat(turns.getFirst().datasetId()).isEqualTo(7L);
+        assertThat(choice.withResult(null, "x").choice()).isEqualTo("b");
     }
 }

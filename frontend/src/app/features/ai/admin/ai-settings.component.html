@@ -1,0 +1,41 @@
+<div class="eb-page">
+  <eb-page-header title="AI settings" subtitle="The AI models EasyBI uses. Settings saved here override the server's environment and apply at once, without a restart.">
+    <span eyebrow class="eb-badge eb-badge--ai eyebrow"><eb-icon name="sparkles" [size]="11" /> AI assistant</span>
+  </eb-page-header>
+
+  <div class="eb-banner" role="note" data-test="precedence">
+    <eb-icon name="info" />
+    <div class="eb-banner__body">
+      <div class="eb-banner__title">Saved here, or from the environment</div>
+      A field you leave blank uses the server's environment value (the EASYBI_AI_* settings in deploy/.env), and
+      then the provider's default. <span class="eb-badge eb-badge--accent">App</span> marks a value saved here,
+      <span class="eb-badge eb-badge--outline">Env</span> one from the environment. "Reset to environment" forgets
+      what was saved for a channel. Only platform administrators see this page, because the base URL can point at
+      hosts inside the server's network and the keys are billed to your account.
+    </div>
+  </div>
+
+  @if (embeddingChange(); as change) {
+    <div class="eb-banner eb-banner--warning" role="status" data-test="reindex-banner">
+      <eb-icon name="alert" />
+      <div class="eb-banner__body">
+        <div class="eb-banner__title">Rebuild the embeddings</div>
+        The embedding model changed ({{ change.from || 'none' }} → {{ change.to || 'none' }}). Ask ignores the stored
+        embeddings until they are rebuilt. <a routerLink="/admin/ai-search">Go to Search &amp; embeddings</a>
+      </div>
+    </div>
+  }
+
+  @if (view.error()) {
+    <eb-error-state [error]="view.error()" title="Could not load the AI settings" (retry)="view.reload()" />
+  } @else if (!view.value()) {
+    <eb-skeleton [rows]="8" />
+  } @else {
+    @let v = view.value()!;
+    <div class="channels">
+      @for (c of v.channels; track c.channel) {
+        <eb-ai-channel-settings [channel]="c" [options]="v" (saved)="onSaved($event)" />
+      }
+    </div>
+  }
+</div>

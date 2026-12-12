@@ -29,6 +29,10 @@ export const AI_ENV_VARS: readonly { name: string; text: string }[] = [
   { name: 'EASYBI_AI_MODEL', text: 'the model name (required, no default)' },
   { name: 'EASYBI_AI_API_KEY', text: 'the provider key (OPENAI and GEMINI; optional for OPENAI_COMPATIBLE)' },
   { name: 'EASYBI_AI_BASE_URL', text: 'the server URL (required for OPENAI_COMPATIBLE)' },
+  {
+    name: 'EASYBI_AI_METADATA_ENABLED',
+    text: 'true to run descriptions, glossary drafts and embeddings on their own model (EASYBI_AI_METADATA_* settings, e.g. a local model); false turns them off',
+  },
 ];
 
 /**

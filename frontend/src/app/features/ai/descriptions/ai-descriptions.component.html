@@ -3,12 +3,12 @@
     <span eyebrow class="eb-badge eb-badge--ai eyebrow"><eb-icon name="sparkles" [size]="11" /> AI assistant</span>
   </eb-page-header>
 
-  @let s = ai.status();
-  @if (ai.loaded() && !ai.enabled()) {
+  @let m = ai.metadata();
+  @if (ai.loaded() && !m?.enabled) {
     <div class="eb-banner eb-banner--ai" role="note" data-test="ai-off-hint">
       <eb-icon name="info" />
       <div class="eb-banner__body">
-        <div class="eb-banner__title">The AI assistant is turned off</div>
+        <div class="eb-banner__title">The AI model for metadata is turned off</div>
         <p>
           Generating descriptions needs an AI provider. An administrator of the EasyBI server sets these environment variables and
           restarts the API (see <span class="eb-mono">backend/README.md</span>, “AI assistant”). Keys never go into files or the browser.
@@ -21,9 +21,10 @@
         <p class="eb-subtle">Suggestions that already exist can still be reviewed below.</p>
       </div>
     </div>
-  } @else if (s) {
-    <p class="eb-subtle provider">
-      <eb-icon name="check-circle" [size]="12" /> Using {{ s.provider }}@if (s.model) { · <span class="eb-mono">{{ s.model }}</span> }
+  } @else if (m) {
+    <p class="eb-subtle provider" data-test="ai-channel">
+      <eb-icon name="check-circle" [size]="12" /> Using {{ m.provider }}@if (m.model) { · <span class="eb-mono">{{ m.model }}</span> }
+      · {{ m.sharedWithInteractive ? 'shared with Ask (no separate metadata model)' : 'metadata channel' }}
     </p>
   }
 

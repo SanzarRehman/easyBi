@@ -12,7 +12,14 @@ export function turnsFromConversation(detail: ConversationDetail, nextId: () => 
     const m = messages[i];
     if (m.role !== 'USER') continue;
     const reply = messages[i + 1]?.role === 'ASSISTANT' ? messages[i + 1] : null;
-    turns.push(turnFrom(detail, m, reply, nextId()));
+    const turn = turnFrom(detail, m, reply, nextId());
+    // A choice marks the clarification it answers (the latest choice wins) and knows its option's index.
+    const asked = m.clarificationId != null ? turns.find((t) => t.answer?.clarification?.id === m.clarificationId) : undefined;
+    if (asked && turn.choice) {
+      asked.chosen = turn.choice.option;
+      turn.choice = { ...turn.choice, index: asked.answer!.clarification!.options.indexOf(turn.choice.option) };
+    }
+    turns.push(turn);
   }
   return turns;
 }
@@ -26,6 +33,8 @@ export function turnFrom(detail: Pick<ConversationDetail, 'id' | 'workspaceId'>,
     workspaceId: detail.workspaceId,
     scopeDatasetId: null,
     question: question.question ?? '',
+    choice: question.clarificationId != null && question.choice ? { clarificationId: question.clarificationId, index: -1, option: question.choice } : null,
+    chosen: null,
     state: ok ? 'done' : reply ? 'failed' : 'asking',
     answer: ok ? answerOf(reply!) : null,
     error: reply && !ok ? { message: reply.error || 'The AI assistant could not answer this question.', retryable: true } : null,

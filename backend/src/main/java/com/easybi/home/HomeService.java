@@ -1,6 +1,7 @@
 package com.easybi.home;
 
 import com.easybi.ai.AiGateway;
+import com.easybi.ai.AiGateway.Feature;
 import com.easybi.common.AppClock;
 import com.easybi.conversation.ConversationApi.ConversationSummary;
 import com.easybi.conversation.ConversationService;
@@ -64,7 +65,7 @@ public class HomeService {
     public HomeView home(AppUser user) {
         List<WorkspaceView> spaces = workspaces.list(user).stream()
                 .sorted(Comparator.comparing((WorkspaceView w) -> !w.favorite())).limit(6).toList();
-        return new HomeView(user.displayName(), greeting(clock.zonedNow().getHour()), ai.settings().enabled(),
+        return new HomeView(user.displayName(), greeting(clock.zonedNow().getHour()), ai.enabled(Feature.ASK),
                 suggestions(user), conversations.list(user, null, false, 0, 5).items(),
                 library.list(user, Tab.FAVORITES, null, null, null, 0, 8).items(),
                 library.list(user, Tab.RECENT, null, null, null, 0, 8).items(),
