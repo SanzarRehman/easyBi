@@ -48,8 +48,8 @@ over the BRD.
       REINDEX_REQUIRED) until a rebuild. The guard keys on the model name only.
     - A model on the server host is `http://host.docker.internal:<port>/v1`, and it must listen on the docker
       bridge (Ollama: `OLLAMA_HOST=0.0.0.0`, firewalled). See backend/README.md, "Two AI channels".
-  - **AI settings in the UI (owner, 2026-12-12: "take these variables on the settings UI").** Branch
-    `server/ai-settings-ui` (based on `server/ask-clarification`). A PLATFORM_ADMIN sets both channels under
+  - **AI settings in the UI (owner, 2026-12-12: "take these variables on the settings UI").** Merged into
+    `main` on 2026-12-12 (from `server/ai-settings-ui`). A PLATFORM_ADMIN sets both channels under
     Admin → AI settings; the env vars stay the defaults.
     - A value saved in the app overrides the env; a blank field falls back to the env, then the provider default.
       "Reset to environment" per channel. Metadata `enabled` is ON/OFF/SHARED (SHARED = blank env = same as
@@ -57,6 +57,9 @@ over the BRD.
     - Stored in `ai_channel_setting` (Flyway V27). The key is encrypted with EASYBI_SECRET_KEY and never
       returned (`apiKeySet`, source, last 4 for long keys); blank keeps it, `keyAction` CLEAR/ENVIRONMENT.
     - Applied at runtime by swapping `AiChannelRegistry` atomically (no restart). Assumes one backend instance.
+    - A key not typed in the same save only goes to the provider and host it already went to (or, for the
+      environment's key, the environment's own); changing the base URL or provider needs the key typed again.
+      This stops an admin from sending a key they cannot read to a server of their choosing.
     - PLATFORM_ADMIN only, because the base URL can reach internal hosts. Every save, reset and test is audited
       with the key masked. "Test connection" sends one tiny completion or embedding, only on click.
 - **Look and feel:**
@@ -193,7 +196,7 @@ over the BRD.
       the fan-out warning on both sides, and their columns go through JOIN_KEY_RESTRICTED. The AI still emits only
       verified LEFT equality joins.
     - Bundles carry them; the manual-join dialog in the dataset builder offers FULL, CROSS and range conditions.
-  - **Branch `server/ask-clarification` (not merged, not deployed):**
+  - **Two AI channels, Ask clarification, look-back fix** (from `server/ask-clarification`, merged 2026-12-12):
     - The two AI channels (see Decisions).
     - Ask clarification end to end (Flyway V26, `ask_clarification`): the question, options and the verified
       paths behind them are stored, in the conversation when there is one. The user answers by clarification id
@@ -207,14 +210,10 @@ over the BRD.
   - `server/ask-clarification` smoke (2026-12-12): 360 backend unit tests, AskClarificationIT and LookBackQueryIT,
     the AI integration tests (one known order-dependent failure, GlossaryImportIT), frontend 1,324 tests on the AI
     channels part, and `ng build` on the merged branch. The full backend suite has not run on this branch.
-  - **Branch `server/ai-settings-ui` (not merged, not deployed; on top of `server/ask-clarification`):** AI
-    settings in the UI (see Decisions), Flyway V27. AI can now be set up in the app (Admin → AI settings) instead
-    of only in `deploy/.env`. Smoke tests only (owner's instruction): backend unit tests (380) and
-    `AiSettingsIT`, frontend specs of the new page, `ng build`.
-- **Test results (2026-12-12, after merging `server/security-fixes`):**
-  - Backend `./mvnw clean verify`: 332 unit and 236 integration tests, about 93% line coverage.
+- **Test results (2026-12-12, laptop, after merging `server/ai-settings-ui`):**
+  - Backend `./mvnw clean verify`: 380 unit and 246 integration tests, about 93% line coverage.
     `SqlServerConnectorIT` is skipped on arm64.
-  - Frontend: 1,320 unit tests, 97.1% line coverage.
+  - Frontend: 1,348 unit tests, 97.05% line coverage.
   - Playwright: 52 passed, 2 skipped (the screenshot spec only runs with `E2E_SHOTS=1`).
 - **Known gaps:**
   - Feed items have no connectionId. The DATA_REFRESH_FAILED link matches the connection by name.
@@ -245,10 +244,6 @@ over the BRD.
     - Container memory limits (about 4.8 GB) are high for the shared 7.7 GB host.
   - A real AI provider: the owner chooses one and sets it under Admin → AI settings (or in `deploy/.env`), plus
     (optionally) a local model for the metadata channel.
-  - Review and merge branch `server/ai-settings-ui` (after `server/ask-clarification`; Flyway V27). Run the full
-    test suites on the laptop before deploying, since only smoke tests ran on the server.
-  - Review and merge branch `server/ask-clarification` (two AI channels, Ask clarification, look-back fix;
-    Flyway V26).
   - Ask the owner about the default for tables without a row policy (ALLOW or DENY).
 
 ## Rules for working here

@@ -162,7 +162,8 @@ test.describe('feed, follows and routines', () => {
     const items = page.locator('[data-test="feed-item"]');
     await expect(items.filter({ hasText: 'Your daily briefing' }).first()).toBeVisible();
     await expect(items.filter({ hasText: 'Open tasks check: Row Count is' }).first()).toBeVisible();
-    await expect(page.locator('[data-type="DAILY_BRIEFING"] li').first()).toContainText('Open tasks check');
+    // Any line: the briefing is made once a day, so an earlier run's e2e routine may be listed first.
+    await expect(page.locator('[data-type="DAILY_BRIEFING"] li', { hasText: 'Open tasks check' }).first()).toBeVisible();
 
     // The routine run above left at least one unread item.
     await page.getByRole('button', { name: /^Unread/ }).click();
