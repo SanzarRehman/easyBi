@@ -41,6 +41,9 @@
       @case ('joins') {
         <eb-typed-join-panel [schemaId]="schemaId()" [schemaName]="schemaName()" [canCheck]="canManage()" (changed)="refresh()" />
       }
+      @case ('documents') {
+        <eb-documents-panel [schemaId]="schemaId()" [schemas]="schemas()" [canRead]="canManage()" />
+      }
     }
   </div>
 </div>

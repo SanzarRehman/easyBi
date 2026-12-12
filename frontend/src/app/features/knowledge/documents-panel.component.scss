@@ -1,0 +1,53 @@
+@use '../data-sources/ds';
+
+:host {
+  display: grid;
+  gap: var(--eb-space-4);
+}
+
+.card {
+  @include ds.panel;
+
+  h2 {
+    @include ds.section-title;
+  }
+}
+
+.small {
+  font-size: var(--eb-fs-sm);
+}
+
+.upload-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--eb-space-3);
+
+  .eb-field {
+    margin: 0;
+  }
+
+  .file {
+    flex: 1 1 260px;
+  }
+}
+
+.title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--eb-accent-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.actions {
+  white-space: nowrap;
+  text-align: right;
+}

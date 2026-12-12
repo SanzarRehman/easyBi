@@ -148,3 +148,105 @@ export interface JoinPreference {
   createdBy: string;
   createdAt: string;
 }
+
+// ---- Documents: specs, change requests and policies read into facts with citations
+
+export type DocumentKind = 'CR' | 'SPEC' | 'POLICY' | 'GLOSSARY' | 'OTHER';
+export type FactKind = 'TERM' | 'METRIC' | 'TABLE' | 'COLUMN' | 'JOIN' | 'CHANGE';
+export type FactStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type ReadStatus = 'NEW' | 'RUNNING' | 'DONE' | 'FAILED';
+
+export interface KnowledgeDocument {
+  id: number;
+  schemaId: number;
+  schema: string;
+  title: string;
+  kind: DocumentKind;
+  fileName: string;
+  contentType: 'PDF' | 'DOCX' | 'TEXT';
+  sizeBytes: number;
+  pages: number | null;
+  chars: number;
+  chunks: number;
+  readStatus: ReadStatus;
+  readCalls: number;
+  readTokens: number;
+  readChunks: number;
+  factsFound: number;
+  factsDropped: number;
+  readError: string | null;
+  readBy: string | null;
+  readStartedAt: string | null;
+  readFinishedAt: string | null;
+  uploadedBy: string;
+  uploadedAt: string;
+  pending: number;
+  approved: number;
+  rejected: number;
+}
+
+/** The fields depend on the kind; see FactModel in the backend. */
+export type FactPayload = Record<string, unknown>;
+
+export interface DocumentFact {
+  id: number;
+  documentId: number;
+  kind: FactKind;
+  status: FactStatus;
+  payload: FactPayload;
+  chunk: number;
+  page: number | null;
+  quote: string;
+  tableId: number | null;
+  table: string | null;
+  columnId: number | null;
+  /** The matched table's or column's description now. */
+  current: string | null;
+  /** Why approving would fail; null when it can be applied. */
+  problem: string | null;
+  appliedRef: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
+}
+
+export interface FactPage {
+  items: DocumentFact[];
+  page: number;
+  size: number;
+  total: number;
+}
+
+export interface FactQuery {
+  status?: FactStatus | null;
+  kind?: FactKind | null;
+  page?: number;
+  size?: number;
+}
+
+export interface FactsDecided {
+  done: number;
+  failed: { id: number; error: string }[];
+}
+
+export interface DocumentExcerpt {
+  chunk: number;
+  page: number | null;
+  text: string;
+}
+
+export interface ImpactNode {
+  uid: string;
+  kind: string;
+  id: number | null;
+  name: string;
+}
+
+export interface DocumentImpact {
+  tables: { id: number | null; name: string; known: boolean; facts: FactKind[] }[];
+  datasets: ImpactNode[];
+  reports: ImpactNode[];
+  dashboards: ImpactNode[];
+  terms: { id: number; key: string; name: string; status: string }[];
+  truncated: boolean;
+}

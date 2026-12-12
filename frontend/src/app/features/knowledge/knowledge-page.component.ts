@@ -11,16 +11,17 @@ import { ErrorStateComponent } from '@shared/components/states/error-state.compo
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { TabItem, TabsComponent } from '@shared/components/tabs/tabs.component';
 import { ColumnNamesPanelComponent } from './column-names-panel.component';
+import { DocumentsPanelComponent } from './documents-panel.component';
 import { InboxPanelComponent } from './inbox-panel.component';
 import { ReadinessPanelComponent } from './readiness-panel.component';
 import { TypedJoinPanelComponent } from './typed-join-panel.component';
 
-export type KnowledgeTab = 'readiness' | 'inbox' | 'names' | 'joins';
-const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins'];
+export type KnowledgeTab = 'readiness' | 'inbox' | 'names' | 'joins' | 'documents';
+const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins', 'documents'];
 
 /**
  * /knowledge (stewards): prepare the data for questions. Readiness per schema, the review inbox, shared column
- * names and typed joins. Tab and schema live in the URL (?tab=inbox&schema=3) so a link opens the same view.
+ * names, typed joins and documents (specs and change requests read into facts). Tab and schema live in the URL (?tab=inbox&schema=3) so a link opens the same view.
  */
 @Component({
   selector: 'eb-knowledge-page',
@@ -34,6 +35,7 @@ const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins'];
     InboxPanelComponent,
     ColumnNamesPanelComponent,
     TypedJoinPanelComponent,
+    DocumentsPanelComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './knowledge-page.component.html',
@@ -66,6 +68,7 @@ export class KnowledgePageComponent {
       { id: 'inbox', label: 'Review inbox', count: this.readiness.value() ? Math.max(0, pending) : null },
       { id: 'names', label: 'Column names' },
       { id: 'joins', label: 'Joins' },
+      { id: 'documents', label: 'Documents' },
     ];
   });
 

@@ -126,7 +126,7 @@ are two independent channels, each with its own settings, provider client and pe
 | Channel | Properties | Features (`AiGateway.Feature`) |
 |---|---|---|
 | interactive | `easybi.ai.*` | `ASK` (Ask, its table selection and repair loop, conversations, Home, the eval harness), `EXPLAIN` (explain, feed narratives, daily briefing) |
-| metadata | `easybi.ai.metadata.*` | `TABLE_DESCRIPTION` (single tables and description jobs), `GLOSSARY_DRAFT`, `EMBEDDING` (documents **and** Ask's question vector) |
+| metadata | `easybi.ai.metadata.*` | `TABLE_DESCRIPTION` (single tables and description jobs), `GLOSSARY_DRAFT`, `EMBEDDING` (documents **and** Ask's question vector), `DOCUMENT_READ` (knowledge documents) |
 
 - **Backward compatible.** Existing `EASYBI_AI_*` settings keep working: with `EASYBI_AI_METADATA_ENABLED` blank,
   the metadata channel uses the interactive settings (still with its own rate counter). Only
@@ -1497,6 +1497,54 @@ DATA_ADMIN and DATA_STEWARD; the writes marked *admins* are for PLATFORM_ADMIN a
 | `easybi.knowledge.join-check-max-checks` | `EASYBI_KNOWLEDGE_JOIN_CHECK_MAX_CHECKS` | `300` |
 | `easybi.knowledge.join-check-sample-values` | `EASYBI_KNOWLEDGE_JOIN_CHECK_SAMPLE_VALUES` | `1000` |
 | `easybi.knowledge.join-check-timeout-seconds` | `EASYBI_KNOWLEDGE_JOIN_CHECK_TIMEOUT_SECONDS` | `20` |
+| `easybi.knowledge.document-max-mb` | `EASYBI_KNOWLEDGE_DOCUMENT_MAX_MB` | `20` (also bounded by `EASYBI_UPLOAD_MAX_MB`) |
+| `easybi.knowledge.document-chunk-chars` | `EASYBI_KNOWLEDGE_DOCUMENT_CHUNK_CHARS` | `6000` |
+| `easybi.knowledge.document-max-chunks` | `EASYBI_KNOWLEDGE_DOCUMENT_MAX_CHUNKS` | `60` (parts the AI reads; the rest is kept, not read) |
+| `easybi.knowledge.document-chunks-per-call` | `EASYBI_KNOWLEDGE_DOCUMENT_CHUNKS_PER_CALL` | `2` |
+
+### Documents
+
+Specifications, change requests (CR), policies and glossaries that explain a schema's data. Stewards upload them;
+an admin has the AI read them; stewards review the facts it proposes. Endpoints are under `/api/knowledge`.
+
+- **Upload** (`POST /documents`, multipart `file`, `schemaId`, `title?`, `kind` = `CR|SPEC|POLICY|GLOSSARY|OTHER`):
+  PDF (PDFBox, page by page), Word `.docx` (POI; tables as tab-separated rows) or UTF-8 `.txt`/`.md`. Only the
+  text is kept, in parts of about `document-chunk-chars` that remember their page; the file itself is not stored.
+  A scanned PDF without a text layer is refused (`400`). The same file twice in a schema is `409`.
+- **Reading** (`POST /documents/{id}/read`, admins, `202`): feature `DOCUMENT_READ` on the **metadata** channel.
+  Each call sends `document-chunks-per-call` parts, the schema's table names (with their reviewed description,
+  at most 15,000 characters) and the approved glossary term names, all as untrusted data blocks. The document's
+  text leaves for the configured model; nothing from the source database does. Every call is audited
+  (`AI_REQUEST`, with `documentId`). Reading again replaces the pending facts and keeps decided ones. A restart
+  marks a reading in progress as `FAILED`.
+- **Facts** (`TERM`, `METRIC`, `TABLE`, `COLUMN`, `JOIN`, `CHANGE`) each cite a part, its page and a quote. A fact
+  is **kept only when its quote is found in the part it cites** (or another part of the same call), comparing
+  letters and digits only; the rest are counted in `factsDropped`. Table and column names are matched to the
+  schema (case and schema prefix do not matter) and rewritten as the catalog spells them; a metric's formula is
+  compiled against its table. What would stop a fact from being applied is its `problem`.
+- **Review** (stewards): approving applies the fact as the reviewer, in one transaction:
+  - `TERM`: a draft glossary term (it still goes through the glossary's review); `METRIC`: a draft term with its
+    metric rule;
+  - `TABLE`, `COLUMN`: the description (and code meanings) as reviewed;
+  - `JOIN`: a verified manual relationship, or the approval of the same join the scan suggested;
+  - `CHANGE`: nothing; approving records that it was seen.
+
+  A reviewer can send an edited `payload` with the approval; it is cleaned and checked like the model's.
+  `applied_ref` records what was created (`term:12`, `table:5`, `column:9`, `relationship:40`). Deleting a
+  document removes its text and facts, never what approved facts created.
+- **Impact** (`GET /documents/{id}/impact`): the tables its facts name (rejected facts aside), whether each is in
+  the catalog, and the datasets, reports and dashboards downstream of the known ones (lineage, at most 30
+  tables), plus the glossary terms mapped to or computed on them.
+
+| Method and path | Notes |
+|---|---|
+| `POST /documents`, `GET /documents?schemaId=`, `GET /documents/{id}`, `DELETE /documents/{id}` | Upload (`201`), list, one, delete (`409` while it is being read). |
+| `POST /documents/{id}/read` (*admins*) | `202`; `409` while reading, `503` when the metadata channel is off. |
+| `GET /documents/{id}/facts?status=&kind=&page=&size=` | `{items, page, size, total}`; pending first. |
+| `GET /documents/{id}/excerpts/{chunk}` | `{chunk, page, text}`: the part a fact cites. |
+| `POST /facts/{factId}/decision` | `{decision: APPROVE\|REJECT, payload?, note?}`; `409` with the problem when it cannot be applied. |
+| `POST /documents/{id}/facts/decide` | `{ids, decision}` (at most 200): `{done, failed: [{id, error}]}`. |
+| `GET /documents/{id}/impact` | `{tables, datasets, reports, dashboards, terms, truncated}`. |
 
 ## Metadata import and export
 

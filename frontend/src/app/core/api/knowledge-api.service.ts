@@ -7,6 +7,14 @@ import {
   ApplyName,
   ColumnNamePage,
   DecideResult,
+  DocumentExcerpt,
+  DocumentFact,
+  DocumentImpact,
+  DocumentKind,
+  FactPage,
+  FactPayload,
+  FactQuery,
+  FactsDecided,
   InboxItemRef,
   InboxPage,
   InboxType,
@@ -15,6 +23,7 @@ import {
   JoinPreference,
   KnowledgeAiUse,
   KnowledgeDecision,
+  KnowledgeDocument,
   Readiness,
   TypedJoin,
 } from './knowledge-models';
@@ -105,5 +114,62 @@ export class KnowledgeApi {
 
   removePreference(id: number): Observable<void> {
     return this.http.delete<void>(`${this.base}/join-preferences/${id}`, { context: writeContext() });
+  }
+
+  // ---- Documents
+
+  documents(schemaId?: number | null): Observable<KnowledgeDocument[]> {
+    return this.http.get<KnowledgeDocument[]>(`${this.base}/documents`, { params: params({ schemaId }), context: readContext() });
+  }
+
+  document(id: number): Observable<KnowledgeDocument> {
+    return this.http.get<KnowledgeDocument>(`${this.base}/documents/${id}`, { context: readContext() });
+  }
+
+  /** Silent: the upload form shows 400 (type, no text), 409 (already uploaded) and 413 itself. */
+  uploadDocument(schemaId: number, file: File, title: string | null, kind: DocumentKind): Observable<KnowledgeDocument> {
+    const body = new FormData();
+    body.append('file', file, file.name);
+    body.append('schemaId', String(schemaId));
+    body.append('kind', kind);
+    if (title?.trim()) body.append('title', title.trim());
+    return this.http.post<KnowledgeDocument>(`${this.base}/documents`, body, { context: writeContext({ silent: true }) });
+  }
+
+  deleteDocument(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/documents/${id}`, { context: writeContext() });
+  }
+
+  /** Starts reading with the AI (administrators); 409 while it runs, 503 when the AI is off. */
+  readDocument(id: number): Observable<KnowledgeDocument> {
+    return this.http.post<KnowledgeDocument>(`${this.base}/documents/${id}/read`, null, { context: writeContext() });
+  }
+
+  facts(documentId: number, query: FactQuery = {}): Observable<FactPage> {
+    return this.http.get<FactPage>(`${this.base}/documents/${documentId}/facts`, {
+      params: params({ status: query.status, kind: query.kind, page: query.page ?? 0, size: query.size ?? 50 }),
+      context: readContext(),
+    });
+  }
+
+  excerpt(documentId: number, chunk: number): Observable<DocumentExcerpt> {
+    return this.http.get<DocumentExcerpt>(`${this.base}/documents/${documentId}/excerpts/${chunk}`, { context: readContext() });
+  }
+
+  /** Silent: the fact card shows 409 problems (an unknown table, a formula) next to the fact. */
+  decideFact(id: number, decision: 'APPROVE' | 'REJECT', payload?: FactPayload | null, note?: string | null): Observable<DocumentFact> {
+    return this.http.post<DocumentFact>(
+      `${this.base}/facts/${id}/decision`,
+      { decision, payload: payload ?? null, note: note ?? null },
+      { context: writeContext({ silent: true }) },
+    );
+  }
+
+  decideFacts(documentId: number, ids: number[], decision: 'APPROVE' | 'REJECT'): Observable<FactsDecided> {
+    return this.http.post<FactsDecided>(`${this.base}/documents/${documentId}/facts/decide`, { ids, decision }, { context: writeContext() });
+  }
+
+  documentImpact(documentId: number): Observable<DocumentImpact> {
+    return this.http.get<DocumentImpact>(`${this.base}/documents/${documentId}/impact`, { context: readContext() });
   }
 }

@@ -1,4 +1,4 @@
-import { InboxItem, Readiness } from '@core/api/knowledge-models';
+import { DocumentFact, KnowledgeDocument, InboxItem, Readiness } from '@core/api/knowledge-models';
 
 export function readiness(overrides: Partial<Readiness> = {}): Readiness {
   return {
@@ -34,6 +34,61 @@ export function inboxItem(overrides: Partial<InboxItem> = {}): InboxItem {
     usage: 3,
     pendingColumns: 4,
     emptyWhenProfiled: false,
+    ...overrides,
+  };
+}
+
+export function knowledgeDocument(overrides: Partial<KnowledgeDocument> = {}): KnowledgeDocument {
+  return {
+    id: 4,
+    schemaId: 3,
+    schema: 'sales',
+    title: 'CR 42',
+    kind: 'CR',
+    fileName: 'cr-42.pdf',
+    contentType: 'PDF',
+    sizeBytes: 20480,
+    pages: 3,
+    chars: 4000,
+    chunks: 2,
+    readStatus: 'DONE',
+    readCalls: 1,
+    readTokens: 1500,
+    readChunks: 2,
+    factsFound: 2,
+    factsDropped: 0,
+    readError: null,
+    readBy: 'bi.admin',
+    readStartedAt: '2026-12-12T09:00:00Z',
+    readFinishedAt: '2026-12-12T09:01:00Z',
+    uploadedBy: 'sam',
+    uploadedAt: '2026-12-12T08:00:00Z',
+    pending: 2,
+    approved: 0,
+    rejected: 0,
+    ...overrides,
+  };
+}
+
+export function documentFact(overrides: Partial<DocumentFact> = {}): DocumentFact {
+  return {
+    id: 10,
+    documentId: 4,
+    kind: 'TERM',
+    status: 'PENDING',
+    payload: { name: 'Invoice', definition: 'A bill sent to a customer.', synonyms: ['Bill'] },
+    chunk: 0,
+    page: 2,
+    quote: 'An invoice is a bill',
+    tableId: null,
+    table: null,
+    columnId: null,
+    current: null,
+    problem: null,
+    appliedRef: null,
+    decidedBy: null,
+    decidedAt: null,
+    note: null,
     ...overrides,
   };
 }

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { SILENT_ERRORS } from '../http/api-error';
 import { KnowledgeApi } from './knowledge-api.service';
 
 describe('KnowledgeApi', () => {
@@ -73,5 +74,55 @@ describe('KnowledgeApi', () => {
     prefer.flush({});
     api.removePreference(9).subscribe();
     expect(http.expectOne('/api/knowledge/join-preferences/9').request.method).toBe('DELETE');
+  });
+
+  it('uploads, lists, reads and deletes documents', () => {
+    api.documents().subscribe();
+    http.expectOne('/api/knowledge/documents').flush([]);
+    api.documents(3).subscribe();
+    http.expectOne('/api/knowledge/documents?schemaId=3').flush([]);
+    api.document(4).subscribe();
+    http.expectOne('/api/knowledge/documents/4').flush({});
+
+    const file = new File(['text'], 'cr.md');
+    api.uploadDocument(3, file, '  CR 42 ', 'CR').subscribe();
+    const upload = http.expectOne('/api/knowledge/documents');
+    const body = upload.request.body as FormData;
+    expect(body.get('file')).toEqual(jasmine.any(File));
+    expect(body.get('schemaId')).toBe('3');
+    expect(body.get('kind')).toBe('CR');
+    expect(body.get('title')).toBe('CR 42');
+    expect(upload.request.context.get(SILENT_ERRORS)).toBeTrue();
+    upload.flush({});
+    api.uploadDocument(3, file, null, 'SPEC').subscribe();
+    const untitled = http.expectOne('/api/knowledge/documents');
+    expect((untitled.request.body as FormData).has('title')).toBeFalse();
+    untitled.flush({});
+
+    api.readDocument(4).subscribe();
+    expect(http.expectOne('/api/knowledge/documents/4/read').request.method).toBe('POST');
+    api.deleteDocument(4).subscribe();
+    expect(http.expectOne('/api/knowledge/documents/4').request.method).toBe('DELETE');
+  });
+
+  it('lists, explains and decides facts', () => {
+    api.facts(4).subscribe();
+    http.expectOne('/api/knowledge/documents/4/facts?page=0&size=50').flush({ items: [] });
+    api.facts(4, { status: 'PENDING', kind: 'TERM', page: 2, size: 10 }).subscribe();
+    http.expectOne('/api/knowledge/documents/4/facts?status=PENDING&kind=TERM&page=2&size=10').flush({ items: [] });
+    api.excerpt(4, 2).subscribe();
+    http.expectOne('/api/knowledge/documents/4/excerpts/2').flush({});
+    api.documentImpact(4).subscribe();
+    http.expectOne('/api/knowledge/documents/4/impact').flush({});
+
+    api.decideFact(7, 'APPROVE', { name: 'x' }, 'ok').subscribe();
+    const decide = http.expectOne('/api/knowledge/facts/7/decision');
+    expect(decide.request.body).toEqual({ decision: 'APPROVE', payload: { name: 'x' }, note: 'ok' });
+    expect(decide.request.context.get(SILENT_ERRORS)).toBeTrue();
+    decide.flush({});
+    api.decideFact(7, 'REJECT').subscribe();
+    expect(http.expectOne('/api/knowledge/facts/7/decision').request.body).toEqual({ decision: 'REJECT', payload: null, note: null });
+    api.decideFacts(4, [1, 2], 'APPROVE').subscribe();
+    expect(http.expectOne('/api/knowledge/documents/4/facts/decide').request.body).toEqual({ ids: [1, 2], decision: 'APPROVE' });
   });
 });

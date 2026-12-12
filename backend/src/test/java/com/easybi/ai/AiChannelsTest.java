@@ -220,7 +220,7 @@ class AiChannelsTest {
         assertThat(metadata.model()).isEqualTo("llama-local");
         assertThat(metadata.embeddingModel()).isEqualTo("nomic-embed");
         assertThat(metadata.sharedWithInteractive()).isFalse();
-        assertThat(metadata.features()).containsExactly("TABLE_DESCRIPTION", "GLOSSARY_DRAFT", "EMBEDDING");
+        assertThat(metadata.features()).containsExactly("TABLE_DESCRIPTION", "GLOSSARY_DRAFT", "EMBEDDING", "DOCUMENT_READ");
         String serialized = json.writeValueAsString(status);
         assertThat(serialized).doesNotContain("sk-hosted-secret", "local-secret", "host.docker.internal", "11434");
 

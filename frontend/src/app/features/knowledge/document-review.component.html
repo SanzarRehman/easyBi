@@ -1,0 +1,240 @@
+<div class="head">
+  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="back.emit()" data-test="back"><eb-icon name="arrow-left" [size]="14" /> Documents</button>
+</div>
+
+@if (document.error(); as error) {
+  <eb-error-state [error]="error" title="Could not load the document" (retry)="document.reload()" />
+} @else if (!document.value()) {
+  <eb-skeleton [rows]="4" />
+} @else {
+  @let d = document.value()!;
+  <section class="card summary" aria-labelledby="doc-title" data-test="document">
+    <div class="summary__top">
+      <div>
+        <h2 id="doc-title">{{ d.title }}</h2>
+        <p class="eb-subtle small">
+          <span class="eb-badge">{{ kindLabel(d.kind) }}</span>
+          {{ d.fileName }}{{ d.pages ? ' · ' + d.pages + ' pages' : '' }} · {{ d.chunks }} {{ d.chunks === 1 ? 'part' : 'parts' }} · <span class="eb-mono">{{ d.schema }}</span> ·
+          uploaded {{ d.uploadedAt | ebAgo }} by {{ d.uploadedBy }}
+        </p>
+      </div>
+      <div class="summary__actions">
+        <button type="button" class="eb-btn" (click)="showImpact.set(!showImpact())" [attr.aria-pressed]="showImpact()" data-test="impact-toggle">
+          <eb-icon name="link" [size]="14" /> What it touches
+        </button>
+        @if (canRead()) {
+          <button type="button" class="eb-btn eb-btn--primary" (click)="read()" [disabled]="running() || busy() === 'read'" data-test="read">
+            <eb-icon name="sparkles" [size]="14" /> {{ d.readStatus === 'NEW' ? 'Read with AI' : 'Read again' }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <p class="status" role="status" data-test="read-status">
+      <strong>{{ readLabel(d) }}</strong>
+      @if (d.readStatus !== 'NEW') {
+        <span class="eb-subtle small">
+          · {{ d.factsFound }} {{ d.factsFound === 1 ? 'fact' : 'facts' }} found
+          @if (d.factsDropped) {
+            · {{ d.factsDropped }} left out because their quote was not in the document
+          }
+          · {{ d.readCalls }} model {{ d.readCalls === 1 ? 'call' : 'calls' }}, {{ d.readTokens }} tokens
+        </span>
+      }
+    </p>
+    @if (running()) {
+      <div class="bar" role="progressbar" aria-label="Reading progress" [attr.aria-valuenow]="d.readChunks" aria-valuemin="0" [attr.aria-valuemax]="d.chunks">
+        <span class="bar__fill" [style.width.%]="percent(d)"></span>
+      </div>
+    }
+    @if (d.readStatus === 'FAILED' && d.readError) {
+      <div class="eb-banner eb-banner--danger" role="alert" data-test="read-error"><eb-icon name="alert" /> <div class="eb-banner__body">{{ d.readError }}</div></div>
+    }
+    @if (d.readStatus === 'NEW' && !canRead()) {
+      <p class="eb-subtle small">An administrator reads the document with the AI; its facts then appear here for review.</p>
+    }
+    @if (d.readStatus !== 'NEW' && d.readStatus !== 'RUNNING' && d.readError && d.readStatus !== 'FAILED') {
+      <p class="eb-subtle small" data-test="read-warning">Some parts could not be read: {{ d.readError }}</p>
+    }
+  </section>
+
+  @if (showImpact()) {
+    <section class="card" aria-labelledby="impact-heading" data-test="impact">
+      <h2 id="impact-heading">What it touches</h2>
+      @if (impact.error(); as error) {
+        <eb-error-state [error]="error" title="Could not work out what it touches" (retry)="impact.reload()" />
+      } @else if (!impact.value()) {
+        <eb-skeleton [rows]="2" />
+      } @else {
+        @let i = impact.value()!;
+        @if (!i.tables.length) {
+          <p class="eb-subtle">No facts name a table yet.</p>
+        } @else {
+          <ul role="list" class="chips">
+            @for (t of i.tables; track t.name) {
+              <li class="chip" [class.is-new]="!t.known" data-test="impact-table">
+                @if (t.id) {
+                  <a class="eb-mono" [routerLink]="['/catalog/tables', t.id]">{{ t.name }}</a>
+                } @else {
+                  <span class="eb-mono">{{ t.name }}</span>&ngsp;<span class="eb-badge eb-badge--warning">not in the catalog</span>
+                }
+              </li>
+            }
+          </ul>
+          <dl class="eb-dl impact">
+            <dt>Datasets</dt>
+            <dd>{{ i.datasets.length ? '' : 'None' }}@for (n of i.datasets; track n.uid) {<a [routerLink]="['/datasets', n.id]">{{ n.name }}</a>{{ $last ? '' : ', ' }}}</dd>
+            <dt>Reports</dt>
+            <dd>{{ i.reports.length ? '' : 'None' }}@for (n of i.reports; track n.uid) {<a [routerLink]="['/reports', n.id]">{{ n.name }}</a>{{ $last ? '' : ', ' }}}</dd>
+            <dt>Dashboards</dt>
+            <dd>{{ i.dashboards.length ? '' : 'None' }}@for (n of i.dashboards; track n.uid) {<a [routerLink]="['/dashboards', n.id]">{{ n.name }}</a>{{ $last ? '' : ', ' }}}</dd>
+            <dt>Glossary terms</dt>
+            <dd>{{ i.terms.length ? '' : 'None' }}@for (t of i.terms; track t.id) {<a [routerLink]="['/glossary/terms', t.id]">{{ t.name }}</a>{{ $last ? '' : ', ' }}}</dd>
+          </dl>
+          @if (i.truncated) {
+            <p class="eb-subtle small">Only part of the lineage was followed; there may be more.</p>
+          }
+        }
+      }
+    </section>
+  }
+
+  <section class="card" aria-labelledby="facts-heading">
+    <div class="toolbar">
+      <h2 id="facts-heading">Facts</h2>
+      <div class="seg" role="group" aria-label="Show facts">
+        @for (s of statuses; track s.label) {
+          <button type="button" class="eb-btn eb-btn--sm" [class.eb-btn--primary]="status() === s.value" [attr.aria-pressed]="status() === s.value" (click)="setStatus(s.value)">{{ s.label }}</button>
+        }
+      </div>
+      <label class="eb-visually-hidden" for="fact-kind">Kind of fact</label>
+      <select id="fact-kind" class="eb-select eb-select--sm" (change)="setKind($any($event.target).value)" data-test="fact-kind">
+        <option value="" [selected]="kind() === null">All kinds</option>
+        @for (k of kinds; track k) {
+          <option [value]="k" [selected]="kind() === k">{{ labels[k].label }}</option>
+        }
+      </select>
+      <span class="eb-spacer"></span>
+      @if (applicable().length) {
+        <button type="button" class="eb-btn eb-btn--sm" (click)="approveAll()" [disabled]="busy() !== null" data-test="approve-all">
+          <eb-icon name="check" [size]="14" /> Approve {{ applicable().length }} without problems
+        </button>
+      }
+    </div>
+
+    @if (facts.error(); as error) {
+      <eb-error-state [error]="error" title="Could not load the facts" (retry)="facts.reload()" />
+    } @else if (!facts.value()) {
+      <eb-skeleton [rows]="4" />
+    } @else if (!facts.value()!.items.length) {
+      <eb-empty-state [compact]="true" icon="check" [title]="status() === 'PENDING' ? 'Nothing to review' : 'No facts here'" [message]="d.readStatus === 'NEW' ? 'The document has not been read yet.' : null" />
+    } @else {
+      <ul role="list" class="facts">
+        @for (f of facts.value()!.items; track f.id) {
+          <li class="fact" [class.is-problem]="!!f.problem && f.status === 'PENDING'" data-test="fact">
+            <div class="fact__head">
+              <span class="eb-badge eb-badge--ai">{{ labels[f.kind].label }}</span>
+              <strong class="fact__title" [class.eb-mono]="f.kind !== 'TERM' && f.kind !== 'METRIC' && f.kind !== 'CHANGE'">{{ title(f) }}</strong>
+              @if (f.status !== 'PENDING') {
+                <span class="eb-badge" [class.eb-badge--success]="f.status === 'APPROVED'">{{ f.status === 'APPROVED' ? 'Approved' : 'Rejected' }} by {{ f.decidedBy }}</span>
+              }
+            </div>
+
+            @if (editing() === f.id) {
+              <form class="edit" (submit)="$event.preventDefault(); saveEdit(f)" data-test="fact-form">
+                @for (field of fields(f.kind); track field.key) {
+                  <div class="eb-field">
+                    <label [for]="'fact-' + f.id + '-' + field.key">{{ field.label }}</label>
+                    @switch (field.type) {
+                      @case ('long') {
+                        <textarea [id]="'fact-' + f.id + '-' + field.key" class="eb-textarea" [class.eb-mono]="field.mono" rows="3" [value]="form()[field.key]" (input)="setField(field.key, $any($event.target).value)"></textarea>
+                      }
+                      @case ('values') {
+                        <textarea [id]="'fact-' + f.id + '-' + field.key" class="eb-textarea eb-mono" rows="3" [value]="form()[field.key]" (input)="setField(field.key, $any($event.target).value)"></textarea>
+                      }
+                      @case ('action') {
+                        <select [id]="'fact-' + f.id + '-' + field.key" class="eb-select" (change)="setField(field.key, $any($event.target).value)">
+                          @for (a of actions; track a) {
+                            <option [value]="a" [selected]="form()[field.key] === a">{{ a }}</option>
+                          }
+                        </select>
+                      }
+                      @default {
+                        <input [id]="'fact-' + f.id + '-' + field.key" class="eb-input" [class.eb-mono]="field.mono" [value]="form()[field.key]" (input)="setField(field.key, $any($event.target).value)" [attr.data-field]="field.key" />
+                      }
+                    }
+                    @if (field.hint) {
+                      <span class="eb-field__hint">{{ field.hint }}</span>
+                    }
+                  </div>
+                }
+                <div class="eb-field">
+                  <label [for]="'fact-' + f.id + '-note'">Note <span class="eb-subtle">(optional)</span></label>
+                  <input [id]="'fact-' + f.id + '-note'" class="eb-input" maxlength="1000" [value]="note()" (input)="note.set($any($event.target).value)" />
+                </div>
+                <div class="fact__actions">
+                  <button type="button" class="eb-btn eb-btn--sm" (click)="cancelEdit()">Cancel</button>
+                  <button type="submit" class="eb-btn eb-btn--primary eb-btn--sm" [disabled]="busy() === f.id" data-test="save-fact">Approve with changes</button>
+                </div>
+              </form>
+            } @else {
+              @if (rows(f).length) {
+                <dl class="eb-dl rows">
+                  @for (r of rows(f); track r.label) {
+                    <dt>{{ r.label }}</dt>
+                    <dd [class.eb-mono]="r.mono">{{ r.value }}</dd>
+                  }
+                </dl>
+              }
+            }
+
+            <blockquote class="quote" data-test="quote">
+              “{{ f.quote }}”
+              <footer class="eb-subtle small">
+                {{ f.page ? 'Page ' + f.page : 'Part ' + (f.chunk + 1) }} ·
+                <button type="button" class="linkish" (click)="toggleContext(f)" [attr.aria-expanded]="!!excerptOf(f)" data-test="context">{{ excerptOf(f) ? 'Hide the text around it' : 'Show the text around it' }}</button>
+              </footer>
+            </blockquote>
+            @if (excerpts()[f.id] === 'loading') {
+              <eb-skeleton [rows]="2" />
+            } @else if (excerpts()[f.id] === 'failed') {
+              <p class="eb-subtle small">The text could not be loaded.</p>
+            } @else if (excerptOf(f)) {
+              @let h = highlight(excerptOf(f)!.text, f.quote);
+              <div class="excerpt" data-test="excerpt">{{ h.before }}<mark>{{ h.match }}</mark>{{ h.after }}</div>
+            }
+
+            @if (f.status === 'PENDING') {
+              @if (errors()[f.id] || f.problem; as problem) {
+                <p class="problem" role="alert" data-test="problem"><eb-icon name="alert" [size]="14" /> {{ problem }} @if (f.kind !== 'CHANGE') { — edit the fact to fix it, or reject it. }</p>
+              }
+              @if (editing() !== f.id) {
+                <div class="fact__actions">
+                  <span class="eb-subtle small">{{ labels[f.kind].applies }}</span>
+                  <span class="eb-spacer"></span>
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="reject(f)" [disabled]="busy() !== null" data-test="reject">Reject</button>
+                  <button type="button" class="eb-btn eb-btn--sm" (click)="edit(f)" [disabled]="busy() !== null" data-test="edit">Edit</button>
+                  <button type="button" class="eb-btn eb-btn--primary eb-btn--sm" (click)="approve(f)" [disabled]="busy() !== null || (!!f.problem && f.kind !== 'CHANGE')" data-test="approve">Approve</button>
+                </div>
+              }
+            } @else {
+              <p class="eb-subtle small decided">
+                {{ f.decidedAt | ebAgo }}{{ f.note ? ' · “' + f.note + '”' : '' }}
+                @if (link(f.appliedRef); as l) {
+                  · <a [routerLink]="l.path">{{ l.label }}</a>
+                }
+              </p>
+            }
+          </li>
+        }
+      </ul>
+      @if (pages() > 1) {
+        <div class="pager">
+          <button type="button" class="eb-btn eb-btn--sm" (click)="prevPage()" [disabled]="page() === 0">Previous</button>
+          <span class="eb-subtle small">Page {{ page() + 1 }} of {{ pages() }}</span>
+          <button type="button" class="eb-btn eb-btn--sm" (click)="nextPage()" [disabled]="page() >= pages() - 1" data-test="next">Next</button>
+        </div>
+      }
+    }
+  </section>
+}

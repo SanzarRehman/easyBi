@@ -1,0 +1,98 @@
+@if (openId(); as id) {
+  <eb-document-review [documentId]="id" [canRead]="canRead()" (back)="back()" />
+} @else {
+  <section class="card upload" aria-labelledby="upload-heading" data-test="upload">
+    <h2 id="upload-heading">Add a document</h2>
+    <p class="eb-subtle small">
+      A specification, change request or policy that explains the data. The AI reads it and proposes terms, metrics, meanings and joins, each with the
+      sentence it came from; nothing changes until a steward approves it. PDF, Word (.docx) or text, up to the server’s size limit. Only the text is kept.
+    </p>
+    <form class="upload-form" (submit)="$event.preventDefault(); upload(fileInput)">
+      <div class="eb-field file">
+        <label for="doc-file">File</label>
+        <input #fileInput id="doc-file" type="file" class="eb-input" [accept]="accept" (change)="chooseFile(fileInput)" data-test="file" />
+      </div>
+      <div class="eb-field">
+        <label for="doc-title">Title <span class="eb-subtle">(optional)</span></label>
+        <input id="doc-title" class="eb-input" maxlength="300" placeholder="The file name" [value]="title()" (input)="title.set($any($event.target).value)" data-test="title" />
+      </div>
+      <div class="eb-field">
+        <label for="doc-kind">Kind</label>
+        <select id="doc-kind" class="eb-select" (change)="setKind($any($event.target).value)" data-test="kind">
+          @for (k of kinds; track k.value) {
+            <option [value]="k.value" [selected]="k.value === kind()">{{ k.label }}</option>
+          }
+        </select>
+      </div>
+      @if (schemaId() === null) {
+        <div class="eb-field">
+          <label for="doc-schema">Schema</label>
+          <select id="doc-schema" class="eb-select" (change)="setUploadSchema($any($event.target).value)" data-test="upload-schema">
+            <option value="" [selected]="uploadSchema() === null">Choose…</option>
+            @for (s of schemas(); track s.schemaId) {
+              <option [value]="s.schemaId" [selected]="s.schemaId === uploadSchema()">{{ s.schema }}</option>
+            }
+          </select>
+        </div>
+      }
+      <button type="submit" class="eb-btn eb-btn--primary" [disabled]="uploading() || !file()" data-test="upload-button">
+        <eb-icon name="upload" [size]="14" /> {{ uploading() ? 'Uploading…' : 'Upload' }}
+      </button>
+    </form>
+    @if (error(); as e) {
+      <p class="eb-field__error" role="alert" data-test="upload-error">{{ e }}</p>
+    }
+  </section>
+
+  <section class="card" aria-labelledby="documents-heading">
+    <h2 id="documents-heading">Documents</h2>
+    @if (documents.error(); as error) {
+      <eb-error-state [error]="error" title="Could not load the documents" (retry)="documents.reload()" />
+    } @else if (!documents.value()) {
+      <eb-skeleton [rows]="3" />
+    } @else if (!documents.value()!.length) {
+      <eb-empty-state [compact]="true" icon="file" title="No documents yet" message="Upload a document above to start." />
+    } @else {
+      <div class="eb-table-wrap">
+        <table class="eb-table">
+          <caption class="eb-visually-hidden">Documents</caption>
+          <thead>
+            <tr>
+              <th scope="col">Document</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Facts</th>
+              <th scope="col">Uploaded</th>
+              <th scope="col"><span class="eb-visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (d of documents.value(); track d.id) {
+              <tr data-test="document">
+                <td>
+                  <button type="button" class="eb-link title" (click)="open(d)">{{ d.title }}</button>
+                  <div class="eb-subtle small">
+                    {{ d.fileName }} · {{ size(d.sizeBytes) }}{{ d.pages ? ' · ' + d.pages + ' pages' : '' }} · <span class="eb-mono">{{ d.schema }}</span>
+                  </div>
+                </td>
+                <td><span class="eb-badge">{{ kindLabel(d.kind) }}</span></td>
+                <td>
+                  <span [class.eb-badge--danger]="d.readStatus === 'FAILED'" [class.eb-badge--info]="d.readStatus === 'RUNNING'" class="eb-badge">{{ readLabel(d) }}</span>
+                  @if (d.approved || d.rejected) {
+                    <div class="eb-subtle small">{{ d.approved }} approved · {{ d.rejected }} rejected</div>
+                  }
+                </td>
+                <td class="eb-subtle small">{{ d.uploadedAt | ebAgo }} by {{ d.uploadedBy }}</td>
+                <td class="actions">
+                  <button type="button" class="eb-btn eb-btn--sm" (click)="open(d)">Open</button>
+                  <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="remove(d)" [disabled]="d.readStatus === 'RUNNING'" [attr.aria-label]="'Delete ' + d.title">
+                    <eb-icon name="trash" [size]="14" />
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+}

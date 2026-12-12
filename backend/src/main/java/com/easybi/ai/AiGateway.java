@@ -39,7 +39,7 @@ public class AiGateway {
     /** What a call is for; each feature belongs to one channel. */
     public enum Feature {
         TABLE_DESCRIPTION(Kind.METADATA), ASK(Kind.INTERACTIVE), EXPLAIN(Kind.INTERACTIVE),
-        GLOSSARY_DRAFT(Kind.METADATA), EMBEDDING(Kind.METADATA);
+        GLOSSARY_DRAFT(Kind.METADATA), EMBEDDING(Kind.METADATA), DOCUMENT_READ(Kind.METADATA);
 
         private final Kind channel;
 
