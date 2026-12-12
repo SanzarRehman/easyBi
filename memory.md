@@ -231,8 +231,15 @@ over the BRD.
     not read at all returns nothing, even rows that only the FULL-joined side has. Range-join validity periods
     are not checked for overlaps (the builder only warns). No e2e spec covers the new join UI yet.
 - **Still to do:**
-  - **Run the accuracy gold set against a real model** once the owner chooses an AI provider and key. Until then
-    there are no real accuracy numbers.
+  - **First real accuracy run (2026-12-12, local dev, 9Router at localhost:20128 -> GitHub Copilot `gh/gpt-4.1`,
+    keyword-only retrieval, no embedding model):** 53 of 68 answered, and every answered query ran (100% valid).
+    Table recall@k 0.73, tables chosen 0.42, exact definition 0.21, result match 0.33 (of 24 checked). Weakest:
+    joins (recall@k 0.24) and ratio/CASE questions. 9 of the 15 errors were Copilot's "utility model" rate limit
+    (q60–q68), 6 were invalid queries (formula misuse, duplicate names, wrong shape). Next: rerun q60–q68 when the
+    quota resets, add an embedding model, try a stronger model, and improve join retrieval.
+  - Through 9Router only `gh/gpt-4.1` and `gh/gpt-4o` work on this Copilot plan (others: model_not_supported;
+    `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read). The server cannot reach the
+    laptop's localhost router.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
   - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed and merged
     (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip
