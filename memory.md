@@ -48,6 +48,17 @@ over the BRD.
       REINDEX_REQUIRED) until a rebuild. The guard keys on the model name only.
     - A model on the server host is `http://host.docker.internal:<port>/v1`, and it must listen on the docker
       bridge (Ollama: `OLLAMA_HOST=0.0.0.0`, firewalled). See backend/README.md, "Two AI channels".
+  - **AI settings in the UI (owner, 2026-12-12: "take these variables on the settings UI").** Branch
+    `server/ai-settings-ui` (based on `server/ask-clarification`). A PLATFORM_ADMIN sets both channels under
+    Admin → AI settings; the env vars stay the defaults.
+    - A value saved in the app overrides the env; a blank field falls back to the env, then the provider default.
+      "Reset to environment" per channel. Metadata `enabled` is ON/OFF/SHARED (SHARED = blank env = same as
+      interactive).
+    - Stored in `ai_channel_setting` (Flyway V27). The key is encrypted with EASYBI_SECRET_KEY and never
+      returned (`apiKeySet`, source, last 4 for long keys); blank keeps it, `keyAction` CLEAR/ENVIRONMENT.
+    - Applied at runtime by swapping `AiChannelRegistry` atomically (no restart). Assumes one backend instance.
+    - PLATFORM_ADMIN only, because the base URL can reach internal hosts. Every save, reset and test is audited
+      with the key masked. "Test connection" sends one tiny completion or embedding, only on click.
 - **Look and feel:**
   - Features inspired by AWS Quick: chat-first Home, Spaces, Library, Feed, Routines.
   - A Power BI-style left rail with large icons.
@@ -56,7 +67,7 @@ over the BRD.
 
 ## Stack and layout
 - `backend/` holds Spring Boot 4.2 on Java 25 (Maven wrapper), with:
-  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V26. V14–V19 are
+  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V27. V14–V19 are
     unused gaps; never reuse them.
   - Tests: Testcontainers 2 and JaCoCo (target 90% lines). `*IT` classes run under Failsafe.
   - Packages: identity, access, catalog, source, connection, connector(+dialect), ingest, datastore, dataset,
@@ -196,6 +207,10 @@ over the BRD.
   - `server/ask-clarification` smoke (2026-12-12): 360 backend unit tests, AskClarificationIT and LookBackQueryIT,
     the AI integration tests (one known order-dependent failure, GlossaryImportIT), frontend 1,324 tests on the AI
     channels part, and `ng build` on the merged branch. The full backend suite has not run on this branch.
+  - **Branch `server/ai-settings-ui` (not merged, not deployed; on top of `server/ask-clarification`):** AI
+    settings in the UI (see Decisions), Flyway V27. AI can now be set up in the app (Admin → AI settings) instead
+    of only in `deploy/.env`. Smoke tests only (owner's instruction): backend unit tests (380) and
+    `AiSettingsIT`, frontend specs of the new page, `ng build`.
 - **Test results (2026-12-12, after merging `server/security-fixes`):**
   - Backend `./mvnw clean verify`: 332 unit and 236 integration tests, about 93% line coverage.
     `SqlServerConnectorIT` is skipped on arm64.
@@ -228,8 +243,10 @@ over the BRD.
     - Copy policy link is written after the data commit.
     - Custom SQL warnings vanish after save, and renaming a column drops its policy.
     - Container memory limits (about 4.8 GB) are high for the shared 7.7 GB host.
-  - A real AI provider: the owner chooses one and sets the key in `deploy/.env`, plus (optionally) a local model
-    for the metadata channel.
+  - A real AI provider: the owner chooses one and sets it under Admin → AI settings (or in `deploy/.env`), plus
+    (optionally) a local model for the metadata channel.
+  - Review and merge branch `server/ai-settings-ui` (after `server/ask-clarification`; Flyway V27). Run the full
+    test suites on the laptop before deploying, since only smoke tests ran on the server.
   - Review and merge branch `server/ask-clarification` (two AI channels, Ask clarification, look-back fix;
     Flyway V26).
   - Ask the owner about the default for tables without a row policy (ALLOW or DENY).

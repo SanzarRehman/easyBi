@@ -9,7 +9,9 @@ When off, every AI endpoint answers `503 AI assistant is not configured` and `GE
 `{"enabled": false, ...}`.
 
 The assistant has **two channels** (see [Two AI channels](#two-ai-channels)): `easybi.ai.*` is the interactive
-channel, `easybi.ai.metadata.*` the metadata channel. Configure them with environment variables only. Never put keys in property files or in the repository.
+channel, `easybi.ai.metadata.*` the metadata channel. Configure them with environment variables (the defaults), or
+as a platform administrator in the app under **Admin → AI settings** (see [AI settings in the app](#ai-settings-in-the-app)).
+Never put keys in property files or in the repository.
 The API key is never logged, never returned by any endpoint and never put in a URL.
 
 ### Properties
@@ -157,6 +159,51 @@ there, not only on 127.0.0.1: for Ollama set `OLLAMA_HOST=0.0.0.0:11434` (or the
 `172.17.0.1:11434`) in its systemd unit, and keep the port closed to the internet with the firewall (allow only
 the docker subnets, for example `ufw allow from 172.16.0.0/12 to any port 11434`). vLLM: `--host 0.0.0.0`;
 LM Studio: "Serve on local network". After changing the embedding model, rebuild the embeddings.
+
+### AI settings in the app
+
+A platform administrator can set every channel setting in the app (**Admin → AI settings**) instead of, or on top
+of, the environment variables: enabled, provider, base URL, API key, model, embedding model, timeout, max output
+tokens, temperature, token-limit param, response format, rate limit per minute, and the Gemini api-version,
+revision and thinking level.
+
+- **Precedence.** A value saved in the app overrides the environment value. A field left blank falls back to the
+  environment (`EASYBI_AI_*` / `EASYBI_AI_METADATA_*`), then to the provider's default, so an existing `deploy/.env`
+  keeps working unchanged and stays the default. "Reset to environment" forgets everything saved for one channel.
+  The page marks each value `App` (saved in the app) or `Env`.
+- **Metadata fallback unchanged.** The metadata channel's `enabled` is `ON`, `OFF` or `SHARED` ("Same as
+  interactive", what a blank `EASYBI_AI_METADATA_ENABLED` means); the saved values go through the same channel
+  building and checks as the environment at startup.
+- **Storage.** One row per channel in `ai_channel_setting` (Flyway V27); NULL columns mean "environment". The API key
+  is encrypted with `EASYBI_SECRET_KEY` (AES-GCM, bound to the channel, like connection secrets) and is never
+  returned: responses carry only `apiKeySet`, its `source` (`UI`, `ENVIRONMENT` or `NONE`) and, for keys of 16+
+  characters, the last 4. Without `EASYBI_SECRET_KEY` a key cannot be saved in the app (409). A saved key that
+  cannot be decrypted (the secret key changed) is ignored with a warning; the environment key applies.
+- **Applied at runtime.** A save is validated, stored and swapped in atomically (`AiChannelRegistry`): requests
+  already running finish on the channel they started with, the next ones use the new settings, no restart. A
+  channel whose settings did not change keeps its provider and rate counter. At startup the saved settings apply
+  over the environment; saved settings that no longer pass the checks are logged and ignored (the platform still
+  starts on the environment). One backend instance per database is assumed: another instance sees a change only
+  after a restart.
+- **Embedding model.** When a save or reset gives the metadata channel another embedding model, the response says
+  so (`embeddingModelChanged`), the stored vectors are ignored (`REINDEX_REQUIRED` on the embeddings status) and
+  the page asks for confirmation before saving and links to the rebuild.
+- **Security.** Only `PLATFORM_ADMIN` may read or change these settings (`@PreAuthorize`; the page is hidden for
+  everyone else). This is deliberate: the base URL may point at hosts inside the server's network
+  (`host.docker.internal` is the intended way to reach a local model), so letting anyone else set it would be a
+  server-side request forgery risk. Every field is validated: provider and enum values, base URL `http`/`https`
+  with a host and no user name, password, query or fragment, numeric ranges (timeout 1–600 s, max output tokens
+  1–200,000, rate 1–10,000 per minute, temperature 0–2 or `omit`), Gemini version/revision formats, and length
+  limits (URL and key 500, model names 200). Every save, reset and test is audited (`AI_SETTINGS_UPDATE`,
+  `AI_SETTINGS_RESET`, `AI_SETTINGS_TEST` on `AI_CHANNEL`) with the fields changed, before and after; the key
+  appears only as "saved in the app", "replaced", "environment" or "none".
+
+| Endpoint (PLATFORM_ADMIN) | |
+|---|---|
+| `GET /api/admin/ai/settings` | `{channels: [{channel, fields: {<name>: {value, environment, source: UI\|ENVIRONMENT}}, apiKey: {apiKeySet, last4, source, environmentKeySet}, effective: {enabled, sharedWithInteractive, provider, baseUrl, model, embeddingModel, timeoutSeconds, maxOutputTokens, temperature, tokenLimitParam, responseFormat, rateLimitPerMinute, geminiApiVersion, geminiApiRevision, geminiThinkingLevel}, savedInUi, updatedBy, updatedAt}], providers, tokenLimitParams, responseFormats, thinkingLevels, secretKeyConfigured}`. `fields` names: `enabled`, `provider`, `baseUrl`, `model`, `embeddingModel`, `timeoutSeconds`, `maxOutputTokens`, `temperature`, `tokenLimitParam`, `responseFormat`, `rateLimitPerMinute`, `geminiApiVersion`, `geminiApiRevision`, `geminiThinkingLevel`. Base URLs are shown without credentials. |
+| `PUT /api/admin/ai/settings/{interactive\|metadata}` | Body: the same field names (null or blank = environment) plus `apiKey` (a new key; blank or absent keeps the saved one) or `keyAction`: `KEEP` (default), `CLEAR` (send no key at all) or `ENVIRONMENT` (forget the saved key). Replaces what was saved for the channel. Answers `{settings, embeddingModelChanged, previousEmbeddingModel, embeddingModel}`; 400 with every problem found. |
+| `POST /api/admin/ai/settings/{channel}/reset` | Forgets the channel's saved settings (409 if the environment alone is not valid). Same answer as PUT. |
+| `POST /api/admin/ai/settings/{channel}/test` | Body optional `{"kind": "COMPLETION"\|"EMBEDDING"}`. Sends one tiny request (a "ping" completion, or one embedding with the embedding model) through the channel as saved, only when called. `{ok, channel, kind, provider, model, millis, message}`; `message` is the safe error text (never the key or the provider's body). |
 
 ### Errors from the provider
 
