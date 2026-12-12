@@ -10,6 +10,7 @@ const TONES: Record<string, { tone: Tone; icon: IconName | null; label: string }
   SUCCEEDED: { tone: 'success', icon: 'check-circle', label: 'Succeeded' },
   FAILED: { tone: 'danger', icon: 'x-circle', label: 'Failed' },
   CANCELLED: { tone: 'neutral', icon: 'x', label: 'Cancelled' },
+  BUDGET_REACHED: { tone: 'warning', icon: 'alert', label: 'Budget reached' },
   ADDED: { tone: 'success', icon: 'plus', label: 'Added' },
   CHANGED: { tone: 'warning', icon: 'edit', label: 'Changed' },
   REMOVED: { tone: 'danger', icon: 'trash', label: 'Removed' },

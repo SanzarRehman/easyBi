@@ -23,6 +23,8 @@ import com.easybi.dataset.DatasetModel.Status;
 import com.easybi.dataset.DatasetResolver;
 import com.easybi.dataset.DatasetResolver.Resolved;
 import com.easybi.glossary.GlossaryLookup;
+import com.easybi.knowledge.KnowledgeLookup;
+import com.easybi.knowledge.KnowledgeModel.TableKnowledge;
 import com.easybi.graph.query.GraphApi.Hop;
 import com.easybi.graph.query.GraphApi.JoinPath;
 import com.easybi.graph.query.GraphApi.JoinPathResult;
@@ -77,10 +79,12 @@ class AgentTools {
     private final RelationshipRepository relationships;
     private final DatasetResolver resolver;
     private final QueryService queries;
+    private final KnowledgeLookup knowledge;
 
     AgentTools(CatalogRetriever retriever, GlossaryLookup glossary, EmbeddingService embeddings,
                CatalogLookup catalog, JoinPathService paths, RelationshipRepository relationships,
-               DatasetResolver resolver, QueryService queries) {
+               DatasetResolver resolver, QueryService queries, KnowledgeLookup knowledge) {
+        this.knowledge = knowledge;
         this.retriever = retriever;
         this.glossary = glossary;
         this.embeddings = embeddings;
@@ -122,6 +126,7 @@ class AgentTools {
         List<Candidate> found = retriever.shortlist(QuestionWords.of(text), s.limits().searchResults(),
                 glossary.forQuestion(text).tableIds(), nearest);
         List<Map<String, Object>> data = new ArrayList<>();
+        Map<Long, TableKnowledge> known = knowledge.tables(found.stream().map(Candidate::id).toList());
         for (Candidate c : found) {
             s.saw(c.id());
             Map<String, Object> table = new LinkedHashMap<>();
@@ -130,6 +135,13 @@ class AgentTools {
             putDescription(table, c, 200);
             if (c.rowEstimate() != null) {
                 table.put("rows", c.rowEstimate());
+            }
+            TableKnowledge k = known.get(c.id());
+            if (k != null && k.kind() != null) {
+                table.put("kind", k.kind().name());
+            }
+            if (k != null && Boolean.TRUE.equals(k.emptyWhenProfiled())) {
+                table.put("emptyWhenProfiled", true);
             }
             data.add(table);
         }
@@ -158,6 +170,7 @@ class AgentTools {
         }
         Map<Long, Candidate> described = new LinkedHashMap<>();
         retriever.byIds(ids).forEach(c -> described.put(c.id(), c));
+        Map<Long, TableKnowledge> known = knowledge.tables(ids);
         List<Object> data = new ArrayList<>();
         List<String> outcome = new ArrayList<>();
         for (long id : ids) {
@@ -175,14 +188,16 @@ class AgentTools {
                 continue;
             }
             s.saw(id);
-            data.add(tableData(s, info, described.get(id), plan));
+            data.add(tableData(s, info, described.get(id), plan, known.get(id)));
             outcome.add(info.name());
         }
         return new ToolResult("describe_tables", ids.toString(), data,
                 outcome.isEmpty() ? "nothing described" : "described " + String.join(", ", outcome), true);
     }
 
-    private Map<String, Object> tableData(AgentSession s, TableInfo info, Candidate c, TableAccessPlan plan) {
+    private Map<String, Object> tableData(AgentSession s, TableInfo info, Candidate c, TableAccessPlan plan,
+                                          TableKnowledge k) {
+        boolean rowLimited = !plan.rowFilters().isEmpty();
         Set<String> hidden = new HashSet<>(plan.hiddenColumns());
         Set<String> masked = new HashSet<>();
         plan.columns().stream().filter(PlannedColumn::masked).forEach(col -> masked.add(col.name()));
@@ -205,6 +220,8 @@ class AgentTools {
             if (masked.contains(col.name())) {
                 column.put("masked", true);
             }
+            KnowledgeData.column(column, k == null ? null : k.column(col.name()), masked.contains(col.name()),
+                    rowLimited);
             columns.add(column);
         }
         Map<String, Object> table = new LinkedHashMap<>();
@@ -214,6 +231,7 @@ class AgentTools {
         if (info.rowEstimate() != null) {
             table.put("rows", info.rowEstimate());
         }
+        KnowledgeData.table(table, k);
         table.put("columns", columns);
         if (visible > columns.size()) {
             table.put("columnsNotShown", visible - columns.size());

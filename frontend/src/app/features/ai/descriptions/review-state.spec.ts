@@ -3,7 +3,7 @@ import { DescriptionJob } from '@core/api/models';
 import { Observable, of } from 'rxjs';
 import { descriptionView, job } from '../testing/ai-fixtures';
 import { jobPercent, pollJob } from './job-poller';
-import { columnReview, editedText, pendingCount, reviewAll, tableReview } from './review-state';
+import { columnChanges, columnReview, editedText, formatCodes, hasCodes, parseCodes, pendingCount, reviewAll, tableReview } from './review-state';
 
 describe('review-state', () => {
   const view = descriptionView();
@@ -42,6 +42,60 @@ describe('review-state', () => {
     expect(reviewAll(nothing, 'APPROVED', null, {})).toBeNull();
     expect(pendingCount(view)).toBe(3);
     expect(pendingCount(nothing)).toBe(0);
+  });
+});
+
+describe('review-state: kinds, roles, units and codes', () => {
+  const coded = descriptionView({
+    kind: 'FACT',
+    grain: 'One row per task',
+    columns: [
+      { name: 'state_', dataType: 'text', comment: null, aiDescription: 'State', aiStatus: 'SUGGESTED', role: 'CODE', unit: null, values: [{ value: 'a', meaning: 'Active' }] },
+      { name: 'took_', dataType: 'bigint', comment: null, aiDescription: 'Duration', aiStatus: 'SUGGESTED', role: 'MEASURE', unit: 'ms', values: [] },
+    ],
+  });
+
+  it('reads and writes code meanings as "value = meaning" lines', () => {
+    expect(formatCodes([{ value: 'a', meaning: 'Active' }, { value: 'b', meaning: 'x = y' }])).toBe('a = Active\nb = x = y');
+    expect(formatCodes(undefined)).toBe('');
+    expect(parseCodes(' a = Active \nno equals\n = no value\nb = x = y\nc =  ')).toEqual([
+      { value: 'a', meaning: 'Active' },
+      { value: 'b', meaning: 'x = y' },
+    ]);
+    expect(hasCodes('CODE')).toBeTrue();
+    expect(hasCodes('FLAG')).toBeTrue();
+    expect(hasCodes('NAME')).toBeFalse();
+    expect(hasCodes(null)).toBeFalse();
+  });
+
+  it('sends only what the reviewer changed on a column', () => {
+    const state = coded.columns[0];
+    expect(columnChanges(state, { role: 'CODE', unit: '', codes: 'a = Active' })).toEqual({});
+    expect(columnChanges(state, { role: 'FLAG', codes: 'a = Active\nb = Blocked' })).toEqual({
+      role: 'FLAG',
+      values: [{ value: 'a', meaning: 'Active' }, { value: 'b', meaning: 'Blocked' }],
+    });
+    expect(columnChanges(state, { codes: '' })).toEqual({ values: [] });
+    expect(columnChanges(coded.columns[1], { unit: ' seconds ' })).toEqual({ unit: 'seconds' });
+    expect(columnChanges(undefined, { role: 'CODE' })).toEqual({});
+    expect(columnChanges(state, undefined)).toEqual({});
+    expect(columnReview(coded, 'state_', 'APPROVED', 'State', { role: 'NAME' })).toEqual({ status: null, columns: [{ name: 'state_', status: 'APPROVED', role: 'NAME' }] });
+    expect(columnReview(coded, 'state_', 'REJECTED', 'State', { role: 'NAME' })).toEqual({ status: null, columns: [{ name: 'state_', status: 'REJECTED' }] });
+  });
+
+  it('sends the table kind and grain when changed', () => {
+    expect(tableReview(coded, 'APPROVED', null, { kind: 'FACT', grain: 'One row per task' })).toEqual({ status: 'APPROVED', columns: [] });
+    expect(tableReview(coded, 'APPROVED', null, { kind: 'HISTORY', grain: ' One row per finished task ' })).toEqual({
+      status: 'APPROVED',
+      kind: 'HISTORY',
+      grain: 'One row per finished task',
+      columns: [],
+    });
+    expect(tableReview(coded, 'APPROVED', null, { kind: '' })).toEqual({ status: 'APPROVED', columns: [] });
+    expect(tableReview(coded, 'REJECTED', null, { kind: 'HISTORY' })).toEqual({ status: 'REJECTED', columns: [] });
+    const all = reviewAll(coded, 'APPROVED', null, {}, { took_: { unit: 's' } }, { kind: 'ENTITY' });
+    expect(all?.kind).toBe('ENTITY');
+    expect(all?.columns).toEqual([{ name: 'state_', status: 'APPROVED' }, { name: 'took_', status: 'APPROVED', unit: 's' }]);
   });
 });
 

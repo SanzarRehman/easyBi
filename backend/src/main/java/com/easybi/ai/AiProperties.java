@@ -30,7 +30,7 @@ public record AiProperties(boolean enabled, AiProviderType provider, String base
         embeddingModel = blankToNull(embeddingModel);
         temperature = blankToNull(temperature);
         gemini = gemini == null ? new Gemini(null, null, null) : gemini;
-        descriptions = descriptions == null ? new Descriptions(false) : descriptions;
+        descriptions = descriptions == null ? new Descriptions(false, null, null) : descriptions;
         ask = ask == null ? new Ask(null, null, null, null, null, null) : ask;
         explain = explain == null ? new Explain(null, null, null) : explain;
     }
@@ -50,8 +50,19 @@ public record AiProperties(boolean enabled, AiProviderType provider, String base
         }
     }
 
-    /** @param includeSampleValues add a few values of visible, unmasked columns to description prompts */
-    public record Descriptions(boolean includeSampleValues) {
+    /**
+     * @param includeSampleValues add a few values of visible, unmasked columns, and profiled values (min, max, top
+     *                            values) of tables without row policies, to description prompts
+     * @param jobConcurrency      tables a background description job describes at the same time (1 to 8,
+     *                            default 2)
+     * @param refreshSearch       after a description job, re-embed what changed when an embedding model is set
+     *                            (default true)
+     */
+    public record Descriptions(boolean includeSampleValues, Integer jobConcurrency, Boolean refreshSearch) {
+        public Descriptions {
+            jobConcurrency = jobConcurrency == null ? 2 : Math.clamp(jobConcurrency, 1, 8);
+            refreshSearch = refreshSearch == null || refreshSearch;
+        }
     }
 
     /**

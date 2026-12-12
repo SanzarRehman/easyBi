@@ -25,10 +25,16 @@ import com.easybi.catalog.CatalogViews.TableSummary;
 import com.easybi.common.ApiException;
 import com.easybi.dataset.DatasetResolver;
 import com.easybi.identity.AppUser;
+import com.easybi.knowledge.KnowledgeModel.ColumnRole;
+import com.easybi.knowledge.KnowledgeModel.TableKind;
+import com.easybi.knowledge.KnowledgeModel.ValueMeaning;
+import com.easybi.profile.ColumnProfiler.TopValue;
+import com.easybi.profile.ProfileService;
 import com.easybi.connection.SourceHandle;
 import com.easybi.connection.SourceRegistry;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -56,6 +62,9 @@ public class DescriptionService {
     static final int SAMPLE_ROWS = 20;
     static final int SAMPLES_PER_COLUMN = 3;
     static final int SAMPLE_TEXT = 40;
+    static final int MAX_GRAIN = 300;
+    static final int MAX_UNIT = 40;
+    static final int MAX_MEANING = 200;
 
     private final AiGateway ai;
     private final CatalogQueryService catalog;
@@ -65,10 +74,14 @@ public class DescriptionService {
     private final AuditService audit;
     private final JsonMapper json;
     private final boolean includeSampleValues;
+    private final DescriptionContextBuilder contexts;
+    private final ProfileService profiles;
 
     public DescriptionService(AiGateway ai, CatalogQueryService catalog, DescriptionRepository repository,
                               AccessPlanner planner, SourceRegistry sources, AuditService audit, JsonMapper json,
-                              AiProperties properties) {
+                              AiProperties properties, DescriptionContextBuilder contexts, ProfileService profiles) {
+        this.contexts = contexts;
+        this.profiles = profiles;
         this.ai = ai;
         this.catalog = catalog;
         this.repository = repository;
@@ -83,9 +96,14 @@ public class DescriptionService {
         return repository.view(tableId).orElseThrow(DescriptionService::notFound);
     }
 
-    /** Interactive generation for one table: rate-limited per user. */
+    /** Interactive generation for one table: rate-limited per user; profiles the table first when it has no profile. */
     public DescriptionView generate(AppUser user, long tableId) {
         ai.admit(user, Feature.TABLE_DESCRIPTION);
+        try {
+            profiles.profileMissing(user.username(), List.of(tableId));
+        } catch (RuntimeException e) {
+            log.warn("Profiling table {} before describing it failed: {}", tableId, e.getMessage());
+        }
         describe(user, user.username(), tableId);
         return view(tableId);
     }
@@ -94,52 +112,129 @@ public class DescriptionService {
      * Generates and stores a suggestion for one table (used by background jobs too, without the rate limit).
      *
      * @param sampleUser whose row and column policies limit sample values (null: no samples)
+     * @return tokens the model used (the provider's count, else an estimate from the text length)
      */
-    void describe(AppUser sampleUser, String actor, long tableId) {
+    long describe(AppUser sampleUser, String actor, long tableId) {
         TableDetail detail = catalog.table(tableId).orElseThrow(DescriptionService::notFound);
         if (!"ACTIVE".equals(detail.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "This table no longer exists in the source");
         }
         Map<String, List<String>> samples = includeSampleValues && sampleUser != null
                 ? sampleValues(sampleUser, tableId) : Map.of();
-        AiPrompt prompt = DescriptionPrompts.build(detail, samples, json);
+        DescriptionContext context = contexts.build(tableId, detail.canonicalId(), samples, includeSampleValues);
+        AiPrompt prompt = DescriptionPrompts.build(detail, context, json);
         AiCompletion completion = ai.complete(actor, Feature.TABLE_DESCRIPTION, prompt,
-                Map.of("tableId", tableId, "sampleValues", !samples.isEmpty()));
-        Suggestion suggestion = parse(completion.json(), detail.columns());
-        repository.saveSuggestion(tableId, suggestion.table(), suggestion.columns(), completion.model(),
-                searchWords(suggestion));
+                Map.of("tableId", tableId, "sampleValues", !context.samples().isEmpty(),
+                        "promptVersion", DescriptionPrompts.VERSION));
+        Suggestion suggestion = parse(completion.json(), detail.columns(), context);
+        repository.saveSuggestion(tableId, suggestion, completion.model(), searchWords(suggestion));
         audit.record(actor, "AI_DESCRIPTION_SUGGESTED", "TABLE", tableId, Map.of(
                 "table", detail.table().schema() + "." + detail.table().name(),
                 "columns", suggestion.columns().size()));
+        return tokens(completion, prompt);
     }
 
-    record Suggestion(String table, Map<String, String> columns) {
+    static long tokens(AiCompletion completion, AiPrompt prompt) {
+        if (completion.usage() != null && completion.usage().totalTokens() != null) {
+            return completion.usage().totalTokens();
+        }
+        if (completion.usage() != null && completion.usage().inputTokens() != null
+                && completion.usage().outputTokens() != null) {
+            return (long) completion.usage().inputTokens() + completion.usage().outputTokens();
+        }
+        long chars = prompt.system().length() + (completion.text() == null ? 0 : completion.text().length());
+        for (AiPrompt.AiMessage m : prompt.messages()) {
+            chars += m.text().length();
+        }
+        return chars / 4;
     }
 
-    /** Keeps only text for the table and its real columns, cleaned and capped. */
+    /** A drafted column: description, role, unit and meanings of code values seen in the data. */
+    record ColumnSuggestion(String description, ColumnRole role, String unit, List<ValueMeaning> values) {
+    }
+
+    record Suggestion(String table, TableKind kind, String grain, Map<String, ColumnSuggestion> columns) {
+    }
+
     static Suggestion parse(JsonNode answer, List<ColumnView> columns) {
+        return parse(answer, columns, DescriptionContext.NONE);
+    }
+
+    /**
+     * Keeps only text for the table and its real columns, cleaned and capped. Code meanings are kept only for
+     * CODE and FLAG columns and only for values seen in the data (top values or samples), or, for numeric and
+     * boolean columns, values within the profiled range: the model may not invent codes.
+     */
+    static Suggestion parse(JsonNode answer, List<ColumnView> columns, DescriptionContext context) {
         if (answer == null || !answer.path("table").isString() || clean(answer.path("table").asString()).isEmpty()) {
             throw AiException.unreadable();
         }
-        Map<String, String> byName = new HashMap<>();
-        Map<String, String> byLowerName = new HashMap<>();
+        Map<String, ColumnView> byName = new HashMap<>();
+        Map<String, ColumnView> byLowerName = new HashMap<>();
         for (ColumnView c : columns) {
-            byName.put(c.name(), c.name());
-            byLowerName.putIfAbsent(c.name().toLowerCase(Locale.ROOT), c.name());
+            byName.put(c.name(), c);
+            byLowerName.putIfAbsent(c.name().toLowerCase(Locale.ROOT), c);
         }
-        Map<String, String> texts = new LinkedHashMap<>();
+        Map<String, ColumnSuggestion> texts = new LinkedHashMap<>();
         for (JsonNode item : answer.path("columns")) {
             if (!item.path("name").isString() || !item.path("description").isString()) {
                 continue;
             }
             String name = item.path("name").asString();
-            String column = byName.getOrDefault(name, byLowerName.get(name.toLowerCase(Locale.ROOT)));
+            ColumnView column = byName.getOrDefault(name, byLowerName.get(name.toLowerCase(Locale.ROOT)));
             String text = cap(clean(item.path("description").asString()), MAX_COLUMN_TEXT);
-            if (column != null && !text.isEmpty()) {
-                texts.putIfAbsent(column, text);
+            if (column == null || text.isEmpty() || texts.containsKey(column.name())) {
+                continue;
+            }
+            ColumnRole role = ColumnRole.parse(item.path("role").asString(null));
+            String unit = item.path("unit").isString() ? cap(clean(item.path("unit").asString()), MAX_UNIT) : "";
+            List<ValueMeaning> values = role == ColumnRole.CODE || role == ColumnRole.FLAG
+                    ? meanings(item.path("values"), column, context) : List.of();
+            texts.put(column.name(), new ColumnSuggestion(text, role, unit.isEmpty() ? null : unit, values));
+        }
+        String grain = answer.path("grain").isString() ? cap(clean(answer.path("grain").asString()), MAX_GRAIN) : "";
+        return new Suggestion(cap(clean(answer.path("table").asString()), MAX_TABLE_TEXT),
+                TableKind.parse(answer.path("kind").asString(null)), grain.isEmpty() ? null : grain, texts);
+    }
+
+    private static List<ValueMeaning> meanings(JsonNode items, ColumnView column, DescriptionContext context) {
+        Set<String> seen = new HashSet<>(context.samples().getOrDefault(column.name(), List.of()));
+        DescriptionContext.ProfileFacts profile = context.profiles().get(column.name());
+        if (profile != null && profile.topValues() != null) {
+            profile.topValues().stream().map(TopValue::value).forEach(seen::add);
+        }
+        List<ValueMeaning> values = new ArrayList<>();
+        Set<String> taken = new HashSet<>();
+        for (JsonNode item : items) {
+            if (values.size() >= DescriptionPrompts.MAX_VALUE_MEANINGS || !item.path("value").isString()
+                    || !item.path("meaning").isString()) {
+                continue;
+            }
+            String value = item.path("value").asString();
+            String meaning = cap(clean(item.path("meaning").asString()), MAX_MEANING);
+            if (!meaning.isEmpty() && taken.add(value) && (seen.contains(value) || inRange(value, column, profile))) {
+                values.add(new ValueMeaning(value, meaning));
             }
         }
-        return new Suggestion(cap(clean(answer.path("table").asString()), MAX_TABLE_TEXT), texts);
+        return List.copyOf(values);
+    }
+
+    /** A number within the profiled min and max of a numeric column, or true/false of a boolean one. */
+    static boolean inRange(String value, ColumnView column, DescriptionContext.ProfileFacts profile) {
+        String type = column.dataType() == null ? "" : column.dataType().toLowerCase(Locale.ROOT);
+        if (type.startsWith("bool")) {
+            return value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false");
+        }
+        if (profile == null || profile.min() == null || profile.max() == null) {
+            return false;
+        }
+        try {
+            java.math.BigDecimal v = new java.math.BigDecimal(value.trim());
+            return v.compareTo(new java.math.BigDecimal(profile.min().trim())) >= 0
+                    && v.compareTo(new java.math.BigDecimal(profile.max().trim())) <= 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     @Transactional
@@ -156,8 +251,11 @@ public class DescriptionService {
                         + "generate a suggestion first");
             }
             boolean approved = request.status() == ReviewStatus.APPROVED;
-            repository.reviewTable(tableId, request.status().name(), approved ? text : null, user.username(),
-                    approved ? words(text) : null);
+            TableKind kind = request.kind() != null ? request.kind() : current.kind();
+            String grain = request.grain() != null ? blankToNull(cap(clean(request.grain()), MAX_GRAIN))
+                    : current.grain();
+            repository.reviewTable(tableId, request.status().name(), approved ? text : null,
+                    approved ? kind : null, approved ? grain : null, user.username(), approved ? words(text) : null);
         }
         Map<String, ColumnDescription> columns = new HashMap<>();
         current.columns().forEach(c -> columns.put(c.name(), c));
@@ -180,8 +278,15 @@ public class DescriptionService {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Column '" + r.name() + "' has no description to "
                         + "approve");
             }
-            repository.reviewColumn(tableId, r.name(), r.status().name(),
-                    r.status() == ReviewStatus.APPROVED ? text : null);
+            if (r.status() == ReviewStatus.APPROVED) {
+                repository.reviewColumn(tableId, r.name(), r.status().name(), text,
+                        r.role() != null ? r.role() : column.role(),
+                        r.unit() != null ? blankToNull(cap(clean(r.unit()), MAX_UNIT)) : column.unit(),
+                        r.values() != null ? reviewedValues(r.values()) : column.values(), user.username());
+            } else {
+                repository.reviewColumn(tableId, r.name(), r.status().name(), null, null, null, List.of(),
+                        user.username());
+            }
             reviewed++;
         }
         audit.record(user.username(), "AI_DESCRIPTION_REVIEWED", "TABLE", tableId, Map.of(
@@ -189,6 +294,27 @@ public class DescriptionService {
                 "status", request.status() == null ? "UNCHANGED" : request.status().name(),
                 "edited", request.description() != null, "columns", reviewed));
         return view(tableId);
+    }
+
+    /** A reviewer's code meanings: cleaned, capped, without blanks or repeated values. */
+    static List<ValueMeaning> reviewedValues(List<ValueMeaning> values) {
+        List<ValueMeaning> kept = new ArrayList<>();
+        Set<String> taken = new HashSet<>();
+        for (ValueMeaning v : values) {
+            if (v == null || v.value() == null || v.meaning() == null || kept.size() >= 50) {
+                continue;
+            }
+            String value = cap(v.value().replaceAll("\\p{Cntrl}", ""), 100);
+            String meaning = cap(clean(v.meaning()), MAX_MEANING);
+            if (!value.isEmpty() && !meaning.isEmpty() && taken.add(value)) {
+                kept.add(new ValueMeaning(value, meaning));
+            }
+        }
+        return List.copyOf(kept);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isEmpty() ? null : value;
     }
 
     public Page<TableSummary> queue(String status, Long schemaId, int page, int size) {
@@ -241,7 +367,7 @@ public class DescriptionService {
     private static String searchWords(Suggestion s) {
         List<String> parts = new ArrayList<>();
         parts.add(s.table());
-        parts.addAll(s.columns().values());
+        s.columns().values().forEach(c -> parts.add(c.description()));
         return words(String.join(" ", parts));
     }
 

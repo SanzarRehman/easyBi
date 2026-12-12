@@ -10,13 +10,14 @@ import { ErrorStateComponent } from '@shared/components/states/error-state.compo
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { AgoPipe, DateTimePipe } from '@shared/pipes/format.pipes';
-import { columnReview, pendingCount, reviewAll, tableReview } from './review-state';
+import { COLUMN_ROLES, ColumnExtras, columnReview, formatCodes, hasCodes, pendingCount, reviewAll, TABLE_KINDS, TableExtras, tableReview } from './review-state';
 
 const STATUS_LABEL: Record<string, string> = { NONE: 'None', SUGGESTED: 'Awaiting review', APPROVED: 'Approved', REJECTED: 'Rejected' };
 
 /**
- * Review of one table's AI descriptions: the database comment for reference, the AI suggestion (editable), approve
- * or reject for the table and for each column, or everything pending at once. "Generate" asks the AI for a new
+ * Review of one table's AI descriptions: the database comment for reference, the AI suggestion (editable) with the
+ * table's kind and grain and each column's role, unit and code meanings, approve or reject for the table and for
+ * each column, or everything pending at once. "Generate" asks the AI for a new
  * suggestion (only when the AI assistant is on). Used in the review queue and on the catalog table page.
  */
 @Component({
@@ -39,6 +40,11 @@ export class DescriptionReviewComponent {
   protected readonly view = signal<DescriptionView | null>(null);
   protected readonly tableText = signal('');
   protected readonly columnTexts = signal<Record<string, string>>({});
+  protected readonly tableExtras = signal<TableExtras>({});
+  protected readonly columnExtras = signal<Record<string, ColumnExtras>>({});
+  protected readonly kinds = TABLE_KINDS;
+  protected readonly roles = COLUMN_ROLES;
+  protected readonly hasCodes = hasCodes;
   protected readonly busy = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly message = signal('');
@@ -59,10 +65,24 @@ export class DescriptionReviewComponent {
     this.view.set(v);
     this.tableText.set(v.aiDescription ?? '');
     this.columnTexts.set(Object.fromEntries(v.columns.map((c) => [c.name, c.aiDescription ?? ''])));
+    this.tableExtras.set({ kind: v.kind ?? '', grain: v.grain ?? '' });
+    this.columnExtras.set(Object.fromEntries(v.columns.map((c) => [c.name, { role: c.role ?? '', unit: c.unit ?? '', codes: formatCodes(c.values) }])));
   }
 
   setColumnText(name: string, text: string): void {
     this.columnTexts.update((m) => ({ ...m, [name]: text }));
+  }
+
+  setTableExtra(key: keyof TableExtras, value: string): void {
+    this.tableExtras.update((e) => ({ ...e, [key]: value }));
+  }
+
+  setColumnExtra(name: string, key: keyof ColumnExtras, value: string): void {
+    this.columnExtras.update((m) => ({ ...m, [name]: { ...m[name], [key]: value } }));
+  }
+
+  protected kindHint(kind: string | undefined): string {
+    return this.kinds.find((k) => k.value === kind)?.hint ?? '';
   }
 
   generate(): void {
@@ -83,17 +103,17 @@ export class DescriptionReviewComponent {
 
   reviewTable(status: ReviewStatus): void {
     const v = this.view();
-    if (v) this.send('table', tableReview(v, status, this.tableText()), status === 'APPROVED' ? 'Table description approved.' : 'Table description rejected.');
+    if (v) this.send('table', tableReview(v, status, this.tableText(), this.tableExtras()), status === 'APPROVED' ? 'Table description approved.' : 'Table description rejected.');
   }
 
   reviewColumn(name: string, status: ReviewStatus): void {
     const v = this.view();
-    if (v) this.send(`col:${name}`, columnReview(v, name, status, this.columnTexts()[name]), `${name}: ${status === 'APPROVED' ? 'approved' : 'rejected'}.`);
+    if (v) this.send(`col:${name}`, columnReview(v, name, status, this.columnTexts()[name], this.columnExtras()[name]), `${name}: ${status === 'APPROVED' ? 'approved' : 'rejected'}.`);
   }
 
   reviewEverything(status: ReviewStatus): void {
     const v = this.view();
-    const request = v ? reviewAll(v, status, this.tableText(), this.columnTexts()) : null;
+    const request = v ? reviewAll(v, status, this.tableText(), this.columnTexts(), this.columnExtras(), this.tableExtras()) : null;
     if (request) this.send('all', request, status === 'APPROVED' ? 'All suggestions approved.' : 'All suggestions rejected.');
   }
 

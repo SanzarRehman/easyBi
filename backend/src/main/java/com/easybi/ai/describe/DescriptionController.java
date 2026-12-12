@@ -66,7 +66,7 @@ public class DescriptionController {
     public Map<String, Long> startJob(@AuthenticationPrincipal AppUser user, @RequestBody(required = false)
                                       JobRequest body) {
         JobRequest request = body == null ? new JobRequest(null, null) : body;
-        return Map.of("id", jobs.start(user, request.schemaId(), request.onlyWithoutComment()));
+        return Map.of("id", jobs.start(user, request));
     }
 
     @GetMapping("/jobs")

@@ -57,6 +57,9 @@
           </div>
           <p class="eb-subtle eb-num" aria-live="polite">
             {{ job.processed | ebCount }} of {{ job.totalTables | ebCount }} tables · {{ job.described | ebCount }} described · {{ job.failed | ebCount }} failed
+            @if (tokens(job)) {
+              · {{ tokens(job) }}
+            }
           </p>
         </div>
       } @else {
@@ -74,6 +77,18 @@
             <input type="checkbox" [checked]="onlyWithoutComment()" (change)="onlyWithoutComment.set($any($event.target).checked)" />
             Only tables without a database comment
           </label>
+          <label class="eb-check">
+            <input type="checkbox" [checked]="refreshDrafts()" (change)="refreshDrafts.set($any($event.target).checked)" data-test="refresh-drafts" />
+            Also redo AI drafts nobody has reviewed
+          </label>
+          <label class="eb-check">
+            <input type="checkbox" [checked]="profileFirst()" (change)="profileFirst.set($any($event.target).checked)" data-test="profile-first" />
+            Profile tables first (value statistics make descriptions more accurate)
+          </label>
+          <div class="eb-field budget">
+            <label for="ai-budget">Token budget, thousands (optional)</label>
+            <input id="ai-budget" class="eb-input" type="number" min="1" step="1" placeholder="No limit" [value]="budgetK() ?? ''" (input)="setBudget($any($event.target).value)" data-test="token-budget" />
+          </div>
           <button type="submit" class="eb-btn eb-btn--primary" [disabled]="starting() || !ai.canDescribe()">
             @if (starting()) {
               <eb-spinner [size]="12" />
@@ -178,6 +193,12 @@
                   {{ scopeLabel(j) }}
                   @if (j.onlyWithoutComment) {
                     <span class="eb-subtle">· without comment</span>
+                  }
+                  @if (j.mode === 'REFRESH_DRAFTS') {
+                    <span class="eb-subtle">· drafts redone</span>
+                  }
+                  @if (tokens(j)) {
+                    <div class="eb-subtle">{{ tokens(j) }}</div>
                   }
                   @if (j.lastError) {
                     <div class="eb-field__error">{{ j.lastError }}</div>

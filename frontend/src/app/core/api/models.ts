@@ -1225,12 +1225,41 @@ export interface ExplainResponse {
   dataSent: boolean;
 }
 
+/** What sort of table it is (drafted by the AI with the description, reviewed with it). */
+export type TableKind = 'FACT' | 'ENTITY' | 'LOOKUP' | 'BRIDGE' | 'HISTORY' | 'CONFIG' | 'TECHNICAL' | 'OTHER';
+
+/** How a column is used in a question. */
+export type ColumnRole =
+  | 'IDENTIFIER'
+  | 'REFERENCE'
+  | 'CODE'
+  | 'NAME'
+  | 'TEXT'
+  | 'MEASURE'
+  | 'DATE'
+  | 'TIMESTAMP'
+  | 'FLAG'
+  | 'VERSION'
+  | 'TECHNICAL'
+  | 'OTHER';
+
+/** The meaning of one code value, as seen in the data. */
+export interface ValueMeaning {
+  value: string;
+  meaning: string;
+}
+
 export interface ColumnDescription {
   name: string;
   dataType: string;
   comment: string | null;
   aiDescription: string | null;
   aiStatus: AiDescriptionStatus;
+  role?: ColumnRole | null;
+  unit?: string | null;
+  values?: ValueMeaning[];
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
 }
 
 /** GET /api/ai/descriptions/tables/{id} */
@@ -1247,15 +1276,22 @@ export interface DescriptionView {
   generatedAt: string | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
+  kind?: TableKind | null;
+  /** What one row is, e.g. "One row per order". */
+  grain?: string | null;
   columns: ColumnDescription[];
 }
 
 export type ReviewStatus = 'APPROVED' | 'REJECTED';
 
+/** On APPROVED, given fields replace the draft and omitted ones keep it (an empty `values` list clears the codes). */
 export interface ColumnReview {
   name: string;
   status: ReviewStatus;
   description?: string | null;
+  role?: ColumnRole | null;
+  unit?: string | null;
+  values?: ValueMeaning[] | null;
 }
 
 /**
@@ -1265,10 +1301,15 @@ export interface ColumnReview {
 export interface ReviewRequest {
   status?: ReviewStatus | null;
   description?: string | null;
+  kind?: TableKind | null;
+  grain?: string | null;
   columns?: ColumnReview[] | null;
 }
 
-export type DescriptionJobStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+export type DescriptionJobStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'BUDGET_REACHED';
+
+/** MISSING: tables without an AI description; REFRESH_DRAFTS: those and unreviewed drafts. */
+export type DescriptionJobMode = 'MISSING' | 'REFRESH_DRAFTS';
 
 export interface DescriptionJob {
   id: number;
@@ -1285,11 +1326,20 @@ export interface DescriptionJob {
   startedAt: string;
   finishedAt: string | null;
   lastError: string | null;
+  mode?: DescriptionJobMode;
+  profileFirst?: boolean;
+  tokenBudget?: number | null;
+  tokensUsed?: number;
 }
 
 export interface DescriptionJobRequest {
   schemaId?: number | null;
   onlyWithoutComment?: boolean;
+  mode?: DescriptionJobMode;
+  /** Profile tables without a profile before describing them (default true). */
+  profileFirst?: boolean;
+  /** Stop once the model has used this many tokens (at least 1,000). */
+  tokenBudget?: number | null;
 }
 
 

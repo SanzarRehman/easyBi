@@ -87,3 +87,36 @@
   padding-top: var(--eb-space-2);
   border-top: 1px solid var(--eb-border-subtle);
 }
+
+.classify {
+  display: flex;
+  gap: var(--eb-space-2);
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-1);
+
+  &.grow {
+    flex: 1;
+    min-width: 12rem;
+  }
+}
+
+.codes,
+.unit {
+  margin-top: var(--eb-space-1);
+  font-size: var(--eb-fs-sm);
+}
+
+.codes {
+  font-family: var(--eb-font-mono, monospace);
+  min-height: 2.5rem;
+}
+
+.role-cell select {
+  max-width: 11rem;
+}

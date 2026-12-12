@@ -74,6 +74,41 @@ describe('DescriptionReviewComponent', () => {
     expect(api.review.calls.mostRecent().args[1]).toEqual({ status: null, columns: [{ name: 'id_', status: 'REJECTED' }] });
   });
 
+  it('edits the kind, grain, a column role and its code meanings', async () => {
+    const view = descriptionView({
+      kind: 'FACT',
+      grain: 'One row per task',
+      columns: [{ name: 'state_', dataType: 'text', comment: null, aiDescription: 'State', aiStatus: 'SUGGESTED', role: 'TEXT', unit: null, values: [] }],
+    });
+    await render(['TABLE_DESCRIPTIONS'], view);
+    const kind = el.querySelector<HTMLSelectElement>('[data-test="table-kind"]')!;
+    expect(kind.value).toBe('FACT');
+    expect(el.querySelector<HTMLInputElement>('[data-test="table-grain"]')!.value).toBe('One row per task');
+    expect(el.querySelector('[data-test="codes-state_"]')).toBeNull();
+
+    const role = el.querySelector<HTMLSelectElement>('[data-test="role-state_"]')!;
+    role.value = 'CODE';
+    role.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const codes = el.querySelector<HTMLTextAreaElement>('[data-test="codes-state_"]')!;
+    codes.value = 'a = Active\nc = Closed';
+    codes.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    byLabel('Approve description of state_').click();
+    expect(api.review.calls.mostRecent().args[1]).toEqual({
+      status: null,
+      columns: [{ name: 'state_', status: 'APPROVED', role: 'CODE', values: [{ value: 'a', meaning: 'Active' }, { value: 'c', meaning: 'Closed' }] }],
+    });
+
+    fixture.detectChanges();
+    const kindAgain = el.querySelector<HTMLSelectElement>('[data-test="table-kind"]')!;
+    kindAgain.value = 'HISTORY';
+    kindAgain.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button('Approve')!.click();
+    expect(api.review.calls.mostRecent().args[1]).toEqual(jasmine.objectContaining({ status: 'APPROVED', kind: 'HISTORY', columns: [] }));
+  });
+
   it('approves or rejects everything pending', async () => {
     await render();
     button('Reject all')!.click();

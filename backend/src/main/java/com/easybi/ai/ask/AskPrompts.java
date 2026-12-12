@@ -31,7 +31,7 @@ final class AskPrompts {
      * Version of the Ask prompts and answer schemas, recorded with every eval run. Change it whenever a prompt or
      * schema changes. 2: calculated fields, measure modifiers, HAVING and top N; repairs quote the errors[] list.
      */
-    static final String VERSION = "ask-2";
+    static final String VERSION = "ask-3";
 
     /** Operators a HAVING condition accepts. */
     static final List<String> HAVING_OPERATORS = List.of("EQ", "NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN",
@@ -119,6 +119,16 @@ final class AskPrompts {
                     List.of("name", "tables", "fields")))),
             List.of("dataset", "query", "visual", "title", "explanation", "assumptions"));
 
+    /** How to read the prepared knowledge on candidate tables and columns (see KnowledgeData). */
+    static final String CATALOG_NOTES = """
+            Catalog tables may carry a kind (FACT: events to count or sum; ENTITY: things to group by; LOOKUP: code \
+            labels; HISTORY: past or finished records; CONFIG and TECHNICAL rarely answer business questions) and a \
+            grain (what one row is). Columns may carry "about" (their meaning), a role (NAME and CODE to group and \
+            label by, MEASURE to sum or average, CODE and FLAG to filter on, DATE and TIMESTAMP for time; avoid \
+            TECHNICAL and VERSION) and "values" (code meanings: use those exact values in filters). Prefer tables \
+            not marked emptyWhenProfiled. draftDescriptions marks AI text nobody reviewed yet.
+            """;
+
     static final String QUERY_RULES = """
             Query JSON ("query"):
             - "dimensions": fields to group by, {"field": "<field name>"}; add "timeGrain" (DAY, WEEK, MONTH, \
@@ -181,7 +191,7 @@ final class AskPrompts {
                 {"datasetId": <id of the dataset you use, or 0 when none of them can answer the question>, \
                 "query": {...}, "visual": {...}, "title": "...", "explanation": "...", "assumptions": [...]}
                 When datasetId is 0, explain in "explanation" what data is missing and leave the query minimal.
-                """ + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
+                """ + CATALOG_NOTES + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
     }
 
     static String proposalSystem(LocalDate today) {
@@ -202,7 +212,7 @@ final class AskPrompts {
                 Answer with only this JSON object:
                 {"dataset": {...}, "query": {...}, "visual": {...}, "title": "...", "explanation": "...", \
                 "assumptions": [...]}
-                """ + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
+                """ + CATALOG_NOTES + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
     }
 
     /** Step one with a large catalog: pick tables from a compact list. */
@@ -256,7 +266,7 @@ final class AskPrompts {
                 Answer with only this JSON object:
                 {"dataset": {...}, "query": {...}, "visual": {...}, "title": "...", "explanation": "...", \
                 "assumptions": [...]}
-                """ + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
+                """ + CATALOG_NOTES + QUERY_RULES + "Today is " + today + ".\n\n" + PromptData.RULES;
     }
 
     /**

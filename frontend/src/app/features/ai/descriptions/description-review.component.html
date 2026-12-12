@@ -43,6 +43,21 @@
         <label class="label" [for]="'ai-table-' + v.tableId">AI description <span class="eb-badge eb-badge--ai"><eb-icon name="sparkles" [size]="10" /> AI</span></label>
         @if (v.aiStatus === 'SUGGESTED' || v.aiStatus === 'APPROVED') {
           <textarea class="eb-textarea" rows="3" [id]="'ai-table-' + v.tableId" [value]="tableText()" (input)="tableText.set($any($event.target).value)" maxlength="2000"></textarea>
+          <div class="classify">
+            <label class="field">
+              <span class="label">Kind</span>
+              <select class="eb-select eb-select--sm" (change)="setTableExtra('kind', $any($event.target).value)" [title]="kindHint(tableExtras().kind)" data-test="table-kind">
+                <option value="" [selected]="!tableExtras().kind">Not set</option>
+                @for (k of kinds; track k.value) {
+                  <option [value]="k.value" [selected]="tableExtras().kind === k.value">{{ k.label }}</option>
+                }
+              </select>
+            </label>
+            <label class="field grow">
+              <span class="label">One row is</span>
+              <input class="eb-input eb-input--sm" maxlength="300" placeholder="One row per …" [value]="tableExtras().grain || ''" (input)="setTableExtra('grain', $any($event.target).value)" data-test="table-grain" />
+            </label>
+          </div>
           <div class="btns">
             <button type="button" class="eb-btn eb-btn--sm" (click)="reviewTable('APPROVED')" [disabled]="!!busy() || !tableText().trim()">
               <eb-icon name="check" [size]="14" /> {{ v.aiStatus === 'APPROVED' ? 'Save' : 'Approve' }}
@@ -60,7 +75,7 @@
         <table class="eb-table eb-table--compact">
           <caption class="eb-visually-hidden">Column descriptions of {{ v.table }}</caption>
           <thead>
-            <tr><th scope="col">Column</th><th scope="col">Database comment</th><th scope="col">AI description</th><th scope="col"><span class="eb-visually-hidden">Review</span></th></tr>
+            <tr><th scope="col">Column</th><th scope="col">Database comment</th><th scope="col">AI description</th><th scope="col">Role</th><th scope="col"><span class="eb-visually-hidden">Review</span></th></tr>
           </thead>
           <tbody>
             @for (c of v.columns; track c.name) {
@@ -71,11 +86,30 @@
                   @if (c.aiStatus === 'SUGGESTED' || c.aiStatus === 'APPROVED') {
                     <label class="eb-visually-hidden" [for]="'ai-col-' + v.tableId + '-' + c.name">AI description of {{ c.name }}</label>
                     <input class="eb-input eb-input--sm" [id]="'ai-col-' + v.tableId + '-' + c.name" maxlength="500" [value]="(columnTexts()[c.name] || '')" (input)="setColumnText(c.name, $any($event.target).value)" />
+                    @if (hasCodes(columnExtras()[c.name]?.role)) {
+                      <label class="eb-visually-hidden" [for]="'ai-codes-' + v.tableId + '-' + c.name">Code meanings of {{ c.name }}, one "value = meaning" per line</label>
+                      <textarea class="eb-textarea codes" rows="2" [id]="'ai-codes-' + v.tableId + '-' + c.name" placeholder="value = meaning, one per line" [value]="columnExtras()[c.name]?.codes || ''" (input)="setColumnExtra(c.name, 'codes', $any($event.target).value)" [attr.data-test]="'codes-' + c.name"></textarea>
+                    }
+                    @if (columnExtras()[c.name]?.role === 'MEASURE' || columnExtras()[c.name]?.unit) {
+                      <label class="eb-visually-hidden" [for]="'ai-unit-' + v.tableId + '-' + c.name">Unit of {{ c.name }}</label>
+                      <input class="eb-input eb-input--sm unit" [id]="'ai-unit-' + v.tableId + '-' + c.name" maxlength="40" placeholder="Unit, e.g. USD" [value]="columnExtras()[c.name]?.unit || ''" (input)="setColumnExtra(c.name, 'unit', $any($event.target).value)" />
+                    }
                     @if (c.aiStatus === 'APPROVED') {
                       <span class="eb-badge eb-badge--success">Approved</span>
                     }
                   } @else {
                     <span class="eb-subtle">{{ c.aiStatus === 'REJECTED' ? 'Rejected' : '—' }}</span>
+                  }
+                </td>
+                <td class="role-cell">
+                  @if (c.aiStatus === 'SUGGESTED' || c.aiStatus === 'APPROVED') {
+                    <label class="eb-visually-hidden" [for]="'ai-role-' + v.tableId + '-' + c.name">Role of {{ c.name }}</label>
+                    <select class="eb-select eb-select--sm" [id]="'ai-role-' + v.tableId + '-' + c.name" (change)="setColumnExtra(c.name, 'role', $any($event.target).value)" [attr.data-test]="'role-' + c.name">
+                      <option value="" [selected]="!columnExtras()[c.name]?.role">Not set</option>
+                      @for (r of roles; track r.value) {
+                        <option [value]="r.value" [selected]="columnExtras()[c.name]?.role === r.value">{{ r.label }}</option>
+                      }
+                    </select>
                   }
                 </td>
                 <td class="col-btns">

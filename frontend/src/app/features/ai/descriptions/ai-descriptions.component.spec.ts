@@ -103,7 +103,7 @@ describe('AiDescriptionsComponent', () => {
     scope.value = '1';
     scope.dispatchEvent(new Event('change'));
     el.querySelector<HTMLFormElement>('form.start')!.dispatchEvent(new Event('submit'));
-    expect(api.startJob).toHaveBeenCalledWith({ schemaId: 1, onlyWithoutComment: true }, { silent: true });
+    expect(api.startJob).toHaveBeenCalledWith({ schemaId: 1, onlyWithoutComment: true, mode: 'MISSING', profileFirst: true, tokenBudget: null }, { silent: true });
     settle();
     const progress = el.querySelector('[data-test="job-progress"]')!;
     expect(progress.textContent).toContain('3 of 10 tables');

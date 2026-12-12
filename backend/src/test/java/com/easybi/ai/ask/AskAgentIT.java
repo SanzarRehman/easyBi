@@ -195,6 +195,57 @@ class AskAgentIT extends AiIntegrationTest {
     }
 
     @Test
+    void preparedKnowledgeReachesTheAgentButCodeMeaningsOfMaskedColumnsDoNot() {
+        ids();
+        columnPolicy("graphagent", "variable", "name_", "MASK_FULL");
+        platform.sql("""
+                update bi_table set ai_description = 'Process definitions', ai_status = 'SUGGESTED',
+                       ai_kind = 'ENTITY', ai_grain = 'One row per process definition version' where id = ?""")
+                .param(definition).update();
+        platform.sql("""
+                update bi_column set ai_description = 'Name of the process', ai_status = 'SUGGESTED', ai_role = 'NAME'
+                where table_id = ? and name = 'name_'""").param(definition).update();
+        platform.sql("""
+                update bi_column set ai_description = 'Process key', ai_status = 'SUGGESTED', ai_role = 'CODE',
+                       ai_values = '[{"value": "leave", "meaning": "Leave request"}]'
+                where table_id = ? and name = 'key_'""").param(definition).update();
+        platform.sql("""
+                update bi_column set ai_role = 'CODE', ai_status = 'SUGGESTED',
+                       ai_values = '[{"value": "amountvar", "meaning": "An amount"}]'
+                where table_id = ? and name = 'name_'""").param(variable).update();
+        platform.sql("""
+                insert into bi_table_profile (table_id, sample_rows, sampled, columns_total, columns_profiled, millis)
+                values (?, 0, false, 3, 3, 1)""").param(definition).update();
+        try {
+            MockHttpSession analyst = member("CONTRIBUTOR", "ANALYST");
+            answer(step("look", call("describe_tables", "{\"tableIds\": [%d, %d]}".formatted(definition,
+                    variable))));
+            answer("{\"note\": \"no data\", \"final\": {\"noAnswer\": \"There is no budget data\"}}");
+
+            detail(post(analyst, "/api/ai/ask", Map.of("workspaceId", workspace, "question",
+                    "Leave processes per name")), 422);
+
+            assertThat(chats().get(0).get(0)).contains("kind FACT tables record events")
+                    .contains("emptyWhenProfiled");
+            String results = chats().get(1).getLast();
+            assertThat(results).contains("\"kind\":\"ENTITY\"")
+                    .contains("One row per process definition version").contains("\"emptyWhenProfiled\":true")
+                    .contains("\"draftDescriptions\":true").contains("Name of the process")
+                    .contains("\"role\":\"NAME\"").contains("leave = Leave request");
+            assertThat(results).as("codes of a masked column are not listed").doesNotContain("An amount")
+                    .doesNotContain("amountvar");
+        } finally {
+            platform.sql("delete from bi_table_profile where table_id = ?").param(definition).update();
+            platform.sql("""
+                    update bi_table set ai_description = null, ai_status = 'NONE', ai_kind = null, ai_grain = null
+                    where id = ?""").param(definition).update();
+            platform.sql("""
+                    update bi_column set ai_description = null, ai_status = 'NONE', ai_role = null, ai_values = null
+                    where table_id in (?, ?)""").params(definition, variable).update();
+        }
+    }
+
+    @Test
     void theStepLimitEndsTheLoopAndToolsAreNotRunOnceTheModelMustAnswer() {
         MockHttpSession analyst = member("CONTRIBUTOR", "ANALYST");
         for (int i = 0; i < 4; i++) {

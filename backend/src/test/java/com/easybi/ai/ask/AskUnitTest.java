@@ -96,7 +96,7 @@ class AskUnitTest {
     void queryAnswersAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null, null, null, null, null, AgentProperties.defaults());
+                json, null, null, null, null, null, AgentProperties.defaults(), null);
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"datasetId": 99, "dimensions": [{"field": "d", "timeGrain": ""}, {"field": "e", "timeGrain": "NONE"}],
                  "measures": [{"field": "", "aggregation": "COUNT"}], "filters": [], "limit": 0}"""));
@@ -113,7 +113,7 @@ class AskUnitTest {
     void newConstructsAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null, null, null, null, null, AgentProperties.defaults());
+                json, null, null, null, null, null, AgentProperties.defaults(), null);
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"measures": [{"field": "rev", "aggregation": "NONE", "modifier": {"type": "NONE"}},
                               {"field": "amount", "aggregation": "SUM", "modifier": null},
@@ -157,7 +157,7 @@ class AskUnitTest {
     void theQuerySchemaTeachesTheNewConstructs() {
         String schema = json.writeValueAsString(AskPrompts.QUERY_SCHEMA);
         assertThat(schema).contains("calculatedFields", "having", "topN", "modifier", "PERCENT_OF_TOTAL", "BOTTOM");
-        assertThat(AskService.PROMPT_VERSION).isEqualTo(AskPrompts.VERSION).isEqualTo("ask-2");
+        assertThat(AskService.PROMPT_VERSION).isEqualTo(AskPrompts.VERSION).isEqualTo("ask-3");
         assertThat(AskPrompts.datasetSystem(java.time.LocalDate.of(2026, 1, 2)))
                 .contains("topN").contains("having").contains("__");
     }

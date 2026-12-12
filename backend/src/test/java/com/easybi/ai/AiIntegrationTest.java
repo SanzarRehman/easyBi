@@ -22,6 +22,8 @@ import tools.jackson.databind.JsonNode;
         "easybi.ai.model=stub-model",
         "easybi.ai.embedding-model=stub-embed",
         "easybi.ai.api-key=stub-key-123",
+        "easybi.ai.descriptions.job-concurrency=1",
+        "easybi.ai.descriptions.refresh-search=false",
         "easybi.ai.timeout-seconds=10",
         "easybi.ai.rate-limit-per-minute=8",
         // The single-pass proposal; AskAgentIT switches the agent on in its own context.
@@ -30,7 +32,7 @@ public abstract class AiIntegrationTest extends SemanticTestSupport {
 
     protected static final StubAiServer STUB = new StubAiServer();
 
-    static final String DESCRIPTION = """
+    protected static final String DESCRIPTION = """
             {"table": "Stub description of the table.",
              "columns": [{"name": "id", "description": "Identifier"},
                          {"name": "budget", "description": "Money planned"},
@@ -64,6 +66,9 @@ public abstract class AiIntegrationTest extends SemanticTestSupport {
     protected List<List<String>> sentMessages() {
         List<List<String>> all = new ArrayList<>();
         for (StubAiServer.Received r : STUB.received()) {
+            if (r.path().endsWith("/embeddings")) {
+                continue;
+            }
             List<String> messages = new ArrayList<>();
             for (JsonNode m : json.readTree(r.body()).get("messages")) {
                 messages.add(m.get("content").asString());

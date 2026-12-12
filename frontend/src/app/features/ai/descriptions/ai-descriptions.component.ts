@@ -76,6 +76,11 @@ export class AiDescriptionsComponent {
   // ---- Jobs -------------------------------------------------------------------------------------------------------
   protected readonly scope = signal<number | null>(null);
   protected readonly onlyWithoutComment = signal(true);
+  /** Also redo AI drafts nobody reviewed yet (approved and rejected ones are kept). */
+  protected readonly refreshDrafts = signal(false);
+  protected readonly profileFirst = signal(true);
+  /** Thousands of tokens; empty means no limit. */
+  protected readonly budgetK = signal<number | null>(null);
   protected readonly starting = signal(false);
   protected readonly startError = signal<string | null>(null);
   protected readonly jobs = rxResource({ loader: () => this.api.jobs(20) });
@@ -117,7 +122,15 @@ export class AiDescriptionsComponent {
     if (this.starting() || this.running()) return;
     this.starting.set(true);
     this.startError.set(null);
-    this.api.startJob({ schemaId: this.scope(), onlyWithoutComment: this.onlyWithoutComment() }, { silent: true }).subscribe({
+    const budget = this.budgetK();
+    const request = {
+      schemaId: this.scope(),
+      onlyWithoutComment: this.onlyWithoutComment(),
+      mode: this.refreshDrafts() ? ('REFRESH_DRAFTS' as const) : ('MISSING' as const),
+      profileFirst: this.profileFirst(),
+      tokenBudget: budget && budget > 0 ? Math.round(budget * 1000) : null,
+    };
+    this.api.startJob(request, { silent: true }).subscribe({
       next: (id) => {
         this.starting.set(false);
         this.toast.success('Description job started.');
@@ -164,9 +177,22 @@ export class AiDescriptionsComponent {
     const text = `${job.described} described, ${job.failed} failed`;
     if (job.status === 'SUCCEEDED') this.toast.success(`Description job finished: ${text}.`);
     else if (job.status === 'CANCELLED') this.toast.info(`Description job cancelled: ${text}.`);
+    else if (job.status === 'BUDGET_REACHED') this.toast.info(`Description job stopped at its token budget: ${text}.`);
     else this.toast.warning(`Description job failed: ${job.lastError ?? text}.`);
     this.jobs.reload();
     this.queue.reload();
+  }
+
+  protected setBudget(text: string): void {
+    const value = Number(text);
+    this.budgetK.set(text.trim() && Number.isFinite(value) && value > 0 ? value : null);
+  }
+
+  /** "12.3k tokens", or nothing when unknown. */
+  protected tokens(job: DescriptionJob): string {
+    if (!job.tokensUsed) return '';
+    const used = job.tokensUsed >= 1000 ? `${(job.tokensUsed / 1000).toFixed(1)}k` : `${job.tokensUsed}`;
+    return job.tokenBudget ? `${used} of ${Math.round(job.tokenBudget / 1000)}k tokens` : `${used} tokens`;
   }
 
   protected scopeLabel(job: DescriptionJob): string {

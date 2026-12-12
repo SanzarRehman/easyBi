@@ -44,6 +44,8 @@ import com.easybi.dataset.DatasetResolver;
 import com.easybi.dataset.DatasetResolver.Resolved;
 import com.easybi.dataset.DatasetService;
 import com.easybi.glossary.GlossaryLookup;
+import com.easybi.knowledge.KnowledgeLookup;
+import com.easybi.knowledge.KnowledgeModel.TableKnowledge;
 import com.easybi.glossary.GlossaryLookup.AskHints;
 import com.easybi.identity.AppUser;
 import com.easybi.query.QueryCompiler;
@@ -117,11 +119,14 @@ public class AskService {
     private final AgentProperties agentSettings;
     private final Clock clock = Clock.systemDefaultZone();
 
+    private final KnowledgeLookup knowledge;
+
     public AskService(AiGateway ai, AiProperties properties, DatasetService datasets, DatasetResolver resolver,
                       CatalogLookup catalog, CatalogRetriever retriever, AccessPlanner planner,
                       WorkspaceAccess access, QueryService queries, JsonMapper json, GlossaryLookup glossary,
                       TableSelection selection, JoinPlanner joins, EmbeddingService embeddings, AskAgent agent,
-                      AgentProperties agentSettings) {
+                      AgentProperties agentSettings, KnowledgeLookup knowledge) {
+        this.knowledge = knowledge;
         this.ai = ai;
         this.settings = properties.ask();
         this.datasets = datasets;
@@ -626,6 +631,8 @@ public class AskService {
         Set<String> hidden = new HashSet<>(plan.hiddenColumns());
         Set<String> masked = new HashSet<>();
         plan.columns().stream().filter(PlannedColumn::masked).forEach(col -> masked.add(col.name()));
+        TableKnowledge known = knowledge == null ? null : knowledge.table(info.id());
+        boolean rowLimited = !plan.rowFilters().isEmpty();
         List<ColumnInfo> visible = info.columns().stream().filter(col -> !hidden.contains(col.name())).toList();
         List<ColumnInfo> chosen = visible.stream()
                 .sorted(Comparator.comparingInt((ColumnInfo col) -> priority(col, info, words, glossaryColumns)))
@@ -649,6 +656,8 @@ public class AskService {
             if (glossaryColumns.contains(col.name())) {
                 column.put("glossaryTerm", true);
             }
+            KnowledgeData.column(column, known == null ? null : known.column(col.name()),
+                    masked.contains(col.name()), rowLimited);
             columns.add(column);
         }
         List<Map<String, Object>> foreignKeys = new ArrayList<>();
@@ -673,6 +682,7 @@ public class AskService {
         if (info.rowEstimate() != null) {
             table.put("rowEstimate", info.rowEstimate());
         }
+        KnowledgeData.table(table, known);
         if (visible.size() > columns.size()) {
             table.put("columnsNotShown", visible.size() - columns.size());
         }

@@ -1,7 +1,13 @@
 package com.easybi.ai.describe;
 
 import com.easybi.ai.AiIntegrationTest;
+import com.easybi.ai.StubAiServer;
+import com.easybi.ai.StubAiServer.Reply;
 import com.easybi.catalog.scan.ScanService.ScanType;
+import com.easybi.knowledge.KnowledgeLookup;
+import com.easybi.knowledge.KnowledgeModel.ColumnRole;
+import com.easybi.knowledge.KnowledgeModel.TableKind;
+import com.easybi.knowledge.KnowledgeModel.TableKnowledge;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +26,9 @@ class AiDescriptionsIT extends AiIntegrationTest {
 
     @Autowired
     private ConfigurableApplicationContext context;
+
+    @Autowired
+    private KnowledgeLookup knowledge;
 
     private MockHttpSession dataAdmin() {
         String name = unique("steward");
@@ -116,13 +125,86 @@ class AiDescriptionsIT extends AiIntegrationTest {
         assertThat(body(get(steward, "/api/ai/descriptions/tables?schemaId=" + schemaId), 200).get("items")
                 .toString()).contains("channel");
 
+        assertThat(done.get("mode").asString()).isEqualTo("MISSING");
+        assertThat(done.get("profileFirst").asBoolean()).isTrue();
+        assertThat(done.get("tokensUsed").asLong()).as("estimated when the provider gives no usage").isPositive();
+        assertThat(platform.sql("select count(*) from bi_table_profile where table_id = ?")
+                .param(tableId("marketing", "channel")).query(Integer.class).single())
+                .as("profiled before being described").isEqualTo(1);
+
         long again = id(post(steward, "/api/ai/descriptions/jobs", Map.of("schemaId", schemaId)), 202);
         JsonNode second = waitFor(steward, again);
         assertThat(second.get("totalTables").asInt()).as("nothing left to describe").isZero();
         assertThat(body(get(steward, "/api/ai/descriptions/jobs"), 200).get(0).get("id").asLong()).isEqualTo(again);
         assertThat(post(steward, "/api/ai/descriptions/jobs/" + again + "/cancel", Map.of())).hasStatus(409);
         assertThat(post(steward, "/api/ai/descriptions/jobs", Map.of("schemaId", 999999))).hasStatus(404);
+        assertThat(post(steward, "/api/ai/descriptions/jobs", Map.of("schemaId", schemaId, "tokenBudget", 10)))
+                .hasStatus(400);
+
+        String costly = StubAiServer.chat(DESCRIPTION).replace("\"total_tokens\":18", "\"total_tokens\":5000");
+        STUB.enqueue(Reply.ok(costly));
+        STUB.enqueue(Reply.ok(costly));
+        long refresh = id(post(steward, "/api/ai/descriptions/jobs", Map.of("schemaId", schemaId,
+                "mode", "REFRESH_DRAFTS", "onlyWithoutComment", false, "profileFirst", false,
+                "tokenBudget", 1000)), 202);
+        JsonNode refreshed = waitFor(steward, refresh);
+        assertThat(refreshed.get("totalTables").asInt()).as("drafts are redone").isPositive();
+        assertThat(refreshed.get("processed").asInt()).as("one prompt uses the whole budget").isEqualTo(1);
+        if (refreshed.get("totalTables").asInt() > 1) {
+            assertThat(refreshed.get("status").asString()).isEqualTo("BUDGET_REACHED");
+            assertThat(refreshed.get("lastError").asString()).contains("token budget");
+        }
         assertThat(get(steward, "/api/ai/descriptions/tables?status=MAYBE")).hasStatus(400);
+    }
+
+    @Test
+    void descriptionsClassifyTablesAndColumnsAndReviewersCanCorrectThem() {
+        MockHttpSession steward = dataAdmin();
+        long lead = tableId("marketing", "lead");
+        answer("""
+                {"table": "Leads from campaigns.", "kind": "fact", "grain": "One row per lead",
+                 "columns": [{"name": "id", "description": "Lead number", "role": "IDENTIFIER"},
+                             {"name": "campaign_id", "description": "Campaign that brought the lead",
+                              "role": "REFERENCE"},
+                             {"name": "channel_id", "description": "Channel", "role": "CODE",
+                              "values": [{"value": "7", "meaning": "Invented"}]},
+                             {"name": "created_on", "description": "Day the lead came in", "role": "DATE"}]}""");
+        JsonNode view = body(post(steward, "/api/ai/descriptions/tables/" + lead + "/generate", Map.of()), 200);
+        assertThat(view.get("kind").asString()).isEqualTo("FACT");
+        assertThat(view.get("grain").asString()).isEqualTo("One row per lead");
+        assertThat(column(view, "campaign_id").get("role").asString()).isEqualTo("REFERENCE");
+        assertThat(column(view, "channel_id").get("values")).as("no values were seen, none kept").isEmpty();
+        String user = sentMessages().getFirst().get(1);
+        assertThat(user).contains("\"joins\"").contains("campaign_id = campaign.id").contains("\"profile\"")
+                .as("statistics only without consent to send values").doesNotContain("topValues");
+
+        JsonNode reviewed = body(post(steward, "/api/ai/descriptions/tables/" + lead + "/review", Map.of(
+                "status", "APPROVED", "kind", "ENTITY", "grain", "One row per prospect",
+                "columns", List.of(
+                        Map.of("name", "channel_id", "status", "APPROVED", "role", "REFERENCE", "values", List.of()),
+                        Map.of("name", "created_on", "status", "APPROVED", "unit", " day ",
+                                "values", List.of(Map.of("value", "2024-01-01", "meaning", "New year")))))), 200);
+        assertThat(reviewed.get("kind").asString()).isEqualTo("ENTITY");
+        assertThat(reviewed.get("grain").asString()).isEqualTo("One row per prospect");
+        assertThat(column(reviewed, "channel_id").get("role").asString()).isEqualTo("REFERENCE");
+        assertThat(column(reviewed, "channel_id").get("reviewedBy").asString()).startsWith("steward");
+        assertThat(column(reviewed, "created_on").get("unit").asString()).isEqualTo("day");
+        assertThat(column(reviewed, "created_on").get("role").asString()).as("kept from the draft").isEqualTo("DATE");
+        assertThat(column(reviewed, "id").get("aiStatus").asString()).as("not in the list, not reviewed")
+                .isEqualTo("SUGGESTED");
+
+        TableKnowledge known = knowledge.table(lead);
+        assertThat(known.kind()).isEqualTo(TableKind.ENTITY);
+        assertThat(known.reviewed()).isTrue();
+        assertThat(known.column("created_on").values()).hasSize(1);
+        assertThat(known.column("created_on").reviewed()).isTrue();
+        assertThat(known.column("id").reviewed()).isFalse();
+
+        body(post(steward, "/api/ai/descriptions/tables/" + lead + "/review", Map.of(
+                "columns", List.of(Map.of("name", "created_on", "status", "REJECTED")))), 200);
+        assertThat(knowledge.table(lead).column("created_on").role()).isNull();
+        assertThat(knowledge.table(lead).column("created_on").values()).isEmpty();
+        assertThat(knowledge.table(lead).column("channel_id").role()).isEqualTo(ColumnRole.REFERENCE);
     }
 
     @Test

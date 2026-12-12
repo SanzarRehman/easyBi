@@ -170,7 +170,7 @@ class AskEvalIT extends AiIntegrationTest {
         assertThat(run.get("provider").asString()).isEqualTo("OPENAI_COMPATIBLE");
         assertThat(run.get("model").asString()).isEqualTo("stub-model");
         assertThat(run.get("embeddingModel").asString()).isEqualTo("stub-embed");
-        assertThat(run.get("promptVersion").asString()).isEqualTo("ask-2");
+        assertThat(run.get("promptVersion").asString()).isEqualTo("ask-3");
         assertThat(run.get("retrievalConfig").get("mode").asString()).isEqualTo("KEYWORD_ONLY");
         assertThat(run.get("options").get("k").asInt()).isEqualTo(10);
         assertThat(run.get("options").get("execute").asBoolean()).isTrue();

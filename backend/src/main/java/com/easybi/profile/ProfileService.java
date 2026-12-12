@@ -139,6 +139,52 @@ public class ProfileService {
         return id;
     }
 
+    /**
+     * Profiles, now and in this thread, those of the given tables that have no profile yet: one job per connection.
+     * Tables outside the profiling scope, custom SQL tables and tables of a connection already being profiled are
+     * skipped. Used before describing tables, so descriptions can draw on the statistics.
+     *
+     * @return the number of tables profiled
+     */
+    public int profileMissing(String actor, List<Long> tableIds) {
+        record Group(String sourceId, long schemaId) {
+        }
+        Map<Group, List<Long>> groups = new java.util.LinkedHashMap<>();
+        for (long tableId : tableIds) {
+            TableInfo table = catalog.table(tableId).orElse(null);
+            if (table == null || !table.active() || !PROFILED_TYPES.contains(table.objectType())
+                    || !scope.accepts(table.schema()) || stored(tableId).isPresent()) {
+                continue;
+            }
+            long schemaId = jdbc.sql("select schema_id from bi_table where id = ?").param(tableId)
+                    .query(Long.class).single();
+            groups.computeIfAbsent(new Group(table.sourceId(), schemaId), k -> new ArrayList<>()).add(tableId);
+        }
+        int profiled = 0;
+        for (Map.Entry<Group, List<Long>> e : groups.entrySet()) {
+            String key = e.getKey().sourceId();
+            long id;
+            try {
+                id = jdbc.sql("""
+                                insert into bi_profile_job (source_id, schema_id, table_id, status, triggered_by,
+                                                            total_tables)
+                                values (?, ?, null, 'RUNNING', ?, ?) returning id""")
+                        .params(key, e.getKey().schemaId(), actor, e.getValue().size()).query(Long.class).single();
+            } catch (DuplicateKeyException busy) {
+                log.info("Connection {} is being profiled already; describing without new profiles", key);
+                continue;
+            }
+            audit.record(actor, "PROFILE_JOB_STARTED", "PROFILE_JOB", id, Map.of("connection", key,
+                    "tables", e.getValue().size(), "scope", "BEFORE_DESCRIPTIONS"));
+            run(id, key, e.getValue(), actor);
+            profiled += e.getValue().size();
+        }
+        return profiled;
+    }
+
+    private static final Set<String> PROFILED_TYPES = Set.of("TABLE", "PARTITIONED_TABLE", "MATERIALIZED_VIEW",
+            "FOREIGN_TABLE");
+
     private void requireScope(String schema) {
         if (!scope.accepts(schema)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Schema " + schema
@@ -229,6 +275,13 @@ public class ProfileService {
                         columns(tableId, policyColumns(table.canonicalId()))))
                 .optional()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "This table has not been profiled yet"));
+    }
+
+    /** The stored profile of a table, if it was profiled. Values of policy-covered columns are left out. */
+    public java.util.Optional<TableProfile> stored(long tableId) {
+        boolean profiled = jdbc.sql("select exists (select 1 from bi_table_profile where table_id = ?)")
+                .param(tableId).query(Boolean.class).single();
+        return profiled ? java.util.Optional.of(table(tableId)) : java.util.Optional.empty();
     }
 
     private Set<String> policyColumns(String canonicalId) {
