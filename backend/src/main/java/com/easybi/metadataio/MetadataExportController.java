@@ -7,7 +7,9 @@ import com.easybi.metadataio.ImportApi.Format;
 import com.easybi.metadataio.bundle.BundleExporter;
 import com.easybi.metadataio.bundle.BundleModel.Section;
 import com.easybi.metadataio.catalog.CatalogExporter;
+import com.easybi.knowledge.KnowledgeController;
 import com.easybi.metadataio.glossary.GlossaryExporter;
+import com.easybi.metadataio.knowledge.KnowledgePackExporter;
 import com.easybi.metadataio.relationship.RelationshipFiles;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -38,16 +40,19 @@ public class MetadataExportController {
     private final CatalogExporter catalog;
     private final RelationshipFiles relationships;
     private final BundleExporter bundles;
+    private final KnowledgePackExporter knowledge;
     private final MetadataProperties properties;
     private final AuditService audit;
 
     public MetadataExportController(GlossaryExporter glossary, CatalogExporter catalog,
                                     RelationshipFiles relationships, BundleExporter bundles,
-                                    MetadataProperties properties, AuditService audit) {
+                                    KnowledgePackExporter knowledge, MetadataProperties properties,
+                                    AuditService audit) {
         this.glossary = glossary;
         this.catalog = catalog;
         this.relationships = relationships;
         this.bundles = bundles;
+        this.knowledge = knowledge;
         this.properties = properties;
         this.audit = audit;
     }
@@ -84,6 +89,15 @@ public class MetadataExportController {
         return send(user, "BUNDLE", Format.JSON, bundles.export(user,
                 new BundleExporter.Request(sections, workspaces, includeMembers), properties.maxExportRows()),
                 Map.of("includeMembers", includeMembers));
+    }
+
+    /** The prepared knowledge of one connection (or one schema of it): stewards only, since it carries examples. */
+    @GetMapping("/knowledge/export")
+    @PreAuthorize(KnowledgeController.STEWARDS)
+    public ResponseEntity<byte[]> knowledge(@AuthenticationPrincipal AppUser user, @RequestParam String connection,
+                                            @RequestParam(required = false) String schema) {
+        return send(user, "KNOWLEDGE", Format.JSON,
+                knowledge.export(user, connection, schema, properties.maxExportRows()), scope(connection, schema));
     }
 
     private ResponseEntity<byte[]> send(AppUser user, String artifact, Format format, ExportFile file,

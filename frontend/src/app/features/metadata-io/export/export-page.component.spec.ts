@@ -37,11 +37,12 @@ describe('ExportPageComponent', () => {
   let toast: jasmine.SpyObj<ToastService>;
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<MetadataIoApi>('MetadataIoApi', ['exportGlossary', 'exportCatalog', 'exportRelationships', 'exportBundle']);
+    api = jasmine.createSpyObj<MetadataIoApi>('MetadataIoApi', ['exportGlossary', 'exportCatalog', 'exportRelationships', 'exportKnowledge', 'exportBundle']);
     api.exportGlossary.and.callFake((format) => file(`glossary.${format}`));
     api.exportCatalog.and.returnValue(file('catalog-sales_db.xlsx'));
     api.exportRelationships.and.returnValue(file('relationships.csv'));
     api.exportBundle.and.returnValue(file('easybi-bundle.json'));
+    api.exportKnowledge.and.returnValue(file('easybi-knowledge-sales_db.json'));
     catalog = jasmine.createSpyObj<CatalogApi>('CatalogApi', ['schemas']);
     catalog.schemas.and.returnValue(of(SCHEMAS));
     save = jasmine.createSpy('save');
@@ -128,6 +129,27 @@ describe('ExportPageComponent', () => {
     fixture.componentInstance.exportCatalog();
     fixture.detectChanges();
     expect(card('CATALOG').querySelector('[data-test="export-error"]')!.textContent).toContain('Choose a connection');
+  }));
+
+  it('exports a knowledge pack of one connection for stewards only', fakeAsync(() => {
+    render(['DATA_STEWARD']);
+    expect(q<HTMLButtonElement>('[data-test="export-knowledge"]').disabled).toBeTrue();
+    fixture.componentInstance.exportKnowledge();
+    fixture.detectChanges();
+    expect(card('KNOWLEDGE').querySelector('[data-test="export-error"]')!.textContent).toContain('Choose a connection');
+    select('#knowledge-connection', '7');
+    select('#knowledge-schema', 'sales');
+    click('export-knowledge');
+    expect(api.exportKnowledge).toHaveBeenCalledWith('sales_db', 'sales');
+    expect(save).toHaveBeenCalledWith(jasmine.any(Blob), 'easybi-knowledge-sales_db.json');
+    expect(card('KNOWLEDGE').querySelector('[data-test="knowledge-stewards-only"]')).toBeNull();
+  }));
+
+  it('tells analysts who can export knowledge packs', fakeAsync(() => {
+    render(['ANALYST']);
+    expect(card('KNOWLEDGE').querySelector('[data-test="knowledge-stewards-only"]')).not.toBeNull();
+    expect(card('KNOWLEDGE').querySelector('[data-test="export-knowledge"]')).toBeNull();
+    expect(card('KNOWLEDGE').querySelector('#knowledge-connection')).toBeNull();
   }));
 
   it('exports relationships of every connection or one, by state', fakeAsync(() => {

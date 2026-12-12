@@ -13,6 +13,7 @@ import {
   initialState,
   percent,
   progressed,
+  setConnection,
   setOption,
   started,
   stepOf,
@@ -65,7 +66,16 @@ describe('import wizard state', () => {
     expect(setOption(reviewed, 'includeMembers', true).plan).toBeNull();
     const skipping = setOption(reviewed, 'skipErrors', true);
     expect(skipping.plan).not.toBeNull();
-    expect(skipping.options).toEqual({ asApproved: false, includeMembers: false, skipErrors: true });
+    expect(skipping.options).toEqual({ asApproved: false, includeMembers: false, skipErrors: true, connection: '' });
+  });
+
+  it('drops the plan when a knowledge pack is pointed at another connection', () => {
+    const reviewed = finished(chooseFile(initialState('KNOWLEDGE'), csvFile('pack.json')), job({ artifact: 'KNOWLEDGE' }));
+    expect(stepOf(reviewed)).toBe('review');
+    const moved = setConnection(reviewed, 'copy_db');
+    expect(moved.options.connection).toBe('copy_db');
+    expect(moved.plan).toBeNull();
+    expect(setConnection(reviewed, '')).toBe(reviewed);
   });
 
   it('blocks Apply on conflicts and errors unless skipped, and when nothing would change', () => {

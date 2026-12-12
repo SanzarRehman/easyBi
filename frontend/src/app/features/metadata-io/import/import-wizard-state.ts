@@ -15,6 +15,8 @@ export interface WizardOptions {
   asApproved: boolean;
   includeMembers: boolean;
   skipErrors: boolean;
+  /** Knowledge pack: the connection key to apply it to; blank for the one it came from. */
+  connection: string;
 }
 
 export interface WizardState {
@@ -35,7 +37,7 @@ export interface WizardState {
   error: string | null;
 }
 
-export const DEFAULT_OPTIONS: WizardOptions = { asApproved: false, includeMembers: false, skipErrors: false };
+export const DEFAULT_OPTIONS: WizardOptions = { asApproved: false, includeMembers: false, skipErrors: false, connection: '' };
 
 export function initialState(artifact: MetadataArtifact | null = null): WizardState {
   return { artifact, file: null, fileError: null, options: { ...DEFAULT_OPTIONS }, running: null, progress: null, plan: null, result: null, error: null };
@@ -65,9 +67,15 @@ export function clearFile(s: WizardState): WizardState {
 }
 
 /** Options that change what the import does need a new dry run; `skipErrors` only decides whether Apply may run. */
-export function setOption(s: WizardState, key: keyof WizardOptions, value: boolean): WizardState {
+export function setOption(s: WizardState, key: Exclude<keyof WizardOptions, 'connection'>, value: boolean): WizardState {
   const options = { ...s.options, [key]: value };
   return key === 'skipErrors' ? { ...s, options } : { ...s, options, plan: null, result: null };
+}
+
+/** Another target connection changes the plan. */
+export function setConnection(s: WizardState, connection: string): WizardState {
+  if (connection === s.options.connection) return s;
+  return { ...s, options: { ...s.options, connection }, plan: null, result: null };
 }
 
 export function started(s: WizardState, mode: ImportMode): WizardState {

@@ -96,11 +96,20 @@ public class AskExampleService {
     }
 
     /** Checks and stores an example; the question is embedded when embeddings are set up (never an error). */
-    long create(AppUser user, long workspaceId, String question, ExampleAnswer answer, String note,
+    public long create(AppUser user, long workspaceId, String question, ExampleAnswer answer, String note,
                 ExampleSource source) {
+        return create(user, workspaceId, question, answer, note, source, true);
+    }
+
+    /**
+     * {@code embed=false} stores it without a vector (a dry run, which must not call the model): it is then matched
+     * on words only until its question is saved again.
+     */
+    public long create(AppUser user, long workspaceId, String question, ExampleAnswer answer, String note,
+                       ExampleSource source, boolean embed) {
         String q = question(question);
         Checked checked = check(user, workspaceId, answer);
-        Optional<QuestionVector> vector = embeddings.embedQuestion(user.username(), q);
+        Optional<QuestionVector> vector = embed ? embeddings.embedQuestion(user.username(), q) : Optional.empty();
         long id = jdbc.sql("""
                         insert into ask_example (workspace_id, question, words, answer, dataset_id, table_ids, columns,
                                                  has_filter_values, note, source, embedding_model, embedding,

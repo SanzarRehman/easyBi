@@ -54,9 +54,14 @@ describe('ImportWizardComponent', () => {
     fixture.detectChanges();
   }
 
-  it('offers stewards every artifact but the bundle, and platform admins all four', () => {
+  it('offers stewards every artifact but the bundle, and platform admins all of them', () => {
     render(['DATA_STEWARD']);
-    expect(Array.from(el.querySelectorAll('[data-test^="artifact-"]')).map((a) => a.getAttribute('data-test'))).toEqual(['artifact-GLOSSARY', 'artifact-CATALOG', 'artifact-RELATIONSHIPS']);
+    expect(Array.from(el.querySelectorAll('[data-test^="artifact-"]')).map((a) => a.getAttribute('data-test'))).toEqual([
+      'artifact-GLOSSARY',
+      'artifact-CATALOG',
+      'artifact-RELATIONSHIPS',
+      'artifact-KNOWLEDGE',
+    ]);
     expect(q('dropzone')).toBeNull();
     TestBed.resetTestingModule();
     render(['PLATFORM_ADMIN']);
@@ -98,6 +103,20 @@ describe('ImportWizardComponent', () => {
     pickFile(csvFile('catalog.xlsx'));
     expect(q('opt-asApproved')).toBeNull();
     expect(q('opt-skipErrors')).not.toBeNull();
+    expect(q('opt-connection')).toBeNull();
+  });
+
+  it('dry runs a knowledge pack against another connection when one is named', () => {
+    render(['DATA_STEWARD'], 'KNOWLEDGE');
+    pickFile(csvFile('pack.json', '{}'));
+    expect(q('opt-asApproved')).toBeNull();
+    const target = q('opt-connection') as HTMLInputElement;
+    target.value = '  copy_db ';
+    target.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    click('dry-run');
+    expect(calls[0].artifact).toBe('KNOWLEDGE');
+    expect(calls[0].options).toEqual(jasmine.objectContaining({ mode: 'DRY_RUN', connection: 'copy_db' }));
   });
 
   it('refuses a file of the wrong kind before uploading', () => {
@@ -119,7 +138,7 @@ describe('ImportWizardComponent', () => {
     expect(q('import-file')!.textContent).toContain('dropped.csv');
     click('opt-asApproved');
     click('dry-run');
-    expect(calls[0].options).toEqual({ mode: 'DRY_RUN', asApproved: true, includeMembers: false, skipErrors: false });
+    expect(calls[0].options).toEqual({ mode: 'DRY_RUN', asApproved: true, includeMembers: false, skipErrors: false, connection: '' });
     expect(calls[0].file).toBe(dropped);
     calls[0].events.next({ kind: 'progress', loaded: 1, total: 4 });
     calls[0].events.next({ kind: 'progress', loaded: 1, total: null });

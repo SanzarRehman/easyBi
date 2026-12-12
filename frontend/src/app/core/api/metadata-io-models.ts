@@ -1,7 +1,7 @@
 /** Metadata import and export (`/api/metadata/**`): files in and out, dry runs, plans and the import history. */
 
-export type MetadataArtifact = 'GLOSSARY' | 'CATALOG' | 'RELATIONSHIPS' | 'BUNDLE';
-export const METADATA_ARTIFACTS: readonly MetadataArtifact[] = ['GLOSSARY', 'CATALOG', 'RELATIONSHIPS', 'BUNDLE'];
+export type MetadataArtifact = 'GLOSSARY' | 'CATALOG' | 'RELATIONSHIPS' | 'KNOWLEDGE' | 'BUNDLE';
+export const METADATA_ARTIFACTS: readonly MetadataArtifact[] = ['GLOSSARY', 'CATALOG', 'RELATIONSHIPS', 'KNOWLEDGE', 'BUNDLE'];
 
 export type MetadataFormat = 'XLSX' | 'CSV' | 'JSON';
 /** DRY_RUN: the full plan, nothing kept. APPLY: the plan carried out in one transaction. */
@@ -65,6 +65,8 @@ export interface ImportOptions {
   asApproved?: boolean;
   /** Bundle: workspace members too. */
   includeMembers?: boolean;
+  /** Knowledge pack: the key of the connection to apply it to, when not the one it was exported from. */
+  connection?: string | null;
 }
 
 export type ImportEvent = { kind: 'progress'; loaded: number; total: number | null } | { kind: 'done'; job: ImportJob };

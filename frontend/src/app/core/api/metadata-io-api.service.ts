@@ -22,6 +22,7 @@ export const ARTIFACT_PATHS: Record<MetadataArtifact, string> = {
   GLOSSARY: 'glossary',
   CATALOG: 'catalog',
   RELATIONSHIPS: 'relationships',
+  KNOWLEDGE: 'knowledge',
   BUNDLE: 'bundle',
 };
 
@@ -68,6 +69,11 @@ export class MetadataIoApi {
     return this.download('relationships', params({ connection: filters.connection, schema: filters.schema, state: filters.state }), 'relationships.csv');
   }
 
+  /** The reviewed knowledge of one connection (or one schema of it), as a knowledge pack (stewards). */
+  exportKnowledge(connection: string, schema: string | null = null): Observable<DownloadedFile> {
+    return this.download('knowledge', params({ connection, schema }), 'easybi-knowledge.json');
+  }
+
   exportBundle(request: BundleExportRequest): Observable<DownloadedFile> {
     return this.download(
       'bundle',
@@ -89,6 +95,7 @@ export class MetadataIoApi {
       skipErrors: options.skipErrors ?? false,
       asApproved: artifact === 'GLOSSARY' || artifact === 'BUNDLE' ? (options.asApproved ?? false) : null,
       includeMembers: artifact === 'BUNDLE' ? (options.includeMembers ?? false) : null,
+      connection: artifact === 'KNOWLEDGE' ? options.connection?.trim() || null : null,
     });
     return this.http
       .post<ImportJob>(`${BASE}/${ARTIFACT_PATHS[artifact]}/import`, body, {

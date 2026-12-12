@@ -6,7 +6,7 @@ import { MetadataIoApi } from '@core/api/metadata-io-api.service';
 import { BundleExportRequest, DownloadedFile, MetadataArtifact, RelationshipExportState } from '@core/api/metadata-io-models';
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { AuthService } from '@core/auth/auth.service';
-import { ACCESS_EXPORTERS, METADATA_IMPORTERS, VIRTUAL_TABLE_EXPORTERS, importRoles } from '@core/metadata/metadata-roles';
+import { ACCESS_EXPORTERS, KNOWLEDGE_EXPORTERS, METADATA_IMPORTERS, VIRTUAL_TABLE_EXPORTERS, importRoles } from '@core/metadata/metadata-roles';
 import { ToastService } from '@core/notify/toast.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { ErrorStateComponent } from '@shared/components/states/error-state.component';
@@ -27,7 +27,7 @@ export const RELATIONSHIP_STATES: readonly { value: RelationshipExportState; lab
 
 /**
  * Export cards (/metadata/export[?artifact=]): glossary (XLSX or CSV), catalog annotations of one connection, the
- * relationships, and an environment bundle. Each download is saved with the server's file name. `?artifact=`
+ * relationships, a knowledge pack (stewards), and an environment bundle. Each download is saved with the server's file name. `?artifact=`
  * scrolls to that card and marks it.
  */
 @Component({
@@ -56,12 +56,14 @@ export class ExportPageComponent implements AfterViewInit {
   protected readonly canExportAccess = computed(() => this.auth.hasAnyRole(ACCESS_EXPORTERS));
   protected readonly canExportVirtualTables = computed(() => this.auth.hasAnyRole(VIRTUAL_TABLE_EXPORTERS));
   protected readonly canImport = computed(() => this.auth.hasAnyRole(METADATA_IMPORTERS));
+  protected readonly canExportKnowledge = computed(() => this.auth.hasAnyRole(KNOWLEDGE_EXPORTERS));
   protected readonly canBundleImport = computed(() => this.auth.hasAnyRole(importRoles('BUNDLE')));
 
   protected readonly glossaryFormat = signal<'xlsx' | 'csv'>('xlsx');
   protected readonly catalogScope = signal<ConnectionScope>({ connectionId: null, schema: null });
   protected readonly relScope = signal<ConnectionScope>({ connectionId: null, schema: null });
   protected readonly relState = signal<RelationshipExportState>('VERIFIED');
+  protected readonly knowledgeScope = signal<ConnectionScope>({ connectionId: null, schema: null });
 
   protected readonly busy = signal<MetadataArtifact | null>(null);
   protected readonly errors = signal<Partial<Record<MetadataArtifact, string>>>({});
@@ -93,6 +95,15 @@ export class ExportPageComponent implements AfterViewInit {
     const scope = this.relScope();
     const key$: Observable<string | null> = scope.connectionId === null ? of(null) : this.keyOf(scope.connectionId);
     this.run('RELATIONSHIPS', key$.pipe(switchMap((connection) => this.api.exportRelationships({ connection, schema: connection ? scope.schema : null, state: this.relState() }))));
+  }
+
+  exportKnowledge(): void {
+    const scope = this.knowledgeScope();
+    if (scope.connectionId === null) {
+      this.fail('KNOWLEDGE', 'Choose a connection.');
+      return;
+    }
+    this.run('KNOWLEDGE', this.keyOf(scope.connectionId).pipe(switchMap((key) => this.api.exportKnowledge(key, scope.schema))));
   }
 
   exportBundle(request: BundleExportRequest): void {

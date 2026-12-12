@@ -1615,7 +1615,7 @@ Users rate the answers in their own conversations; stewards turn right answers, 
 ## Metadata import and export
 
 Business metadata moves in and out as files: the glossary (XLSX or CSV), catalog annotations (XLSX), relationships
-(CSV) and environment bundles (JSON) for moving a configuration from one environment to another (dev → prod). Only
+(CSV), knowledge packs (JSON: everything prepared for Ask on one connection) and environment bundles (JSON) for moving a configuration from one environment to another (dev → prod). Only
 metadata: never data rows, never secrets. Everything refers to everything else by a **stable key** or name, never by
 numeric id:
 
@@ -1680,6 +1680,8 @@ The job (`ImportJob`):
 | `POST /api/metadata/catalog/import` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` | XLSX. `mode`, `skipErrors`. |
 | `GET /api/metadata/relationships/export?connection=&schema=&state=` | catalog readers | CSV. `state`: `VERIFIED` (default), `PENDING_REVIEW`, `INFERRED`, `REJECTED` or `ALL`. |
 | `POST /api/metadata/relationships/import` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` (reviewers) | CSV. `mode`, `skipErrors`. |
+| `GET /api/metadata/knowledge/export?connection=<key>&schema=<name>` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` | JSON knowledge pack. `connection` required (`404` unknown), `schema` optional. See below. |
+| `POST /api/metadata/knowledge/import` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` | JSON. `mode`, `skipErrors`, `connection=<key>` (apply to another connection than the pack's). |
 | `GET /api/metadata/bundle/export?sections=&workspaces=&includeMembers=false` | catalog readers | JSON. See below. |
 | `POST /api/metadata/bundle/import` | `PLATFORM_ADMIN` | JSON. `mode`, `includeMembers=false`, `asApproved=false`, `skipErrors=false`. |
 | `GET /api/metadata/imports?artifact=&page=0&size=20` | `PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD` | Newest first, `{items, page, size, total}` without plans. Platform administrators see every job; others their own. |
@@ -1740,6 +1742,55 @@ order). On import `key`, `state` and `method` are ignored:
 - A `REJECTED` one is a `CONFLICT`: approve it in the app if it is right after all.
 
 Only reviewers (`PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`) may import (`403` for others).
+
+### Knowledge packs
+
+A knowledge pack (`easybi-knowledge-<connection>[-<schema>].json`) carries what stewards prepared so Ask can answer
+questions on one connection, to move it to another environment, keep it in version control, or restore it. Only
+**reviewed** knowledge goes in; drafts stay behind. Written without empty values:
+
+```json
+{"format": "easybi-knowledge-pack", "version": 1, "exportedAt": "…", "exportedBy": "steward",
+ "connection": "sales_db",
+ "schemas": [{"schema": "sales", "aiUse": "APPROVED_ONLY"}],
+ "tables": [{"schema", "table", "description", "kind", "grain",
+             "columns": [{"column", "description", "role", "unit", "values": [{"value", "meaning"}]}]}],
+ "relationships": [{"from": {"schema", "table", "columns": []}, "to": {…}, "cardinality", "state", "note"}],
+ "joinPreferences": [{"path": [{"from": {…}, "to": {…}}], "note"}],
+ "ontology": [{"term", "kind", "table": {"schema", "table"}, "expression", "filter", "unit",
+               "relations": [{"relation", "term"}]}],
+ "examples": [{"workspace", "question", "dataset", "proposedDataset", "query", "title", "note", "status"}]}
+```
+
+- **tables / columns:** the `APPROVED` table and column knowledge (a table with only reviewed columns is listed
+  without its own description).
+- **relationships:** `VERIFIED` and `REJECTED` joins between tables of the scope (suggestions are left out).
+- **joinPreferences:** preferred join paths whose every join is still verified.
+- **ontology:** glossary terms whose rule or mapping is on a table of the scope: the rule and the term's outgoing
+  relations, by term key. The terms themselves travel in the glossary file or a bundle.
+- **examples:** verified Ask examples whose tables are all in the scope, by workspace and dataset key (or with the
+  proposed dataset spelled out by schema and table name).
+
+Exporting needs a steward role, because examples carry questions and their queries.
+
+Importing compares each row with what is there and writes only what differs (sheets `schemas`, `tables`,
+`columns`, `relationships`, `joinPreferences`, `ontology`, `relations`, `examples`). Whatever it writes is reviewed
+by the importer (`APPROVED`, with them as reviewer):
+
+- The catalog is never created: a table or column the target does not have is an `ERROR` row. Scan first.
+- A join is approved or rejected when the target has it, created as a verified hand-defined join when it does not,
+  and a rejected join the target never suggested is `UNCHANGED` ("nothing to reject").
+- A preferred path needs every join verified on the target (import the relationships in the same pack, or first).
+- A glossary term missing on the target is an `ERROR` ("import the glossary first").
+- Examples are checked as the importer, with their security, exactly like examples saved by hand: the importer must
+  be able to read the dataset and the query must compile. An example with the same question (case aside) in the same
+  workspace is updated (query, note, status) instead of duplicated. A dry run does not embed example questions (no
+  model call); an apply does, when embeddings are set up.
+- `connection=<key>` applies a pack to another connection (a copy of the same database under another name):
+  tables and columns are matched by schema and name.
+
+Imports and exports are audited like the other metadata files (`METADATA_EXPORT`, the import job), and the services
+underneath audit each change they make (relationship reviews, ontology rules, examples).
 
 ### Environment bundles
 

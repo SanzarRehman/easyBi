@@ -27,6 +27,7 @@ import {
   initialState,
   percent,
   progressed,
+  setConnection,
   setOption,
   started,
   stepOf,
@@ -121,8 +122,12 @@ export class ImportWizardComponent {
     this.state.update(clearFile);
   }
 
-  setOption(key: keyof WizardOptions, value: boolean): void {
+  setOption(key: Exclude<keyof WizardOptions, 'connection'>, value: boolean): void {
     this.state.update((s) => setOption(s, key, value));
+  }
+
+  setConnection(value: string): void {
+    this.state.update((s) => setConnection(s, value.trim()));
   }
 
   dryRun(): void {

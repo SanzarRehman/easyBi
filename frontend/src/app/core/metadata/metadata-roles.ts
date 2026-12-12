@@ -6,6 +6,8 @@ import { CATALOG_READERS } from '../auth/roles';
 export const METADATA_EXPORTERS: readonly Role[] = CATALOG_READERS;
 /** Glossary, catalog annotation and relationship imports, and the import history. */
 export const METADATA_IMPORTERS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN', 'DATA_STEWARD'];
+/** Knowledge packs carry verified examples (questions and their queries): stewards export them too. */
+export const KNOWLEDGE_EXPORTERS: readonly Role[] = METADATA_IMPORTERS;
 /** Environment bundles carry access policies and whole workspaces. */
 export const BUNDLE_IMPORTERS: readonly Role[] = ['PLATFORM_ADMIN'];
 /** The ACCESS section of a bundle export (anyone else gets 403). */

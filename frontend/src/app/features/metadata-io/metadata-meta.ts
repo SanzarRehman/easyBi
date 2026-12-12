@@ -42,6 +42,15 @@ export const ARTIFACT_META: Record<MetadataArtifact, ArtifactMeta> = {
     formats: 'CSV',
     link: '/catalog/relationships',
   },
+  KNOWLEDGE: {
+    label: 'Knowledge pack',
+    icon: 'sparkles',
+    description:
+      'Everything prepared for Ask on one connection: reviewed table and column descriptions, verified and rejected joins, preferred join paths, glossary meanings and verified examples.',
+    extensions: ['.json'],
+    formats: 'EasyBI knowledge pack (.json)',
+    link: '/knowledge',
+  },
   BUNDLE: {
     label: 'Environment bundle',
     icon: 'archive',

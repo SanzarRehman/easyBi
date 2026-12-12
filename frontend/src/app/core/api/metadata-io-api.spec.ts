@@ -95,6 +95,23 @@ describe('MetadataIoApi', () => {
     expectRequest('POST', '/api/metadata/catalog/import?mode=APPLY&skipErrors=false').flush({ id: 5 });
     api.import('RELATIONSHIPS', new File(['x'], 'r.csv'), { mode: 'DRY_RUN' }).subscribe();
     expectRequest('POST', '/api/metadata/relationships/import?mode=DRY_RUN&skipErrors=false').flush({ id: 6 });
+    api.import('KNOWLEDGE', new File(['{}'], 'k.json'), { mode: 'DRY_RUN', connection: ' copy_db ' }).subscribe();
+    expectRequest('POST', '/api/metadata/knowledge/import?mode=DRY_RUN&skipErrors=false&connection=copy_db').flush({ id: 7 });
+    api.import('KNOWLEDGE', new File(['{}'], 'k.json'), { mode: 'APPLY', connection: '  ' }).subscribe();
+    expectRequest('POST', '/api/metadata/knowledge/import?mode=APPLY&skipErrors=false').flush({ id: 8 });
+    api.import('GLOSSARY', new File(['x'], 'g.csv'), { mode: 'APPLY', connection: 'ignored' }).subscribe();
+    expectRequest('POST', '/api/metadata/glossary/import?mode=APPLY&skipErrors=false&asApproved=false').flush({ id: 9 });
+  });
+
+  it('downloads a knowledge pack of a connection, optionally one schema', () => {
+    const files: DownloadedFile[] = [];
+    api.exportKnowledge('sales_db', 'sales').subscribe((f) => files.push(f));
+    api.exportKnowledge('sales_db').subscribe((f) => files.push(f));
+    const pack = expectRequest('GET', '/api/metadata/knowledge/export?connection=sales_db&schema=sales');
+    expect(pack.request.responseType).toBe('blob');
+    pack.flush(new Blob(['{}']), { headers: { 'Content-Disposition': 'attachment; filename="easybi-knowledge-sales_db-sales.json"' } });
+    expectRequest('GET', '/api/metadata/knowledge/export?connection=sales_db').flush(new Blob(['{}']));
+    expect(files.map((f) => f.fileName)).toEqual(['easybi-knowledge-sales_db-sales.json', 'easybi-knowledge.json']);
   });
 
   it('reads the history and one job silently', () => {

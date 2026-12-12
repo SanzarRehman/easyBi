@@ -72,6 +72,13 @@
           <span>Approve new and changed terms on import <span class="eb-subtle">· otherwise new terms are drafts and changes wait for review</span></span>
         </label>
       }
+      @if (s.artifact === 'KNOWLEDGE') {
+        <div class="eb-field">
+          <label for="opt-connection">Apply to connection <span class="eb-subtle">· optional</span></label>
+          <input id="opt-connection" class="eb-input eb-mono" [value]="s.options.connection" [disabled]="!!s.running" (change)="setConnection($any($event.target).value)" placeholder="The connection the pack came from" aria-describedby="opt-connection-hint" data-test="opt-connection" />
+          <span id="opt-connection-hint" class="eb-subtle">The connection's key, to apply a pack to a copy of the same database under another name. Tables and columns are matched by name; the glossary terms, spaces and datasets it names must exist already.</span>
+        </div>
+      }
       @if (s.artifact === 'BUNDLE') {
         <label class="eb-check">
           <input type="checkbox" [checked]="s.options.includeMembers" [disabled]="!!s.running" (change)="setOption('includeMembers', !s.options.includeMembers)" data-test="opt-includeMembers" />

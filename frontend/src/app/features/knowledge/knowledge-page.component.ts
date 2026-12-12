@@ -10,6 +10,7 @@ import { PageHeaderComponent } from '@shared/components/page-header/page-header.
 import { ErrorStateComponent } from '@shared/components/states/error-state.component';
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { TabItem, TabsComponent } from '@shared/components/tabs/tabs.component';
+import { MetadataIoMenuComponent } from '../metadata-io/shortcut/metadata-io-menu.component';
 import { ChangesPanelComponent } from './changes-panel.component';
 import { ColumnNamesPanelComponent } from './column-names-panel.component';
 import { DocumentsPanelComponent } from './documents-panel.component';
@@ -31,6 +32,7 @@ const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins', '
 @Component({
   selector: 'eb-knowledge-page',
   imports: [
+    MetadataIoMenuComponent,
     IconComponent,
     PageHeaderComponent,
     ErrorStateComponent,

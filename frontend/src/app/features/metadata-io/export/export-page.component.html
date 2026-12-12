@@ -87,6 +87,33 @@
     </footer>
   </section>
 
+  <!-- Knowledge pack -->
+  <section class="eb-card card" id="export-KNOWLEDGE" tabindex="-1" [class.is-target]="artifact() === 'KNOWLEDGE'" aria-labelledby="export-knowledge-title" data-test="export-card-KNOWLEDGE">
+    <header class="eb-card__header">
+      <eb-icon [name]="meta.KNOWLEDGE.icon" />
+      <h2 id="export-knowledge-title">{{ meta.KNOWLEDGE.label }}</h2>
+    </header>
+    <div class="eb-card__body body">
+      <p class="eb-muted">{{ meta.KNOWLEDGE.description }} Only reviewed knowledge goes in; drafts stay behind.</p>
+      @if (!canExportKnowledge()) {
+        <p class="eb-subtle" data-test="knowledge-stewards-only">Data stewards and administrators can export knowledge packs.</p>
+      } @else if (!schemas.error()) {
+        <eb-connection-scope [connections]="connections()" [(scope)]="knowledgeScope" [required]="true" idPrefix="knowledge" />
+      }
+      @if (errors().KNOWLEDGE; as message) {
+        <div class="eb-banner eb-banner--danger" role="alert" data-test="export-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ message }}</div></div>
+      }
+    </div>
+    @if (canExportKnowledge()) {
+      <footer class="eb-card__footer foot">
+        <button type="button" class="eb-btn eb-btn--primary" [disabled]="!!busy() || knowledgeScope().connectionId === null" (click)="exportKnowledge()" data-test="export-knowledge">
+          @if (busy() === 'KNOWLEDGE') { <eb-spinner [size]="14" /> } @else { <eb-icon name="download" [size]="14" /> }
+          Download knowledge pack (.json)
+        </button>
+      </footer>
+    }
+  </section>
+
   <!-- Environment bundle -->
   <section class="eb-card card wide" id="export-BUNDLE" tabindex="-1" [class.is-target]="artifact() === 'BUNDLE'" aria-labelledby="export-bundle-title" data-test="export-card-BUNDLE">
     <header class="eb-card__header">

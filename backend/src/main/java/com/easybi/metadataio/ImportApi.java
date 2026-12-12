@@ -10,7 +10,7 @@ public final class ImportApi {
     private ImportApi() {
     }
 
-    public enum Artifact { GLOSSARY, CATALOG, RELATIONSHIPS, BUNDLE }
+    public enum Artifact { GLOSSARY, CATALOG, RELATIONSHIPS, BUNDLE, KNOWLEDGE }
 
     public enum Format { XLSX, CSV, JSON }
 

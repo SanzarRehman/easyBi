@@ -56,6 +56,7 @@ describe('KnowledgePageComponent', () => {
   it('opens on readiness, counts what awaits review and filters by schema', fakeAsync(async () => {
     await setup(['DATA_STEWARD']);
     settle();
+    expect(el.querySelector('[data-test="metadata-io-menu"]')).withContext('knowledge pack import / export').not.toBeNull();
     expect(el.querySelectorAll('[data-test="readiness-card"]').length).toBe(2);
     expect(tab('Review inbox').textContent).toContain('7');
     const select = el.querySelector<HTMLSelectElement>('[data-test="schema"]')!;

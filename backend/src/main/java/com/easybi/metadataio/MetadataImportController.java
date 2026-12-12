@@ -12,6 +12,9 @@ import com.easybi.metadataio.bundle.BundleModel.Bundle;
 import com.easybi.metadataio.catalog.CatalogImporter;
 import com.easybi.metadataio.glossary.GlossaryImporter;
 import com.easybi.metadataio.glossary.GlossaryImporter.Input;
+import com.easybi.knowledge.KnowledgeController;
+import com.easybi.metadataio.knowledge.KnowledgePack.Pack;
+import com.easybi.metadataio.knowledge.KnowledgePackImporter;
 import com.easybi.metadataio.relationship.RelationshipFiles;
 import java.io.IOException;
 import java.util.Locale;
@@ -42,11 +45,13 @@ public class MetadataImportController {
     private final CatalogImporter catalog;
     private final RelationshipFiles relationships;
     private final BundleImporter bundles;
+    private final KnowledgePackImporter knowledge;
     private final MetadataProperties properties;
 
     public MetadataImportController(ImportEngine engine, GlossaryImporter glossary, CatalogImporter catalog,
                                     RelationshipFiles relationships, BundleImporter bundles,
-                                    MetadataProperties properties) {
+                                    KnowledgePackImporter knowledge, MetadataProperties properties) {
+        this.knowledge = knowledge;
         this.engine = engine;
         this.glossary = glossary;
         this.catalog = catalog;
@@ -113,6 +118,30 @@ public class MetadataImportController {
                     }
                     bundles.run(run, user, bundle, options);
                 });
+    }
+
+    /**
+     * A knowledge pack. {@code connection}: the key of the connection to apply it to, when it is not the one the pack
+     * was exported from (a copy of the same database under another name, say).
+     */
+    @PostMapping(value = "/knowledge/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(KnowledgeController.STEWARDS)
+    public ImportJob knowledge(@AuthenticationPrincipal AppUser user, @RequestPart("file") MultipartFile file,
+                               @RequestParam(defaultValue = "DRY_RUN") Mode mode,
+                               @RequestParam(required = false) String connection,
+                               @RequestParam(defaultValue = "false") boolean skipErrors) {
+        Upload upload = upload(file, null, Set.of(Format.JSON));
+        Map<String, Object> options = connection == null || connection.isBlank() ? Map.of()
+                : Map.of("connection", connection.trim());
+        return engine.run(user, Artifact.KNOWLEDGE, upload, mode, skipErrors, options, run -> {
+            Pack pack = knowledge.read(upload.bytes());
+            int rows = KnowledgePackImporter.size(pack);
+            if (rows > properties.maxImportRows()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "The pack has " + rows + " objects; at most "
+                        + properties.maxImportRows() + " can be imported at once (easybi.metadata.max-import-rows)");
+            }
+            knowledge.run(run, user, pack, connection, mode == Mode.DRY_RUN);
+        });
     }
 
     /** Reads the upload, checking its size and format (from the parameter, else the file name). */
