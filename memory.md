@@ -38,7 +38,7 @@ over the BRD.
     conversations, eval) runs on a hosted API model; ingestion and metadata building (table descriptions,
     glossary drafts, embeddings) may run on a local model. Each channel has its own provider, URL, key, model and
     rate limit.
-    - Built on branch `server/ai-channels`. `easybi.ai.*` (EASYBI_AI_*) stays the interactive channel;
+    - Built on branch `server/ask-clarification`. `easybi.ai.*` (EASYBI_AI_*) stays the interactive channel;
       `easybi.ai.metadata.*` (EASYBI_AI_METADATA_*) is the metadata channel. Routing is by `AiGateway.Feature`:
       ASK and EXPLAIN go to interactive; TABLE_DESCRIPTION, GLOSSARY_DRAFT and EMBEDDING go to metadata.
     - EASYBI_AI_METADATA_ENABLED blank means the metadata features use the interactive settings (only
@@ -56,7 +56,7 @@ over the BRD.
 
 ## Stack and layout
 - `backend/` holds Spring Boot 4.2 on Java 25 (Maven wrapper), with:
-  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V25. V14–V19 are
+  - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13, V20–V26. V14–V19 are
     unused gaps; never reuse them.
   - Tests: Testcontainers 2 and JaCoCo (target 90% lines). `*IT` classes run under Failsafe.
   - Packages: identity, access, catalog, source, connection, connector(+dialect), ingest, datastore, dataset,
@@ -182,6 +182,20 @@ over the BRD.
       the fan-out warning on both sides, and their columns go through JOIN_KEY_RESTRICTED. The AI still emits only
       verified LEFT equality joins.
     - Bundles carry them; the manual-join dialog in the dataset builder offers FULL, CROSS and range conditions.
+  - **Branch `server/ask-clarification` (not merged, not deployed):**
+    - The two AI channels (see Decisions).
+    - Ask clarification end to end (Flyway V26, `ask_clarification`): the question, options and the verified
+      paths behind them are stored, in the conversation when there is one. The user answers by clarification id
+      and option index (never a path); only the owner can answer, only with an offered option. The chosen path
+      goes to JoinPlanner, which uses it only while it is still verified; later questions in the conversation
+      reuse it. Clarifications outside a conversation expire with the conversation retention.
+    - Look-back measures (previous period, last year, moving average) read the date range widened by the
+      look-back, with security applied, and the report's date filter applies to the output rows only.
+- **Server testing:** the shared server only runs smoke tests (unit tests, the integration tests the change
+  touches, `ng build`); full `verify` runs ran out of memory there. Run the full suites on the laptop or in CI.
+  - `server/ask-clarification` smoke (2026-12-12): 360 backend unit tests, AskClarificationIT and LookBackQueryIT,
+    the AI integration tests (one known order-dependent failure, GlossaryImportIT), frontend 1,324 tests on the AI
+    channels part, and `ng build` on the merged branch. The full backend suite has not run on this branch.
 - **Test results (2026-12-12, after merging `server/security-fixes`):**
   - Backend `./mvnw clean verify`: 332 unit and 236 integration tests, about 93% line coverage.
     `SqlServerConnectorIT` is skipped on arm64.
@@ -210,14 +224,14 @@ over the BRD.
     XSS, formula expansion DoS, edits of published datasets skipping the join guard, non-reviewers acknowledging
     joins). Still open from that review:
     - No Content-Security-Policy on the app shell.
-    - Ask clarification isn't stored in conversations, and a join-path choice isn't passed to the planner.
     - Glossary hints in Ask aren't filtered by caller; a blank embeddings scope means every schema.
-    - Copy policy link is written after the data commit; previous-period values read already-filtered rows.
+    - Copy policy link is written after the data commit.
     - Custom SQL warnings vanish after save, and renaming a column drops its policy.
     - Container memory limits (about 4.8 GB) are high for the shared 7.7 GB host.
   - A real AI provider: the owner chooses one and sets the key in `deploy/.env`, plus (optionally) a local model
     for the metadata channel.
-  - Review and merge branch `server/ai-channels` (two AI channels).
+  - Review and merge branch `server/ask-clarification` (two AI channels, Ask clarification, look-back fix;
+    Flyway V26).
   - Ask the owner about the default for tables without a row policy (ALLOW or DENY).
 
 ## Rules for working here
