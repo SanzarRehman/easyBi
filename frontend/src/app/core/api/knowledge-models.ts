@@ -97,3 +97,54 @@ export interface TypedJoin {
   text: string;
   note?: string | null;
 }
+
+export type JoinCheckStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+
+/** A check of a schema's joins against its data: `scored` suggestions given evidence, `added` new suggestions. */
+export interface JoinCheck {
+  id: number;
+  schemaId: number;
+  status: JoinCheckStatus;
+  scored: number;
+  checked: number;
+  added: number;
+  failed: number;
+  lastError: string | null;
+  triggeredBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface PathOption {
+  description: string;
+  relationshipIds: number[];
+}
+
+/** Where Ask had to ask which way two tables join; `chosen[i]`: how often users picked option i. */
+export interface JoinAmbiguity {
+  fromTableId: number;
+  fromTable: string;
+  toTableId: number;
+  toTable: string;
+  prompt: string;
+  options: PathOption[];
+  chosen: number[];
+  asked: number;
+  lastAskedAt: string;
+  preferenceId: number | null;
+  preferred: number | null;
+}
+
+/** The path Ask uses without asking; `verified`: all its joins are still verified. */
+export interface JoinPreference {
+  id: number;
+  tableA: number;
+  tableAName: string;
+  tableB: number;
+  tableBName: string;
+  path: PathOption;
+  note: string | null;
+  verified: boolean;
+  createdBy: string;
+  createdAt: string;
+}

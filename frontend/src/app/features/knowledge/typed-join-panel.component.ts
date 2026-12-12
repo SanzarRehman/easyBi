@@ -5,6 +5,8 @@ import { KnowledgeApi } from '@core/api/knowledge-api.service';
 import { errorMessage } from '@core/http/api-error';
 import { ToastService } from '@core/notify/toast.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
+import { JoinCheckCardComponent } from './join-check-card.component';
+import { JoinPathsPanelComponent } from './join-paths-panel.component';
 
 export const JOIN_EXAMPLES: readonly string[] = [
   'orders.customer_id = customer.id',
@@ -12,10 +14,13 @@ export const JOIN_EXAMPLES: readonly string[] = [
   'order_line.(order_id, line_no) = shipment_line.(order_id, line_no)',
 ];
 
-/** Type a join as text; it is saved as a verified, human-defined relationship that Ask may join along. */
+/**
+ * The Joins tab: check joins against the data, type a join as text (saved as a verified, human-defined relationship
+ * Ask may join along), and choose the path Ask uses where tables join in several ways.
+ */
 @Component({
   selector: 'eb-typed-join-panel',
-  imports: [RouterLink, IconComponent],
+  imports: [RouterLink, IconComponent, JoinCheckCardComponent, JoinPathsPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './typed-join-panel.component.html',
   styleUrl: './typed-join-panel.component.scss',
@@ -26,6 +31,8 @@ export class TypedJoinPanelComponent {
 
   readonly schemaId = input<number | null>(null);
   readonly schemaName = input<string | null>(null);
+  /** Administrators may start a join check (it reads source data). */
+  readonly canCheck = input(false);
   readonly changed = output<void>();
 
   protected readonly examples = JOIN_EXAMPLES;

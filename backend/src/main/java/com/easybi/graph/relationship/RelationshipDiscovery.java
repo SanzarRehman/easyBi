@@ -203,8 +203,17 @@ public class RelationshipDiscovery {
             } else {
                 seen.add(current.id());
                 if (current.method() == Method.NAME_INFERENCE && current.state() == State.PENDING_REVIEW) {
+                    // A data check of the join (knowledge preparation) stays, and keeps moving the confidence.
+                    double confidence = c.confidence();
+                    tools.jackson.databind.JsonNode overlap = current.evidence() == null ? null
+                            : current.evidence().get("valueOverlap");
+                    if (overlap != null && overlap.isObject()) {
+                        evidence.set("valueOverlap", overlap);
+                        confidence = valueAdjusted(confidence, overlap.path("checked").asInt(0),
+                                overlap.path("ratio").asDouble(0));
+                    }
                     repository.updateDiscovered(current.id(), Method.NAME_INFERENCE, State.PENDING_REVIEW,
-                            c.confidence(), current.cardinality(), evidence, null, scanJobId);
+                            confidence, current.cardinality(), evidence, null, scanJobId);
                     updated++;
                 } else {
                     repository.touch(current.id(), scanJobId);
@@ -212,6 +221,23 @@ public class RelationshipDiscovery {
             }
         }
         return new int[] {added, updated};
+    }
+
+    /**
+     * A name-inferred confidence moved by the share of values found on the other side (at least 5 values read):
+     * nearly all raise it, fewer than half lower it. Same rule as the knowledge join check.
+     */
+    public static double valueAdjusted(double confidence, int checked, double ratio) {
+        if (checked < 5) {
+            return confidence;
+        }
+        if (ratio >= 0.98) {
+            return Math.max(confidence, 0.95);
+        }
+        if (ratio >= 0.9) {
+            return Math.max(confidence, 0.85);
+        }
+        return ratio < 0.5 ? Math.min(confidence, 0.2) : confidence;
     }
 
     private Map<String, Long> targetIds(List<ForeignKey> keys) {

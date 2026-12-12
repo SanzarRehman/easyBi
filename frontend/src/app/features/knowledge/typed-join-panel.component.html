@@ -1,3 +1,5 @@
+<eb-join-check-card [schemaId]="schemaId()" [canStart]="canCheck()" (finished)="changed.emit()" />
+
 <section class="eb-card" aria-labelledby="typed-heading">
   <div class="eb-card__header">
     <eb-icon name="link" />
@@ -63,3 +65,5 @@
     </ul>
   </section>
 }
+
+<eb-join-paths-panel [schemaId]="schemaId()" />

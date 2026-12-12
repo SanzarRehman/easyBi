@@ -1432,6 +1432,32 @@ explain gaps: `POLICY`, `HIGH_CARDINALITY`, `UNSUPPORTED_TYPE` or `NOT_ORDERABLE
 | `easybi.profile.max-value-length` | `EASYBI_PROFILE_MAX_VALUE_LENGTH` | `100` |
 | `easybi.profile.max-tables-per-job` | `EASYBI_PROFILE_MAX_TABLES_PER_JOB` | `200` |
 
+## Knowledge preparation
+
+The Knowledge page (`/knowledge`) prepares a schema for questions: how ready it is, one inbox for everything the AI
+or a check suggested, one meaning per repeated column name, joins typed as text, joins checked against the data, and
+the join path Ask uses where tables join in several equally short ways. `/api/knowledge` is for PLATFORM_ADMIN,
+DATA_ADMIN and DATA_STEWARD; the writes marked *admins* are for PLATFORM_ADMIN and DATA_ADMIN only.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /readiness?schemaId=` | Per schema in the graph scope: tables, profiled, empty, described (with AI drafts), reviewed, the same for columns, verified and pending joins, tables with rows that have a verified join, glossary links, `aiUse` and a 0–100 `score`. |
+| `GET /inbox?schemaId=&type=DESCRIPTION\|JOIN&page=&size=` | What awaits review, most-used first (queries of the last 90 days). Joins carry a `detail` such as "Found by name inference · 98% of 340 values found on the other side". |
+| `POST /inbox/decide` (*admins*) | `{items: [{type, id}], decision: APPROVE\|REJECT}`, at most 200; each item is decided on its own and failures are listed. |
+| `GET /column-names?schemaId=&q=&minTables=2` | Column names repeated across tables, with their meanings so far. |
+| `POST /column-names/apply` (*admins*) | `{schemaId, name, description, role?, unit?, values?, tableIds?, overwriteReviewed?}`: one approved meaning for every column of the name. Without a role each column keeps its role, unit and codes. |
+| `PUT /schemas/{id}/ai-use` (*admins*) | `{aiUse: DRAFTS\|APPROVED_ONLY}`: whether Ask may read unreviewed AI text (marked as a draft) or only reviewed text. |
+| `POST /joins` | `{schemaId, text, note?}` with `orders.customer_id = customer.id` (schema prefixes and `table.(a, b)` allowed): a verified, human-defined relationship. |
+| `POST /join-checks` (*admins*), `GET /join-checks?schemaId=`, `GET /join-checks/{id}` | Checks a schema's joins against its data in the background (`202`; `409` while one runs). Suggested single-column joins get `evidence.valueOverlap` `{checked, matched, ratio}` and their confidence moves (≥98% found: 0.95, ≥90%: 0.85, <50%: at most 0.2). Id-like columns of tables with rows are then checked against single-column keys of other tables (pruned by type, profiled distinct counts and ranges); one or two matches of ≥95% become `VALUE_PROFILE` suggestions for review. Number columns need a name that holds the key's table name, or the AI role REFERENCE. Only counts leave the source. |
+| `GET /join-ambiguities?schemaId=` | Where Ask had to ask which way two tables join (its clarifications), with the options, how often each was picked and the preferred one. |
+| `GET /join-preferences?schemaId=`, `POST /join-preferences`, `DELETE /join-preferences/{id}` | `{relationshipIds, note?}`: one of the shortest verified paths between two tables, which Ask then uses instead of asking (a user's own choice still wins; a path that is no longer among the verified ones is ignored). |
+
+| Property | Environment variable | Default |
+|---|---|---|
+| `easybi.knowledge.join-check-max-checks` | `EASYBI_KNOWLEDGE_JOIN_CHECK_MAX_CHECKS` | `300` |
+| `easybi.knowledge.join-check-sample-values` | `EASYBI_KNOWLEDGE_JOIN_CHECK_SAMPLE_VALUES` | `1000` |
+| `easybi.knowledge.join-check-timeout-seconds` | `EASYBI_KNOWLEDGE_JOIN_CHECK_TIMEOUT_SECONDS` | `20` |
+
 ## Metadata import and export
 
 Business metadata moves in and out as files: the glossary (XLSX or CSV), catalog annotations (XLSX), relationships

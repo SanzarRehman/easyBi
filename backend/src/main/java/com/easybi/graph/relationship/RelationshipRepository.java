@@ -181,6 +181,12 @@ public class RelationshipRepository {
                 .update();
     }
 
+    /** New confidence and evidence of a suggestion (a data check), keeping everything else. */
+    public void updateEvidence(long id, double confidence, JsonNode evidence) {
+        jdbc.sql("update bi_relationship set confidence = ?, evidence = cast(? as jsonb), updated_at = now() where id = ?")
+                .params(confidence(confidence), json.writeValueAsString(evidence), id).update();
+    }
+
     public void touch(long id, Long scanJobId) {
         jdbc.sql("update bi_relationship set last_seen_scan = ? where id = ?").params(scanJobId, id).update();
     }

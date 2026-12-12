@@ -18,7 +18,10 @@ describe('KnowledgePageComponent', () => {
   let router: Router;
 
   async function setup(roles: Role[], url = '/knowledge'): Promise<void> {
-    api = jasmine.createSpyObj<KnowledgeApi>('KnowledgeApi', ['readiness', 'inbox', 'columnNames', 'setAiUse', 'typeJoin', 'decide', 'applyName']);
+    api = jasmine.createSpyObj<KnowledgeApi>('KnowledgeApi', ['readiness', 'inbox', 'columnNames', 'setAiUse', 'typeJoin', 'decide', 'applyName', 'joinChecks', 'joinAmbiguities', 'joinPreferences']);
+    api.joinChecks.and.returnValue(of([]));
+    api.joinAmbiguities.and.returnValue(of([]));
+    api.joinPreferences.and.returnValue(of([]));
     api.readiness.and.returnValue(of([readiness(), readiness({ schemaId: 2, schema: 'sales', joinsPending: 0, described: 3, reviewed: 3 })]));
     api.inbox.and.returnValue(of({ items: [], page: 0, size: 25, total: 0 }));
     api.columnNames.and.returnValue(of({ items: [], page: 0, size: 30, total: 0 }));

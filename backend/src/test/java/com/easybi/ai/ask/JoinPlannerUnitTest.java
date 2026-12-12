@@ -12,6 +12,7 @@ import com.easybi.graph.query.GraphApi.Hop;
 import com.easybi.graph.query.GraphApi.JoinPath;
 import com.easybi.graph.query.GraphApi.JoinPathResult;
 import com.easybi.graph.query.JoinPathService;
+import com.easybi.knowledge.JoinPreferenceService;
 import com.easybi.graph.relationship.RelationshipModel;
 import com.easybi.graph.relationship.RelationshipModel.Method;
 import com.easybi.graph.relationship.RelationshipModel.State;
@@ -93,6 +94,42 @@ class JoinPlannerUnitTest {
         assertThat(plan.tables()).isEmpty();
         assertThat(plan.clarification().options()).containsExactly(
                 "s.t1.id → s.t2.a_id, then s.t2.d_id → s.t4.id", "s.t1.id → s.t3.a_id, then s.t3.d_id → s.t4.id");
+    }
+
+    @Test
+    void thePathStewardsPreferIsUsedInsteadOfAskingButNeverAddsAPath() {
+        JoinPath viaB = path(hop(1, 2, "id", "a_id", RelationshipModel.Cardinality.ONE_TO_MANY),
+                hop(2, 4, "d_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE));
+        JoinPath viaC = path(hop(1, 3, "id", "a_id", RelationshipModel.Cardinality.ONE_TO_MANY),
+                hop(3, 4, "d_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE));
+        java.util.concurrent.atomic.AtomicReference<List<Long>> preferred = new java.util.concurrent.atomic
+                .AtomicReference<>(List.of(103L, 304L));
+        JoinPreferenceService preferences = new JoinPreferenceService(null, null, null, null, null) {
+            @Override
+            public java.util.Optional<List<Long>> preferred(long tableA, long tableB) {
+                return java.util.Optional.ofNullable(preferred.get());
+            }
+        };
+        JoinPlanner planner = new JoinPlanner(paths(Map.of("1>4", found(1, 4, viaB, viaC))), preferences);
+        List<Requested> requested = List.of(new Requested("a", 1), new Requested("d", 4));
+
+        Plan plan = planner.plan(requested, Set.of("d"), id -> "s.t" + id);
+        assertThat(plan.clarification()).isNull();
+        assertThat(plan.tables()).extracting(t -> t.alias() + "<" + t.parentAlias() + ":" + t.tableId())
+                .containsExactly("a<null:1", "t3<a:3", "d<t3:4");
+        assertThat(plan.warnings()).anyMatch(w -> w.contains("data stewards prefer: s.t1.id → s.t3.a_id"));
+
+        // The user's own choice wins over the preference.
+        Plan chosen = planner.plan(requested, Set.of("d"), id -> "s.t" + id, List.of(JoinChoice.of(viaB)));
+        assertThat(chosen.tables()).extracting(t -> t.tableId()).containsExactly(1L, 2L, 4L);
+
+        // A preference that is not one of the paths found now asks again.
+        preferred.set(List.of(102L, 999L));
+        assertThat(planner.plan(requested, Set.of("d"), id -> "s.t" + id).clarification()).isNotNull();
+        preferred.set(null);
+        assertThat(planner.plan(requested, Set.of("d"), id -> "s.t" + id).clarification()).isNotNull();
+        assertThat(preferences.preferredAmong(found(1, 4, viaB))).as("not ambiguous").isNull();
+        assertThat(preferences.preferredAmong(null)).isNull();
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.easybi.graph.query.GraphApi.Hop;
 import com.easybi.graph.query.GraphApi.JoinPath;
 import com.easybi.graph.query.GraphApi.JoinPathResult;
 import com.easybi.graph.query.JoinPathService;
+import com.easybi.knowledge.JoinPreferenceService;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongFunction;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -40,9 +42,16 @@ class JoinPlanner {
     }
 
     private final JoinPathService paths;
+    private final JoinPreferenceService preferences;
 
     JoinPlanner(JoinPathService paths) {
+        this(paths, null);
+    }
+
+    @Autowired
+    JoinPlanner(JoinPathService paths, JoinPreferenceService preferences) {
         this.paths = paths;
+        this.preferences = preferences;
     }
 
     /**
@@ -57,8 +66,9 @@ class JoinPlanner {
 
     /**
      * As above; where tables join in several equally short ways, a path the user chose earlier ({@code choices}, the
-     * latest last) is used when it is one of the verified paths found now. A choice never adds a path: it only picks
-     * among the verified ones.
+     * latest last) is used when it is one of the verified paths found now, else the only one through tables already
+     * wanted, else the one data stewards prefer. A choice or preference never adds a path: it only picks among the
+     * verified ones.
      */
     Plan plan(List<Requested> requested, Set<String> used, LongFunction<String> names, List<JoinChoice> choices) {
         Requested base = requested.getFirst();
@@ -92,6 +102,13 @@ class JoinPlanner {
             JoinPath path = chosen(result, choices);
             if (path == null) {
                 path = choose(result, wanted.keySet(), tree.keySet());
+            }
+            if (path == null && preferences != null) {
+                path = preferences.preferredAmong(result);
+                if (path != null) {
+                    warnings.add("Joined " + names.apply(base.tableId()) + " to " + names.apply(r.tableId())
+                            + " along the path data stewards prefer: " + describe(path));
+                }
             }
             if (path == null) {
                 List<JoinPath> all = all(result);

@@ -1,0 +1,62 @@
+<section class="eb-card" aria-labelledby="paths-heading">
+  <div class="eb-card__header">
+    <eb-icon name="route" />
+    <h2 id="paths-heading">Which way to join</h2>
+  </div>
+  <div class="eb-card__body eb-stack">
+    <p class="eb-subtle">
+      When two tables join in several equally short verified ways, Ask asks the user which one they mean. Choose the one Ask should use
+      from now on; a user can still pick another in their conversation.
+    </p>
+    @if (data.error()) {
+      <eb-error-state [error]="data.error()" (retry)="data.reload()" />
+    } @else if (data.value()) {
+      @if (asked().length === 0) {
+        <p class="eb-subtle" data-test="no-ambiguities">Ask has not had to ask about joins here yet.</p>
+      }
+      <ul class="asked">
+        @for (a of asked(); track a.fromTableId + '-' + a.toTableId) {
+          <li class="ask" data-test="ambiguity">
+            <div class="ask__head">
+              <span class="eb-mono">{{ a.fromTable }}</span> and <span class="eb-mono">{{ a.toTable }}</span>
+              <span class="eb-subtle">· asked {{ a.asked }} {{ a.asked === 1 ? 'time' : 'times' }}, last {{ a.lastAskedAt | ebAgo }}</span>
+            </div>
+            <ol class="options">
+              @for (o of a.options; track trackOption($index, o); let i = $index) {
+                <li [class.is-preferred]="a.preferred === i">
+                  <span class="eb-mono option">{{ o.description }}</span>
+                  <span class="eb-subtle">{{ picks(a, i) }}</span>
+                  @if (a.preferred === i) {
+                    <span class="eb-badge eb-badge--success">Ask uses this</span>
+                  } @else {
+                    <button type="button" class="eb-btn eb-btn--sm eb-btn--outline" [disabled]="busy() !== null" (click)="prefer(a, i)">Use this one</button>
+                  }
+                </li>
+              }
+            </ol>
+          </li>
+        }
+      </ul>
+      @if (preferences().length) {
+        <h3 class="eb-label">Paths Ask uses without asking</h3>
+        <ul class="prefs" data-test="preferences">
+          @for (p of preferences(); track p.id) {
+            <li>
+              <span class="eb-mono option">{{ p.path.description }}</span>
+              @if (!p.verified) {
+                <span class="eb-badge eb-badge--warning" title="A join of this path is no longer verified; Ask asks again">No longer verified</span>
+              }
+              @if (p.note) {
+                <span class="eb-subtle">· {{ p.note }}</span>
+              }
+              <span class="eb-subtle">· {{ p.createdBy }}</span>
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="busy() !== null" (click)="remove(p)" [attr.aria-label]="'Stop using ' + p.path.description">
+                <eb-icon name="x" [size]="14" /> Remove
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    }
+  </div>
+</section>

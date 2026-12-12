@@ -3,6 +3,7 @@ package com.easybi.knowledge;
 import com.easybi.knowledge.KnowledgeModel.AiUse;
 import com.easybi.knowledge.KnowledgeModel.ColumnRole;
 import com.easybi.knowledge.KnowledgeModel.ValueMeaning;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /** Request and response shapes of the knowledge preparation API ({@code /api/knowledge}). */
@@ -82,5 +83,40 @@ public final class KnowledgeApi {
      * a schema are looked up in {@code schemaId}'s schema.
      */
     public record TypedJoin(Long schemaId, String text, String note) {
+    }
+
+    public record JoinCheckRequest(Long schemaId) {
+    }
+
+    /**
+     * One run of the join check. {@code scored}: suggestions given value evidence; {@code checked}: value checks run
+     * to find new joins; {@code added}: new suggestions.
+     */
+    public record JoinCheckView(long id, long schemaId, String status, int scored, int checked, int added, int failed,
+                                String lastError, String triggeredBy, OffsetDateTime startedAt,
+                                OffsetDateTime finishedAt) {
+    }
+
+    /** A verified path given in words and as its relationships, in hop order. */
+    public record PathOption(String description, List<Long> relationshipIds) {
+    }
+
+    /**
+     * Where Ask had to ask which way two tables join: the options it offered, how often each was chosen, and the
+     * stewards' preferred path (its index in {@code options}, or null).
+     */
+    public record Ambiguity(long fromTableId, String fromTable, long toTableId, String toTable, String prompt,
+                            List<PathOption> options, List<Integer> chosen, int asked, OffsetDateTime lastAskedAt,
+                            Long preferenceId, Integer preferred) {
+    }
+
+    /** The path Ask uses without asking; {@code verified}: every relationship of it is still verified. */
+    public record JoinPreference(long id, long tableA, String tableAName, long tableB, String tableBName,
+                                 PathOption path, String note, boolean verified, String createdBy,
+                                 OffsetDateTime createdAt) {
+    }
+
+    /** Prefer this verified path (its relationship ids) between its two end tables. */
+    public record PreferPath(List<Long> relationshipIds, String note) {
     }
 }

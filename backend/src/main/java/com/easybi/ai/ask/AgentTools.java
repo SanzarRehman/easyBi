@@ -23,6 +23,7 @@ import com.easybi.dataset.DatasetModel.Status;
 import com.easybi.dataset.DatasetResolver;
 import com.easybi.dataset.DatasetResolver.Resolved;
 import com.easybi.glossary.GlossaryLookup;
+import com.easybi.knowledge.JoinPreferenceService;
 import com.easybi.knowledge.KnowledgeLookup;
 import com.easybi.knowledge.KnowledgeModel.TableKnowledge;
 import com.easybi.graph.query.GraphApi.Hop;
@@ -80,11 +81,14 @@ class AgentTools {
     private final DatasetResolver resolver;
     private final QueryService queries;
     private final KnowledgeLookup knowledge;
+    private final JoinPreferenceService preferences;
 
     AgentTools(CatalogRetriever retriever, GlossaryLookup glossary, EmbeddingService embeddings,
                CatalogLookup catalog, JoinPathService paths, RelationshipRepository relationships,
-               DatasetResolver resolver, QueryService queries, KnowledgeLookup knowledge) {
+               DatasetResolver resolver, QueryService queries, KnowledgeLookup knowledge,
+               JoinPreferenceService preferences) {
         this.knowledge = knowledge;
+        this.preferences = preferences;
         this.retriever = retriever;
         this.glossary = glossary;
         this.embeddings = embeddings;
@@ -306,7 +310,18 @@ class AgentTools {
         data.put("found", true);
         data.put("paths", found);
         if (result.ambiguous()) {
-            data.put("note", "Several paths are equally short; name the tables of the one you mean in the dataset");
+            JoinPath preferred = preferences == null ? null : preferences.preferredAmong(result);
+            int index = preferred == null ? -1 : all.indexOf(preferred);
+            if (index >= 0 && index < found.size()) {
+                Map<String, Object> marked = new LinkedHashMap<>(found.get(index));
+                marked.put("preferred", true);
+                found.set(index, marked);
+                data.put("note", "Several paths are equally short; data stewards prefer the one marked preferred, "
+                        + "which EasyBi uses unless you name the tables of another in the dataset");
+            } else {
+                data.put("note", "Several paths are equally short; name the tables of the one you mean in the "
+                        + "dataset");
+            }
         }
         Hop first = result.path().hops().getFirst();
         return new ToolResult("join_path", input, data, result.path().hops().size() + " step(s) via "

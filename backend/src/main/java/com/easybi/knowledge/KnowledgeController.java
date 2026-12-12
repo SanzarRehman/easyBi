@@ -3,6 +3,11 @@ package com.easybi.knowledge;
 import com.easybi.graph.relationship.RelationshipModel.Relationship;
 import com.easybi.identity.AppUser;
 import com.easybi.knowledge.KnowledgeApi.AiUseRequest;
+import com.easybi.knowledge.KnowledgeApi.Ambiguity;
+import com.easybi.knowledge.KnowledgeApi.JoinCheckRequest;
+import com.easybi.knowledge.KnowledgeApi.JoinCheckView;
+import com.easybi.knowledge.KnowledgeApi.JoinPreference;
+import com.easybi.knowledge.KnowledgeApi.PreferPath;
 import com.easybi.knowledge.KnowledgeApi.ApplyName;
 import com.easybi.knowledge.KnowledgeApi.ApplyResult;
 import com.easybi.knowledge.KnowledgeApi.ColumnNamePage;
@@ -16,6 +21,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,9 +46,14 @@ public class KnowledgeController {
     static final String ADMINS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN')";
 
     private final KnowledgeService knowledge;
+    private final JoinCheckService checks;
+    private final JoinPreferenceService preferences;
 
-    public KnowledgeController(KnowledgeService knowledge) {
+    public KnowledgeController(KnowledgeService knowledge, JoinCheckService checks,
+                               JoinPreferenceService preferences) {
         this.knowledge = knowledge;
+        this.checks = checks;
+        this.preferences = preferences;
     }
 
     @GetMapping("/readiness")
@@ -88,5 +99,49 @@ public class KnowledgeController {
     @ResponseStatus(HttpStatus.CREATED)
     public Relationship typedJoin(@AuthenticationPrincipal AppUser user, @RequestBody TypedJoin body) {
         return knowledge.typedJoin(user, body);
+    }
+
+    // ---- Join checks (they read source data: administrators start them) -------------------------------------------
+
+    @PostMapping("/join-checks")
+    @PreAuthorize(ADMINS)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public JoinCheckView startJoinCheck(@AuthenticationPrincipal AppUser user, @RequestBody JoinCheckRequest body) {
+        return checks.start(user, body == null ? null : body.schemaId());
+    }
+
+    @GetMapping("/join-checks")
+    public List<JoinCheckView> joinChecks(@RequestParam(required = false) Long schemaId,
+                                          @RequestParam(defaultValue = "10") int limit) {
+        return checks.jobs(schemaId, limit);
+    }
+
+    @GetMapping("/join-checks/{id}")
+    public JoinCheckView joinCheck(@PathVariable long id) {
+        return checks.job(id);
+    }
+
+    // ---- Preferred join paths -------------------------------------------------------------------------------------
+
+    @GetMapping("/join-ambiguities")
+    public List<Ambiguity> joinAmbiguities(@RequestParam(required = false) Long schemaId) {
+        return preferences.ambiguities(schemaId, 500);
+    }
+
+    @GetMapping("/join-preferences")
+    public List<JoinPreference> joinPreferences(@RequestParam(required = false) Long schemaId) {
+        return preferences.list(schemaId);
+    }
+
+    @PostMapping("/join-preferences")
+    @ResponseStatus(HttpStatus.CREATED)
+    public JoinPreference prefer(@AuthenticationPrincipal AppUser user, @RequestBody PreferPath body) {
+        return preferences.prefer(user, body);
+    }
+
+    @DeleteMapping("/join-preferences/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removePreference(@AuthenticationPrincipal AppUser user, @PathVariable long id) {
+        preferences.delete(user, id);
     }
 }

@@ -54,4 +54,24 @@ describe('KnowledgeApi', () => {
     expect(join.request.body).toEqual({ schemaId: 1, text: 'a.x = b.y' });
     join.flush({});
   });
+  it('starts and reads join checks, and manages preferred paths', () => {
+    api.startJoinCheck(2).subscribe();
+    const start = http.expectOne('/api/knowledge/join-checks');
+    expect(start.request.body).toEqual({ schemaId: 2 });
+    start.flush({});
+    api.joinChecks(2).subscribe();
+    http.expectOne('/api/knowledge/join-checks?schemaId=2&limit=5').flush([]);
+    api.joinCheck(7).subscribe();
+    http.expectOne('/api/knowledge/join-checks/7').flush({});
+    api.joinAmbiguities(2).subscribe();
+    http.expectOne('/api/knowledge/join-ambiguities?schemaId=2').flush([]);
+    api.joinPreferences().subscribe();
+    http.expectOne('/api/knowledge/join-preferences').flush([]);
+    api.prefer([3, 4]).subscribe();
+    const prefer = http.expectOne('/api/knowledge/join-preferences');
+    expect(prefer.request.body).toEqual({ relationshipIds: [3, 4], note: null });
+    prefer.flush({});
+    api.removePreference(9).subscribe();
+    expect(http.expectOne('/api/knowledge/join-preferences/9').request.method).toBe('DELETE');
+  });
 });

@@ -37,7 +37,10 @@ describe('TypedJoinPanelComponent', () => {
   let toast: jasmine.SpyObj<ToastService>;
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<KnowledgeApi>('KnowledgeApi', ['typeJoin']);
+    api = jasmine.createSpyObj<KnowledgeApi>('KnowledgeApi', ['typeJoin', 'joinChecks', 'joinAmbiguities', 'joinPreferences']);
+    api.joinChecks.and.returnValue(of([]));
+    api.joinAmbiguities.and.returnValue(of([]));
+    api.joinPreferences.and.returnValue(of([]));
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success']);
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: KnowledgeApi, useValue: api }, { provide: ToastService, useValue: toast }] });
     fixture = TestBed.createComponent(TypedJoinPanelComponent);

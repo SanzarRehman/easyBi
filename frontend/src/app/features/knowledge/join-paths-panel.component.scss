@@ -1,0 +1,54 @@
+h2 {
+  font-size: var(--eb-fs-md);
+  margin: 0;
+}
+
+.asked,
+.prefs,
+.options {
+  margin: 0;
+  display: grid;
+  gap: var(--eb-space-2);
+}
+
+.asked,
+.prefs {
+  list-style: none;
+  padding: 0;
+}
+
+.ask {
+  border: 1px solid var(--eb-border-subtle);
+  border-radius: var(--eb-radius);
+  padding: var(--eb-space-3);
+
+  &__head {
+    margin-bottom: var(--eb-space-2);
+  }
+}
+
+.options {
+  padding-left: 1.4em;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--eb-space-2);
+  }
+
+  .is-preferred .option {
+    font-weight: var(--eb-fw-semibold);
+  }
+}
+
+.prefs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-2);
+}
+
+.option {
+  overflow-wrap: anywhere;
+}

@@ -10,6 +10,9 @@ import {
   InboxItemRef,
   InboxPage,
   InboxType,
+  JoinAmbiguity,
+  JoinCheck,
+  JoinPreference,
   KnowledgeAiUse,
   KnowledgeDecision,
   Readiness,
@@ -73,5 +76,34 @@ export class KnowledgeApi {
   /** Silent: the form shows the parser's message next to the text box. */
   typeJoin(body: TypedJoin): Observable<RelationshipItem> {
     return this.http.post<RelationshipItem>(`${this.base}/joins`, body, { context: writeContext({ silent: true }) });
+  }
+
+  /** Starts a check of the schema's joins against its data (administrators); 409 while one runs. */
+  startJoinCheck(schemaId: number): Observable<JoinCheck> {
+    return this.http.post<JoinCheck>(`${this.base}/join-checks`, { schemaId }, { context: writeContext() });
+  }
+
+  joinChecks(schemaId?: number | null, limit = 5): Observable<JoinCheck[]> {
+    return this.http.get<JoinCheck[]>(`${this.base}/join-checks`, { params: params({ schemaId, limit }), context: readContext() });
+  }
+
+  joinCheck(id: number): Observable<JoinCheck> {
+    return this.http.get<JoinCheck>(`${this.base}/join-checks/${id}`, { context: readContext() });
+  }
+
+  joinAmbiguities(schemaId?: number | null): Observable<JoinAmbiguity[]> {
+    return this.http.get<JoinAmbiguity[]>(`${this.base}/join-ambiguities`, { params: params({ schemaId }), context: readContext() });
+  }
+
+  joinPreferences(schemaId?: number | null): Observable<JoinPreference[]> {
+    return this.http.get<JoinPreference[]>(`${this.base}/join-preferences`, { params: params({ schemaId }), context: readContext() });
+  }
+
+  prefer(relationshipIds: number[], note?: string | null): Observable<JoinPreference> {
+    return this.http.post<JoinPreference>(`${this.base}/join-preferences`, { relationshipIds, note: note ?? null }, { context: writeContext() });
+  }
+
+  removePreference(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/join-preferences/${id}`, { context: writeContext() });
   }
 }

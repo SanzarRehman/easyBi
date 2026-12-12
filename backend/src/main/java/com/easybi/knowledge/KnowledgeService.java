@@ -36,11 +36,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -237,7 +239,7 @@ public class KnowledgeService {
         long total = jdbc.sql("select count(*) from bi_relationship r where " + scopeFilter)
                 .param("s", schemaId).query(Long.class).single();
         List<InboxItem> items = jdbc.sql("""
-                        select r.id, r.confidence, r.source_columns, r.target_columns, r.discovery_method,
+                        select r.id, r.confidence, r.source_columns, r.target_columns, r.discovery_method, r.evidence,
                                ss.name as schema_name, st.name as source_table, tt.name as target_table,
                                coalesce(us.uses, 0) + coalesce(ut.uses, 0) as uses
                         from bi_relationship r
@@ -254,10 +256,23 @@ public class KnowledgeService {
                 .query((rs, i) -> new InboxItem(InboxType.JOIN, rs.getLong("id"), rs.getString("schema_name"),
                         rs.getString("source_table") + "." + columns(rs.getArray("source_columns")) + " = "
                                 + rs.getString("target_table") + "." + columns(rs.getArray("target_columns")),
-                        "Found by " + rs.getString("discovery_method").toLowerCase().replace('_', ' '),
+                        joinDetail(rs.getString("discovery_method"), rs.getString("evidence")),
                         rs.getDouble("confidence"), rs.getLong("uses"), 0, null))
                 .list();
         return new InboxPage(items, p, s, total);
+    }
+
+    /** How a suggested join was found, and what a data check said: "Found by name inference · 98% of 340 values found". */
+    String joinDetail(String method, String evidence) {
+        String how = "VALUE_PROFILE".equals(method) ? "Found in the data"
+                : "Found by " + method.toLowerCase(Locale.ROOT).replace('_', ' ');
+        JsonNode overlap = evidence == null ? null : json.readTree(evidence).get("valueOverlap");
+        if (overlap == null || !overlap.isObject()) {
+            return how;
+        }
+        int checked = overlap.path("checked").asInt(0);
+        long pct = Math.round(overlap.path("ratio").asDouble(0) * 100);
+        return how + " · " + pct + "% of " + checked + (checked == 1 ? " value" : " values") + " found on the other side";
     }
 
     private static String columns(java.sql.Array array) throws java.sql.SQLException {
