@@ -2,9 +2,16 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { RelationshipItem } from './graph-models';
+import { Page } from './models';
 import { WriteOptions, params, readContext, writeContext } from './http-options';
 import {
+  AnswerFeedback,
   ApplyName,
+  AskExample,
+  ExampleQuery,
+  ExampleUpdate,
+  FeedbackQuery,
+  PromoteRequest,
   ColumnNamePage,
   DecideResult,
   DocumentExcerpt,
@@ -190,5 +197,39 @@ export class KnowledgeApi {
   /** Administrators: describe the undescribed tables and check the joins of a schema. */
   prepare(schemaId: number, request: PrepareRequest = {}): Observable<PrepareResult> {
     return this.http.post<PrepareResult>(`${this.base}/schemas/${schemaId}/prepare`, request, { context: writeContext() });
+  }
+
+  // ---- Ratings of answers and verified examples
+
+  feedback(query: FeedbackQuery = {}): Observable<Page<AnswerFeedback>> {
+    return this.http.get<Page<AnswerFeedback>>(`${this.base}/feedback`, {
+      params: params({ status: query.status, rating: query.rating, workspaceId: query.workspaceId, page: query.page ?? 0, size: query.size ?? 25 }),
+      context: readContext(),
+    });
+  }
+
+  reviewFeedback(id: number, note: string | null = null): Observable<AnswerFeedback> {
+    return this.http.post<AnswerFeedback>(`${this.base}/feedback/${id}/review`, { note }, { context: writeContext() });
+  }
+
+  /** Silent: the form shows why the answer cannot be saved (an invalid query, no access to the dataset). */
+  promoteFeedback(id: number, request: PromoteRequest): Observable<AnswerFeedback> {
+    return this.http.post<AnswerFeedback>(`${this.base}/feedback/${id}/example`, request, { context: writeContext({ silent: true }) });
+  }
+
+  examples(query: ExampleQuery = {}): Observable<Page<AskExample>> {
+    return this.http.get<Page<AskExample>>(`${this.base}/examples`, {
+      params: params({ workspaceId: query.workspaceId, status: query.status, q: query.q?.trim(), page: query.page ?? 0, size: query.size ?? 25 }),
+      context: readContext(),
+    });
+  }
+
+  /** Silent: the card shows why the change was refused. */
+  updateExample(id: number, update: ExampleUpdate): Observable<AskExample> {
+    return this.http.patch<AskExample>(`${this.base}/examples/${id}`, update, { context: writeContext({ silent: true }) });
+  }
+
+  deleteExample(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/examples/${id}`, { context: writeContext() });
   }
 }

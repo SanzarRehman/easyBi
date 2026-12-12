@@ -292,6 +292,20 @@ final class AskPrompts {
                 + "(HAS, PART_OF, IS_A, ATTRIBUTE_OF, MEASURES, RELATED_TO).\n" + PromptData.block("glossary", terms, json) + "\n\n";
     }
 
+    /** Verified examples close to the question, as a data block with how to use them, or "" without any. */
+    static String examples(List<Map<String, Object>> examples, JsonMapper json) {
+        if (examples.isEmpty()) {
+            return "";
+        }
+        return "The examples block has earlier questions with answers that data stewards verified (or corrected): "
+                + "the dataset (datasetId) or the proposed tables and joins (dataset), and the query. When the new "
+                + "question asks the same thing as an example, or a close variant, answer it the same way: the same "
+                + "dataset, or the same tables, joins, measures, formulas and filters, changing only what the new "
+                + "question changes (another period, value, grouping or limit). Examples guide; the datasets and "
+                + "tables offered below are still the only ones you may use, and field names must exist in them.\n"
+                + PromptData.block("examples", examples, json) + "\n\n";
+    }
+
     // ---- schema helpers ---------------------------------------------------------------------------------------
 
     static Map<String, Object> object(Map<String, Object> properties, List<String> required) {

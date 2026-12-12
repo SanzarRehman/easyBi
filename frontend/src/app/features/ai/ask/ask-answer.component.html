@@ -140,6 +140,9 @@
           }
         }
       </div>
+      @if (rateable()) {
+        <eb-answer-feedback [conversationId]="t.conversationId!" [messageId]="t.messageId!" [feedback]="t.feedback ?? null" />
+      }
     </div>
   }
 </article>

@@ -5,6 +5,7 @@ import { ChartComponent } from '@shared/charts/chart.component';
 import { VISUAL_LABELS } from '@shared/charts/visual-options';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
+import { AnswerFeedbackComponent } from './answer-feedback.component';
 import { AskTurn } from './ask-session.service';
 
 /**
@@ -13,7 +14,7 @@ import { AskTurn } from './ask-session.service';
  */
 @Component({
   selector: 'eb-ask-answer',
-  imports: [ChartComponent, IconComponent, SpinnerComponent, RouterLink],
+  imports: [ChartComponent, IconComponent, SpinnerComponent, RouterLink, AnswerFeedbackComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './ask-answer.component.html',
   styleUrl: './ask-answer.component.scss',
@@ -57,4 +58,9 @@ export class AskAnswerComponent {
   protected readonly proposed = computed(() => !!this.answer()?.proposedDataset);
   protected readonly ready = computed(() => !!this.answer()?.datasetId);
   protected readonly headingId = computed(() => `ask-answer-${this.turn().id}`);
+  /** Saved answers with a query can be rated (not clarifications or in-memory answers). */
+  protected readonly rateable = computed(() => {
+    const t = this.turn();
+    return t.state === 'done' && !!t.conversationId && !!t.messageId && !!t.answer?.query && !this.clarification();
+  });
 }

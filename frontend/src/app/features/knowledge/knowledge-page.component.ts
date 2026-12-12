@@ -13,16 +13,19 @@ import { TabItem, TabsComponent } from '@shared/components/tabs/tabs.component';
 import { ChangesPanelComponent } from './changes-panel.component';
 import { ColumnNamesPanelComponent } from './column-names-panel.component';
 import { DocumentsPanelComponent } from './documents-panel.component';
+import { ExamplesPanelComponent } from './examples-panel.component';
+import { FeedbackPanelComponent } from './feedback-panel.component';
 import { InboxPanelComponent } from './inbox-panel.component';
 import { ReadinessPanelComponent } from './readiness-panel.component';
 import { TypedJoinPanelComponent } from './typed-join-panel.component';
 
-export type KnowledgeTab = 'readiness' | 'inbox' | 'names' | 'joins' | 'documents' | 'changes';
-const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins', 'documents', 'changes'];
+export type KnowledgeTab = 'readiness' | 'inbox' | 'names' | 'joins' | 'documents' | 'changes' | 'feedback' | 'examples';
+const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins', 'documents', 'changes', 'feedback', 'examples'];
 
 /**
  * /knowledge (stewards): prepare the data for questions. Readiness per schema, the review inbox, shared column
- * names, typed joins, documents (specs and change requests read into facts) and the changes scans found. Tab and
+ * names, typed joins, documents (specs and change requests read into facts), the changes scans found, and what
+ * Ask learns from use (ratings of its answers, verified examples). Tab and
  * schema live in the URL (?tab=inbox&schema=3) so a link (a Feed item, say) opens the same view.
  */
 @Component({
@@ -39,6 +42,8 @@ const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins', '
     TypedJoinPanelComponent,
     DocumentsPanelComponent,
     ChangesPanelComponent,
+    FeedbackPanelComponent,
+    ExamplesPanelComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './knowledge-page.component.html',
@@ -73,6 +78,8 @@ export class KnowledgePageComponent {
       { id: 'joins', label: 'Joins' },
       { id: 'documents', label: 'Documents' },
       { id: 'changes', label: 'Changes' },
+      { id: 'feedback', label: 'Answer feedback' },
+      { id: 'examples', label: 'Verified examples' },
     ];
   });
 

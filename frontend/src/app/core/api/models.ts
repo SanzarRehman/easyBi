@@ -1432,6 +1432,17 @@ export interface ConversationMessage {
   /** A USER message answering a clarification: the clarification's id and the option chosen, in words. */
   clarificationId?: number | null;
   choice?: string | null;
+  /** The owner's rating of an ASSISTANT answer. */
+  feedback?: MessageFeedback | null;
+}
+
+export type FeedbackRating = 'UP' | 'DOWN';
+export type FeedbackReason = 'WRONG_DATA' | 'WRONG_JOIN' | 'WRONG_FILTER' | 'WRONG_CALCULATION' | 'WRONG_CHART' | 'UNCLEAR' | 'OTHER';
+
+export interface MessageFeedback {
+  rating: FeedbackRating;
+  reason: FeedbackReason | null;
+  comment: string | null;
 }
 
 export interface ConversationDetail {

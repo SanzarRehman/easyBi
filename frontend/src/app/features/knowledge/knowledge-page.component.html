@@ -47,6 +47,12 @@
       @case ('changes') {
         <eb-changes-panel [schemaId]="schemaId()" [canPrepare]="canManage()" (changed)="refresh()" />
       }
+      @case ('feedback') {
+        <eb-feedback-panel />
+      }
+      @case ('examples') {
+        <eb-examples-panel />
+      }
     }
   </div>
 </div>

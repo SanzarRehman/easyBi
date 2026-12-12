@@ -1,0 +1,112 @@
+<div class="toolbar">
+  <p class="eb-subtle intro">
+    Questions with answers stewards verified. Ask shows the closest ones to its model, and answers a similar question the same way. An example is
+    shown only to users who may read every table and column it uses.
+  </p>
+  <div class="eb-field">
+    <label for="examples-search">Search</label>
+    <input id="examples-search" class="eb-input" type="search" [ngModel]="search()" (ngModelChange)="setSearch($event)" data-test="examples-search" />
+  </div>
+  <div class="eb-field">
+    <label for="examples-status">Show</label>
+    <select id="examples-status" class="eb-select" (change)="setStatus($any($event.target).value)" data-test="examples-status">
+      <option value="ACTIVE" [selected]="status() === 'ACTIVE'">In use</option>
+      <option value="RETIRED" [selected]="status() === 'RETIRED'">Retired</option>
+      <option value="" [selected]="status() === null">All</option>
+    </select>
+  </div>
+</div>
+
+@if (examples.error()) {
+  <eb-error-state [error]="examples.error()" (retry)="examples.reload()" />
+} @else if (examples.isLoading() && !examples.value()) {
+  <eb-skeleton [rows]="4" />
+} @else if (!examples.value()?.items?.length) {
+  <eb-empty-state icon="star" title="No verified examples yet" message="Save a rated answer as an example under Answer feedback." data-test="no-examples" />
+} @else {
+  @let pageData = examples.value()!;
+  <ul class="list">
+    @for (e of pageData.items; track e.id) {
+      <li class="eb-card item" data-test="example" [attr.aria-labelledby]="'example-' + e.id">
+        <div class="eb-card__header">
+          <eb-icon name="star" [size]="16" />
+          <h2 [id]="'example-' + e.id">{{ e.question }}</h2>
+          <span class="eb-spacer"></span>
+          @if (e.stale) {
+            <span class="eb-badge eb-badge--warning" title="Its dataset was deleted; it is not shown to Ask">Dataset deleted</span>
+          }
+          @if (e.status === 'RETIRED') {
+            <span class="eb-badge">Retired</span>
+          }
+          <span class="eb-badge" [title]="e.source === 'FEEDBACK' ? 'From a rated answer' : 'Written by a steward'">{{ e.source === 'FEEDBACK' ? 'From feedback' : 'Written' }}</span>
+        </div>
+        <div class="eb-card__body eb-stack">
+          <p class="eb-subtle small">
+            {{ e.workspaceName }} · {{ source(e.answer, e.tables) }} · used {{ e.usedCount }} {{ e.usedCount === 1 ? 'time' : 'times' }}{{ e.lastUsedAt ? ', last ' + (e.lastUsedAt | ebAgo) : '' }} · by {{ e.updatedBy }}
+          </p>
+          <div class="answer">
+            <p><span class="eb-label">Answer</span>&ngsp;{{ e.answer.title || 'Untitled' }} <span class="eb-subtle">· {{ summary(e.answer.query) }}</span></p>
+            @if (e.tables.length) {
+              <p class="eb-subtle small eb-mono" data-test="example-tables">{{ e.tables.join(', ') }}</p>
+            }
+            <details>
+              <summary>Query</summary>
+              <pre class="eb-mono">{{ queryText(e.answer.query) }}</pre>
+            </details>
+          </div>
+          @if (e.note) {
+            <p class="small">{{ e.note }}</p>
+          }
+          @if (e.filterValues) {
+            <p class="eb-subtle small">It holds filter values, so it is not shown to users whose rows are filtered on its tables.</p>
+          }
+          @if (cardError()?.id === e.id) {
+            <div class="eb-banner eb-banner--danger" role="alert"><eb-icon name="alert" /><div class="eb-banner__body">{{ cardError()!.message }}</div></div>
+          }
+
+          @if (edit()?.id === e.id) {
+            @let d = edit()!;
+            <form class="eb-stack draft" (ngSubmit)="saveEdit(e)" data-test="example-edit">
+              <div class="eb-field">
+                <label [for]="'q-' + e.id">Question</label>
+                <input [id]="'q-' + e.id" class="eb-input" name="question" maxlength="1000" [ngModel]="d.question" (ngModelChange)="patchEdit({ question: $event })" />
+              </div>
+              <div class="eb-field">
+                <label [for]="'query-' + e.id">Query <span class="eb-subtle">(checked again with your access)</span></label>
+                <textarea [id]="'query-' + e.id" class="eb-input eb-mono query" name="query" rows="10" spellcheck="false" [ngModel]="d.query" (ngModelChange)="patchEdit({ query: $event })"></textarea>
+              </div>
+              <div class="eb-field">
+                <label [for]="'note-' + e.id">Note</label>
+                <input [id]="'note-' + e.id" class="eb-input" name="note" maxlength="1000" [ngModel]="d.note" (ngModelChange)="patchEdit({ note: $event })" />
+              </div>
+              @if (d.error) {
+                <div class="eb-banner eb-banner--danger" role="alert" data-test="edit-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ d.error }}</div></div>
+              }
+              <div class="eb-row actions">
+                <button type="submit" class="eb-btn eb-btn--sm eb-btn--primary" [disabled]="busy() === e.id">Save</button>
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="edit.set(null)">Cancel</button>
+              </div>
+            </form>
+          } @else {
+            <div class="eb-row actions">
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--outline" (click)="startEdit(e)" data-test="edit"><eb-icon name="edit" [size]="14" /> Edit</button>
+              @if (e.status === 'ACTIVE') {
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="busy() === e.id" (click)="setActive(e, false)" data-test="retire">Retire</button>
+              } @else {
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="busy() === e.id" (click)="setActive(e, true)" data-test="activate">Use again</button>
+              }
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="busy() === e.id" (click)="remove(e)" data-test="delete"><eb-icon name="trash" [size]="14" /> Delete</button>
+            </div>
+          }
+        </div>
+      </li>
+    }
+  </ul>
+  @if (pageData.total > pageSize) {
+    <div class="eb-row pager">
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="page() === 0" (click)="go(page() - 1)" data-test="prev">Previous</button>
+      <span class="eb-subtle small eb-num">{{ page() * pageSize + 1 }}–{{ page() * pageSize + pageData.items.length }} of {{ pageData.total }}</span>
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="(page() + 1) * pageSize >= pageData.total" (click)="go(page() + 1)" data-test="next">Next</button>
+    </div>
+  }
+}

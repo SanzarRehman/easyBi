@@ -140,4 +140,30 @@ describe('KnowledgeApi', () => {
     api.prepare(3, { checkJoins: false }).subscribe();
     expect(http.expectOne('/api/knowledge/schemas/3/prepare').request.body).toEqual({ checkJoins: false });
   });
+
+  it('lists and reviews ratings and manages examples', () => {
+    api.feedback().subscribe();
+    http.expectOne('/api/knowledge/feedback?page=0&size=25').flush({ items: [] });
+    api.feedback({ status: 'NEW', rating: 'DOWN', workspaceId: 2, page: 1, size: 10 }).subscribe();
+    http.expectOne('/api/knowledge/feedback?status=NEW&rating=DOWN&workspaceId=2&page=1&size=10').flush({ items: [] });
+    api.reviewFeedback(3).subscribe();
+    expect(http.expectOne('/api/knowledge/feedback/3/review').request.body).toEqual({ note: null });
+    api.promoteFeedback(3, { note: 'n' }).subscribe();
+    const promote = http.expectOne('/api/knowledge/feedback/3/example');
+    expect(promote.request.body).toEqual({ note: 'n' });
+    expect(promote.request.context.get(SILENT_ERRORS)).toBeTrue();
+    promote.flush({});
+
+    api.examples().subscribe();
+    http.expectOne('/api/knowledge/examples?page=0&size=25').flush({ items: [] });
+    api.examples({ workspaceId: 2, status: 'ACTIVE', q: ' rev ', page: 1, size: 5 }).subscribe();
+    http.expectOne('/api/knowledge/examples?workspaceId=2&status=ACTIVE&q=rev&page=1&size=5').flush({ items: [] });
+    api.updateExample(4, { status: 'RETIRED' }).subscribe();
+    const update = http.expectOne('/api/knowledge/examples/4');
+    expect(update.request.method).toBe('PATCH');
+    expect(update.request.context.get(SILENT_ERRORS)).toBeTrue();
+    update.flush({});
+    api.deleteExample(4).subscribe();
+    expect(http.expectOne('/api/knowledge/examples/4').request.method).toBe('DELETE');
+  });
 });

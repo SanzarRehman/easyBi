@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { ConversationCreate, ConversationDetail, ConversationQuery, ConversationSummary, Page } from './models';
+import { ConversationCreate, ConversationDetail, ConversationQuery, ConversationSummary, FeedbackRating, FeedbackReason, MessageFeedback, Page } from './models';
 import { WriteOptions, params, readContext, writeContext } from './http-options';
 
 /**
@@ -42,5 +42,14 @@ export class ConversationApi {
 
   delete(id: number, options?: WriteOptions): Observable<void> {
     return this.http.delete<void>(`/api/conversations/${id}`, { context: writeContext(options) });
+  }
+
+  /** Rates an answer of the conversation (silent: the answer shows a failure itself). */
+  rate(id: number, messageId: number, rating: FeedbackRating, reason: FeedbackReason | null = null, comment: string | null = null): Observable<MessageFeedback> {
+    return this.http.put<MessageFeedback>(`/api/conversations/${id}/messages/${messageId}/feedback`, { rating, reason, comment }, { context: writeContext({ silent: true }) });
+  }
+
+  unrate(id: number, messageId: number): Observable<void> {
+    return this.http.delete<void>(`/api/conversations/${id}/messages/${messageId}/feedback`, { context: writeContext({ silent: true }) });
   }
 }

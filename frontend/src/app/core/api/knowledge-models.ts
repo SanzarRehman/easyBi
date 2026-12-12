@@ -1,5 +1,5 @@
 /** Knowledge preparation (/api/knowledge): readiness, the review inbox, shared column names, AI use and typed joins. */
-import { ColumnRole, ValueMeaning } from './models';
+import { ColumnRole, DatasetRequest, FeedbackRating, FeedbackReason, QueryDefinition, ValueMeaning } from './models';
 
 /** DRAFTS: Ask may read unreviewed AI text (marked as a draft); APPROVED_ONLY: only reviewed text. */
 export type KnowledgeAiUse = 'DRAFTS' | 'APPROVED_ONLY';
@@ -311,4 +311,96 @@ export interface PrepareResult {
   joinCheckId: number | null;
   tablesToDescribe: number;
   notes: string[];
+}
+
+// ---- Learning from use: ratings of Ask's answers and verified examples
+
+/** The answer of a verified example or a rated answer: a dataset or a proposed one, and the query. */
+export interface ExampleAnswer {
+  datasetId: number | null;
+  datasetName: string | null;
+  proposedDataset: DatasetRequest | null;
+  query: QueryDefinition;
+  title: string | null;
+  explanation: string | null;
+}
+
+export type FeedbackStatus = 'NEW' | 'REVIEWED';
+
+export interface AnswerFeedback {
+  id: number;
+  messageId: number | null;
+  conversationId: number | null;
+  username: string;
+  workspaceId: number;
+  workspaceName: string;
+  rating: FeedbackRating;
+  reason: FeedbackReason | null;
+  comment: string | null;
+  question: string;
+  answer: ExampleAnswer;
+  status: FeedbackStatus;
+  exampleId: number | null;
+  reviewNote: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface FeedbackQuery {
+  status?: FeedbackStatus | null;
+  rating?: FeedbackRating | null;
+  workspaceId?: number | null;
+  page?: number;
+  size?: number;
+}
+
+/** Turns a rated answer into an example; `query` corrects it (needed when the answer was rated wrong). */
+export interface PromoteRequest {
+  question?: string | null;
+  query?: QueryDefinition | null;
+  note?: string | null;
+}
+
+export type ExampleStatus = 'ACTIVE' | 'RETIRED';
+export type ExampleSource = 'FEEDBACK' | 'MANUAL';
+
+export interface AskExample {
+  id: number;
+  workspaceId: number;
+  workspaceName: string;
+  question: string;
+  answer: ExampleAnswer;
+  /** schema.table names the answer reads. */
+  tables: string[];
+  /** It holds literal values (filters, text in formulas): not shown to users whose rows are filtered. */
+  filterValues: boolean;
+  note: string | null;
+  source: ExampleSource;
+  status: ExampleStatus;
+  /** Its dataset was deleted. */
+  stale: boolean;
+  embedded: boolean;
+  usedCount: number;
+  lastUsedAt: string | null;
+  feedbackId: number | null;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface ExampleQuery {
+  workspaceId?: number | null;
+  status?: ExampleStatus | null;
+  q?: string | null;
+  page?: number;
+  size?: number;
+}
+
+export interface ExampleUpdate {
+  question?: string | null;
+  query?: QueryDefinition | null;
+  note?: string | null;
+  status?: ExampleStatus | null;
 }

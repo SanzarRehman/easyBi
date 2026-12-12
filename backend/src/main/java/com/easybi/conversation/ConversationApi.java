@@ -1,6 +1,7 @@
 package com.easybi.conversation;
 
 import com.easybi.ai.ask.AskApi.Clarification;
+import com.easybi.ai.learn.LearnApi.MessageFeedback;
 import com.easybi.dataset.DatasetApi.DatasetRequest;
 import com.easybi.query.QueryDefinition;
 import com.easybi.query.QueryResult;
@@ -66,20 +67,20 @@ public final class ConversationApi {
      * {@code clarificationId} and {@code choice} (the option chosen, in words); its {@code question} is the question
      * asked again. {@code result} and {@code resultError} are only filled in the response that created the message,
      * when {@code run} was asked; open a stored message by running {@code answer.query} through
-     * {@code POST /api/query}.
+     * {@code POST /api/query}. {@code feedback} is the owner's rating of an ASSISTANT answer, if any.
      */
     public record MessageView(long id, MessageRole role, String question, StoredAnswer answer, MessageStatus status,
                               String error, OffsetDateTime createdAt, QueryResult result, String resultError,
-                              Long clarificationId, String choice) {
+                              Long clarificationId, String choice, MessageFeedback feedback) {
 
         public MessageView(long id, MessageRole role, String question, StoredAnswer answer, MessageStatus status,
                            String error, OffsetDateTime createdAt, QueryResult result, String resultError) {
-            this(id, role, question, answer, status, error, createdAt, result, resultError, null, null);
+            this(id, role, question, answer, status, error, createdAt, result, resultError, null, null, null);
         }
 
         MessageView withResult(QueryResult newResult, String newResultError) {
             return new MessageView(id, role, question, answer, status, error, createdAt, newResult, newResultError,
-                    clarificationId, choice);
+                    clarificationId, choice, feedback);
         }
     }
 

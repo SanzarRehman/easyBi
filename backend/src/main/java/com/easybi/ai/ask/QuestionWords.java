@@ -10,7 +10,7 @@ import java.util.Set;
  * The content words of a question, lower-case and crudely singularised ("orders" → "order", "categories" →
  * "categor"), used as prefixes for lexical retrieval. Letters and digits only, so they are safe in a tsquery.
  */
-final class QuestionWords {
+public final class QuestionWords {
 
     static final int MAX_WORDS = 12;
 
@@ -25,7 +25,7 @@ final class QuestionWords {
     private QuestionWords() {
     }
 
-    static List<String> of(String question) {
+    public static List<String> of(String question) {
         if (question == null) {
             return List.of();
         }

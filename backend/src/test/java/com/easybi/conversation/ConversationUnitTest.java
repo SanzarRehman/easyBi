@@ -52,7 +52,7 @@ class ConversationUnitTest {
                 null, null, "Which?", List.of(), List.of(), 0, new Clarification(9L, "Which?", List.of("a", "b"),
                 null)), MessageStatus.SUCCESS, null, null, null, null);
         MessageView choice = new MessageView(3, MessageRole.USER, "q", null, MessageStatus.SUCCESS, null, null, null,
-                null, 9L, "b");
+                null, 9L, "b", null);
         List<PriorTurn> turns = ConversationService.history(List.of(user(1, "q"), asked, choice, answer(4, 7L)));
         assertThat(turns).extracting(PriorTurn::question).containsExactly("q");
         assertThat(turns.getFirst().datasetId()).isEqualTo(7L);

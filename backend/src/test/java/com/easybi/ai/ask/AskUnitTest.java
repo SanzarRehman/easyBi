@@ -93,10 +93,22 @@ class AskUnitTest {
     }
 
     @Test
+    void examplesAreADataBlockAndTheQuestionIsEmbeddedOnce() {
+        assertThat(AskPrompts.examples(List.of(), json)).isEmpty();
+        assertThat(AskPrompts.examples(List.of(Map.of("question", "Revenue by status")), json))
+                .contains("verified", "<data name=\"examples\">", "Revenue by status");
+        int[] calls = {0};
+        java.util.function.Supplier<String> once = AskService.once(() -> "v" + ++calls[0]);
+        assertThat(once.get()).isEqualTo("v1");
+        assertThat(once.get()).isEqualTo("v1");
+        assertThat(calls[0]).isEqualTo(1);
+    }
+
+    @Test
     void queryAnswersAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null, null, null, null, null, AgentProperties.defaults(), null);
+                json, null, null, null, null, null, AgentProperties.defaults(), null, null);
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"datasetId": 99, "dimensions": [{"field": "d", "timeGrain": ""}, {"field": "e", "timeGrain": "NONE"}],
                  "measures": [{"field": "", "aggregation": "COUNT"}], "filters": [], "limit": 0}"""));
@@ -113,7 +125,7 @@ class AskUnitTest {
     void newConstructsAreTidiedBeforeReading() {
         AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
-                json, null, null, null, null, null, AgentProperties.defaults(), null);
+                json, null, null, null, null, null, AgentProperties.defaults(), null, null);
         QueryDefinition q = service.parseQuery(json.readTree("""
                 {"measures": [{"field": "rev", "aggregation": "NONE", "modifier": {"type": "NONE"}},
                               {"field": "amount", "aggregation": "SUM", "modifier": null},

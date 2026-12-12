@@ -92,9 +92,9 @@ public class EvalRunService {
 
     /** The settings of a run, after defaults. */
     record Options(List<String> questionIds, Integer limit, int k, boolean execute, boolean strictSchema,
-                   Boolean agent) {
+                   Boolean agent, boolean examples) {
         Options(List<String> questionIds, Integer limit, int k, boolean execute, boolean strictSchema) {
-            this(questionIds, limit, k, execute, strictSchema, null);
+            this(questionIds, limit, k, execute, strictSchema, null, false);
         }
 
         Map<String, Object> describe() {
@@ -110,6 +110,9 @@ public class EvalRunService {
             map.put("strictSchema", strictSchema);
             if (agent != null) {
                 map.put("agent", agent);
+            }
+            if (examples) {
+                map.put("examples", true);
             }
             return map;
         }
@@ -145,7 +148,7 @@ public class EvalRunService {
                 request.limit() == null || request.limit() < 1 ? null : request.limit(),
                 request.k() == null || request.k() < 1 ? DEFAULT_K : Math.min(request.k(), MAX_K),
                 request.execute() == null || request.execute(), Boolean.TRUE.equals(request.strictSchema()),
-                request.agent());
+                request.agent(), Boolean.TRUE.equals(request.examples()));
         List<Question> questions = select(set, options);
         if (questions.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "None of the requested questions is in the gold set");
@@ -263,7 +266,7 @@ public class EvalRunService {
         AskResponse answer;
         try {
             answer = ask.askInBackground(p.user(), new AskRequest(p.workspaceId(), q.question(), null, false),
-                    o.agent());
+                    o.agent(), o.examples());
         } catch (AiException e) {
             if (FATAL.contains(e.reason())) {
                 throw e;

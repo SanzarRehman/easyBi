@@ -1,5 +1,8 @@
 package com.easybi.conversation;
 
+import com.easybi.ai.learn.LearnApi.MessageFeedback;
+import com.easybi.ai.learn.LearnApi.Rating;
+import com.easybi.ai.learn.LearnApi.Reason;
 import com.easybi.conversation.ConversationApi.ConversationSummary;
 import com.easybi.conversation.ConversationApi.MessageRole;
 import com.easybi.conversation.ConversationApi.MessageStatus;
@@ -80,9 +83,12 @@ public class ConversationRepository {
 
     public List<MessageView> messages(long conversationId) {
         return jdbc.sql("""
-                        select id, role, question, answer::text as answer, status, error, created_at,
-                               clarification_id, choice
-                        from conversation_message where conversation_id = ? order by id""")
+                        select m.id, m.role, m.question, m.answer::text as answer, m.status, m.error, m.created_at,
+                               m.clarification_id, m.choice, f.rating, f.reason, f.comment
+                        from conversation_message m
+                        join conversation c on c.id = m.conversation_id
+                        left join ask_feedback f on f.message_id = m.id and f.user_id = c.owner_id
+                        where m.conversation_id = ? order by m.id""")
                 .param(conversationId)
                 .query((rs, i) -> message(rs))
                 .list();
@@ -154,6 +160,16 @@ public class ConversationRepository {
                 answer == null ? null : json.readValue(answer, StoredAnswer.class),
                 MessageStatus.valueOf(rs.getString("status")), rs.getString("error"),
                 rs.getObject("created_at", OffsetDateTime.class), null, null,
-                (Long) rs.getObject("clarification_id"), rs.getString("choice"));
+                (Long) rs.getObject("clarification_id"), rs.getString("choice"), feedback(rs));
+    }
+
+    private static MessageFeedback feedback(ResultSet rs) throws SQLException {
+        String rating = rs.getString("rating");
+        if (rating == null) {
+            return null;
+        }
+        String reason = rs.getString("reason");
+        return new MessageFeedback(Rating.valueOf(rating), reason == null ? null : Reason.valueOf(reason),
+                rs.getString("comment"));
     }
 }

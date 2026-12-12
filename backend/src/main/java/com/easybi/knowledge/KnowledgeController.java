@@ -42,8 +42,8 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize(KnowledgeController.STEWARDS)
 public class KnowledgeController {
 
-    static final String STEWARDS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN', 'DATA_STEWARD')";
-    static final String ADMINS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN')";
+    public static final String STEWARDS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN', 'DATA_STEWARD')";
+    public static final String ADMINS = "hasAnyRole('PLATFORM_ADMIN', 'DATA_ADMIN')";
 
     private final KnowledgeService knowledge;
     private final JoinCheckService checks;

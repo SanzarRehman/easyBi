@@ -435,7 +435,7 @@ Endpoints (`PLATFORM_ADMIN` or `DATA_ADMIN`; one run at a time):
 |---|---|
 | `GET /api/ai/eval/gold-sets` | `[{id, version, name, description, schema, questions, difficulties: {EASY: n, …}, categories: {join: n, …}}]` |
 | `GET /api/ai/eval/gold-sets/{id}` | The whole gold set. |
-| `POST /api/ai/eval/runs` | Body `{goldSetId, workspaceId, questionIds?, limit?, k?, execute?, strictSchema?}`. 202 with the run: `{id, goldSetId, goldSetVersion, status: RUNNING\|SUCCEEDED\|FAILED\|CANCELLED, workspaceId, triggeredBy, provider, model, embeddingModel, promptVersion, options, retrievalConfig, total, processed, metrics, startedAt, finishedAt, lastError, results}`. 400 bad input, 404 unknown gold set, 409 a run is already running, 503 assistant off. |
+| `POST /api/ai/eval/runs` | Body `{goldSetId, workspaceId, questionIds?, limit?, k?, execute?, strictSchema?, agent?, examples?}` (`examples: true` shows the model verified examples like interactive Ask; off by default, since an example made from a gold question answers it). 202 with the run: `{id, goldSetId, goldSetVersion, status: RUNNING\|SUCCEEDED\|FAILED\|CANCELLED, workspaceId, triggeredBy, provider, model, embeddingModel, promptVersion, options, retrievalConfig, total, processed, metrics, startedAt, finishedAt, lastError, results}`. 400 bad input, 404 unknown gold set, 409 a run is already running, 503 assistant off. |
 | `GET /api/ai/eval/runs?goldSetId=&limit=50` | Runs, newest first (without results). |
 | `GET /api/ai/eval/runs/{id}` | The run with `results[]`: `{ordinal, questionId, question, difficulty, categories, outcome, retrievedTables, recallAtK, tableRecall, definitionScore, exactMatch, executed, executionOk, resultMatch, repairRounds, millis, components: {dimensions: {expected, drafted, matched, f1}, …}, draft: {datasetId, proposedDataset, query, title, clarification?}, error}`. |
 | `POST /api/ai/eval/runs/{id}/cancel` | Stops a running run after the current question (409 if not running). |
@@ -1503,6 +1503,9 @@ DATA_ADMIN and DATA_STEWARD; the writes marked *admins* are for PLATFORM_ADMIN a
 | `easybi.knowledge.document-chunk-chars` | `EASYBI_KNOWLEDGE_DOCUMENT_CHUNK_CHARS` | `6000` |
 | `easybi.knowledge.document-max-chunks` | `EASYBI_KNOWLEDGE_DOCUMENT_MAX_CHUNKS` | `60` (parts the AI reads; the rest is kept, not read) |
 | `easybi.knowledge.document-chunks-per-call` | `EASYBI_KNOWLEDGE_DOCUMENT_CHUNKS_PER_CALL` | `2` |
+| `easybi.knowledge.example-max` | `EASYBI_KNOWLEDGE_EXAMPLE_MAX` | `3` (verified examples per question; `0` turns them off) |
+| `easybi.knowledge.example-min-similarity` | `EASYBI_KNOWLEDGE_EXAMPLE_MIN_SIMILARITY` | `0.8` (cosine of the embedded questions) |
+| `easybi.knowledge.example-min-word-overlap` | `EASYBI_KNOWLEDGE_EXAMPLE_MIN_WORD_OVERLAP` | `0.6` (share of keywords in common) |
 
 ### Documents
 
@@ -1574,6 +1577,40 @@ A step that cannot start (the AI is off, a job or check is running, every table 
 | `GET /changes?schemaId=&status=OPEN\|HANDLED&limit=50` | Newest first, at most 200: counts, `details` `{newTables, changedTables, removedTables, affectedTerms}`, who prepared or handled it and the job ids. |
 | `POST /changes/{id}/handled` | Stewards: the change was looked at (audited `KNOWLEDGE_CHANGE_HANDLED`). |
 | `POST /schemas/{id}/prepare` (*admins*) | `{describe?, checkJoins?, tokenBudget?}` (both default true; both false is `400`): `{descriptionJobId, joinCheckId, tablesToDescribe, notes}`. Open changes of the schema record the job ids. Audited `KNOWLEDGE_SCHEMA_PREPARED`. |
+
+### Learning from use
+
+Users rate the answers in their own conversations; stewards turn right answers, or corrected wrong ones, into
+**verified examples** that Ask shows its model for similar questions (Flyway V34).
+
+- **Rating** (`PUT /api/conversations/{id}/messages/{messageId}/feedback`, the conversation's owner):
+  `{rating: UP|DOWN, reason?, comment?}`; `reason` (DOWN only) is `WRONG_DATA`, `WRONG_JOIN`, `WRONG_FILTER`,
+  `WRONG_CALCULATION`, `WRONG_CHART`, `UNCLEAR` or `OTHER`. Only an ASSISTANT answer with a query can be rated
+  (`400` otherwise); one rating per answer, changed by rating again, withdrawn with `DELETE` (not once it is an
+  example). The question and answer are copied, so the rating outlives the conversation. Conversation messages
+  carry the owner's `feedback`.
+- **Review** (stewards, under `/api/knowledge`): `GET /feedback?status=NEW|REVIEWED&rating=UP|DOWN&workspaceId=`
+  (new and wrong ones first), `GET /feedback/{id}`, `POST /feedback/{id}/review` `{note?}`, and
+  `POST /feedback/{id}/example` `{question?, query?, note?}` (`201`). A wrong answer needs its corrected `query`
+  (on the same dataset or proposed dataset); `409` when it is already an example.
+- **Examples** (stewards): `GET /examples?workspaceId=&status=ACTIVE|RETIRED&q=&page=&size=`, `GET /examples/{id}`,
+  `POST /examples` `{workspaceId, question, datasetId | proposedDataset, query, title?, note?}`,
+  `PATCH /examples/{id}` `{question?, query?, note?, status?}`, `DELETE /examples/{id}`. Every answer is checked
+  when saved, **as the steward and with their security**: the dataset must be readable in the workspace and the
+  query must compile on it, or the proposed dataset must resolve and the query compile against it. What it reads
+  is recorded: its tables, the columns the query uses (through formulas and the dataset's calculated fields too;
+  for a proposed dataset every field and join column, since the model sees it whole), and whether it holds literal
+  values (filter values, text in formulas). The question is embedded on the metadata channel when embeddings are
+  set up.
+- **In Ask**: for each interactive question the active examples are scored: the cosine of the two question
+  vectors when both were embedded with the same model (the question is embedded at most once per question), else
+  the share of keywords in common. Those over `example-min-similarity` or `example-min-word-overlap` are offered,
+  best first, at most `example-max`, and **only to a caller who may read all of it**: an example on a dataset needs
+  that dataset to be readable in the workspace asked in; every table must be readable with rows; no column it uses
+  may be hidden or masked for the caller; and one with literal values is skipped when the caller has a row policy
+  on its tables. The model gets them in an `examples` data block (question, dataset or proposed tables and joins,
+  query) with the instruction to answer a close variant the same way. `used_count` and `last_used_at` count how
+  often each was shown. An example whose dataset was deleted is `stale` and never shown.
 
 ## Metadata import and export
 

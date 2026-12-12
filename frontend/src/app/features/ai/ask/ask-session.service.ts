@@ -2,7 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { AiErrorView, aiErrorMessage } from '@core/ai/ai-errors';
 import { AiApi } from '@core/api/ai-api.service';
 import { ConversationApi } from '@core/api/conversation-api.service';
-import { AskResponse, ConversationDetail, QueryDefinition } from '@core/api/models';
+import { AskResponse, ConversationDetail, MessageFeedback, QueryDefinition } from '@core/api/models';
 import { QueryApi } from '@core/api/query-api.service';
 import { Observable, firstValueFrom } from 'rxjs';
 import { lastReply, turnFrom, turnsFromConversation } from './conversation-turns';
@@ -41,6 +41,8 @@ export interface AskTurn {
   /** Saved conversation this turn belongs to (null / missing for the in-memory side panel). */
   conversationId?: number | null;
   messageId?: number | null;
+  /** The user's rating of a saved answer. */
+  feedback?: MessageFeedback | null;
 }
 
 /**

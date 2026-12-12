@@ -42,6 +42,7 @@ export function turnFrom(detail: Pick<ConversationDetail, 'id' | 'workspaceId'>,
     actionError: reply?.resultError ? `The query could not run: ${reply.resultError}` : null,
     savedReport: null,
     createdDataset: false,
+    feedback: reply?.feedback ?? null,
   };
 }
 

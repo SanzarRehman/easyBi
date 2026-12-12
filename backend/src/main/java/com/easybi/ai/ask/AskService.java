@@ -20,6 +20,7 @@ import com.easybi.ai.ask.JoinPlanner.Requested;
 import com.easybi.ai.embedding.EmbeddingService;
 import com.easybi.ai.embedding.EmbeddingService.QuestionVector;
 import com.easybi.ai.embedding.RetrievalProperties;
+import com.easybi.ai.learn.AskExamples;
 import com.easybi.common.ApiException;
 import com.easybi.dataset.CatalogLookup;
 import com.easybi.dataset.CatalogLookup.ColumnInfo;
@@ -72,6 +73,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -120,13 +122,15 @@ public class AskService {
     private final Clock clock = Clock.systemDefaultZone();
 
     private final KnowledgeLookup knowledge;
+    private final AskExamples examples;
 
     public AskService(AiGateway ai, AiProperties properties, DatasetService datasets, DatasetResolver resolver,
                       CatalogLookup catalog, CatalogRetriever retriever, AccessPlanner planner,
                       WorkspaceAccess access, QueryService queries, JsonMapper json, GlossaryLookup glossary,
                       TableSelection selection, JoinPlanner joins, EmbeddingService embeddings, AskAgent agent,
-                      AgentProperties agentSettings, KnowledgeLookup knowledge) {
+                      AgentProperties agentSettings, KnowledgeLookup knowledge, AskExamples examples) {
         this.knowledge = knowledge;
+        this.examples = examples;
         this.ai = ai;
         this.settings = properties.ask();
         this.datasets = datasets;
@@ -177,7 +181,7 @@ public class AskService {
      */
     public AskResponse ask(AppUser user, AskRequest request, List<PriorTurn> history, List<JoinChoice> choices) {
         ai.admit(user, Feature.ASK);
-        return answer(user, request, history, choices == null ? List.of() : choices, agentSettings);
+        return answer(user, request, history, choices == null ? List.of() : choices, agentSettings, true);
     }
 
     /**
@@ -190,9 +194,17 @@ public class AskService {
 
     /** As above; {@code useAgent} overrides whether the agent proposes datasets (null: as configured). */
     public AskResponse askInBackground(AppUser user, AskRequest request, Boolean useAgent) {
+        return askInBackground(user, request, useAgent, false);
+    }
+
+    /**
+     * As above; {@code useExamples} shows the model verified examples like an interactive question does. The eval
+     * harness leaves them out unless asked, since an example made from a gold question would answer itself.
+     */
+    public AskResponse askInBackground(AppUser user, AskRequest request, Boolean useAgent, boolean useExamples) {
         ai.requireEnabled(Feature.ASK);
         return answer(user, request, List.of(), List.of(),
-                useAgent == null ? agentSettings : agentSettings.withEnabled(useAgent));
+                useAgent == null ? agentSettings : agentSettings.withEnabled(useAgent), useExamples);
     }
 
     /** Whether the agent proposes datasets (as configured): what an eval run records as its prompt version. */
@@ -218,7 +230,7 @@ public class AskService {
     }
 
     private AskResponse answer(AppUser user, AskRequest request, List<PriorTurn> history,
-                               List<JoinChoice> choices, AgentProperties agentLimits) {
+                               List<JoinChoice> choices, AgentProperties agentLimits, boolean useExamples) {
         if (request == null || request.workspaceId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the workspace to ask in (workspaceId)");
         }
@@ -236,7 +248,12 @@ public class AskService {
                 : history.subList(Math.max(0, history.size() - MAX_HISTORY), history.size());
         // Approved glossary terms in the question: their definitions go to the model, their mapped objects first.
         AskHints hints = glossary.forQuestion(question);
-        String context = context(turns) + AskPrompts.glossary(hints.promptData(), json) + choices(choices);
+        Supplier<Optional<QuestionVector>> questionVector = once(() -> embeddings.embedQuestion(user.username(),
+                question));
+        List<Map<String, Object>> verified = useExamples && examples != null
+                ? examples.forQuestion(user, workspaceId, question, questionVector) : List.of();
+        String context = context(turns) + AskPrompts.glossary(hints.promptData(), json)
+                + AskPrompts.examples(verified, json) + choices(choices);
 
         if (request.datasetId() != null) {
             Dataset dataset = datasets.readable(user, request.datasetId()).dataset();
@@ -251,7 +268,7 @@ public class AskService {
             return respond(user, outcome, run);
         }
 
-        Optional<QuestionVector> vector = embeddings.embedQuestion(user.username(), question);
+        Optional<QuestionVector> vector = questionVector.get();
         List<Dataset> candidates = withEarlierDatasets(user, workspaceId, turns,
                 rankDatasets(user, workspaceId, words, hints.datasetIds(), vector));
         if (!candidates.isEmpty()) {
@@ -272,6 +289,23 @@ public class AskService {
                 .orElse(List.of());
         return respond(user, propose(user, workspaceId, question, context, words, hints, nearest, plans, choices),
                 run);
+    }
+
+    /** The supplier's value, computed on first use (the question is embedded at most once). */
+    static <T> Supplier<T> once(Supplier<T> supplier) {
+        return new Supplier<>() {
+            private T value;
+            private boolean done;
+
+            @Override
+            public T get() {
+                if (!done) {
+                    value = supplier.get();
+                    done = true;
+                }
+                return value;
+            }
+        };
     }
 
     /** The agent explores the catalog with tools and proposes a dataset; its answer is checked like any other. */

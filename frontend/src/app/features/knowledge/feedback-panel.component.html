@@ -1,0 +1,131 @@
+<div class="toolbar">
+  <p class="eb-subtle intro">
+    What users said about Ask's answers. Save a right answer, or a corrected wrong one, as a verified example: Ask shows it to the model when a
+    similar question comes, to users who may read everything it uses.
+  </p>
+  <div class="eb-field">
+    <label for="feedback-status">Show</label>
+    <select id="feedback-status" class="eb-select" (change)="setStatus($any($event.target).value)" data-test="feedback-status">
+      <option value="NEW" [selected]="status() === 'NEW'">To review</option>
+      <option value="REVIEWED" [selected]="status() === 'REVIEWED'">Reviewed</option>
+      <option value="" [selected]="status() === null">All</option>
+    </select>
+  </div>
+  <div class="eb-field">
+    <label for="feedback-rating">Rating</label>
+    <select id="feedback-rating" class="eb-select" (change)="setRating($any($event.target).value)" data-test="feedback-rating">
+      <option value="" [selected]="rating() === null">Both</option>
+      <option value="DOWN" [selected]="rating() === 'DOWN'">Wrong answers</option>
+      <option value="UP" [selected]="rating() === 'UP'">Right answers</option>
+    </select>
+  </div>
+</div>
+
+@if (feedback.error()) {
+  <eb-error-state [error]="feedback.error()" (retry)="feedback.reload()" />
+} @else if (feedback.isLoading() && !feedback.value()) {
+  <eb-skeleton [rows]="4" />
+} @else if (!feedback.value()?.items?.length) {
+  <eb-empty-state
+    icon="thumbs-up"
+    title="No ratings to show"
+    message="Users rate answers with the thumbs under each answer in their conversations."
+    data-test="no-feedback"
+  />
+} @else {
+  @let pageData = feedback.value()!;
+  <ul class="list">
+    @for (f of pageData.items; track f.id) {
+      <li class="eb-card item" data-test="feedback" [attr.aria-labelledby]="'feedback-' + f.id">
+        <div class="eb-card__header">
+          <span class="rating" [class.rating--down]="f.rating === 'DOWN'" [attr.aria-label]="f.rating === 'UP' ? 'Rated right' : 'Rated wrong'">
+            <eb-icon [name]="f.rating === 'UP' ? 'thumbs-up' : 'thumbs-down'" [size]="16" />
+          </span>
+          <h2 [id]="'feedback-' + f.id">{{ f.question || '(no question)' }}</h2>
+          <span class="eb-spacer"></span>
+          @if (f.exampleId) {
+            <span class="eb-badge eb-badge--success" data-test="example-badge">Example #{{ f.exampleId }}</span>
+          } @else if (f.status === 'REVIEWED') {
+            <span class="eb-badge">Reviewed</span>
+          }
+          <time class="eb-subtle small" [attr.datetime]="f.createdAt" [title]="f.createdAt | ebDateTime">{{ f.createdAt | ebAgo }}</time>
+        </div>
+        <div class="eb-card__body eb-stack">
+          <p class="eb-subtle small">{{ f.username }} in {{ f.workspaceName }}</p>
+          @if (f.rating === 'DOWN' && (f.reason || f.comment)) {
+            <p class="said" data-test="said">
+              @if (f.reason) {
+                <strong>{{ reasonLabel(f.reason) }}</strong>
+              }
+              @if (f.reason && f.comment) {
+                <span aria-hidden="true">: </span>
+              }
+              @if (f.comment) {
+                <span>“{{ f.comment }}”</span>
+              }
+            </p>
+          }
+          <div class="answer">
+            <p>
+              <span class="eb-label">Answer</span>&ngsp;{{ f.answer.title || 'Untitled' }}
+              <span class="eb-subtle">· {{ source(f.answer) }} · {{ summary(f.answer.query) }}</span>
+            </p>
+            <details>
+              <summary>Query</summary>
+              <pre class="eb-mono">{{ queryText(f.answer.query) }}</pre>
+            </details>
+          </div>
+          @if (f.reviewNote) {
+            <p class="eb-subtle small">Note from {{ f.reviewedBy }}: {{ f.reviewNote }}</p>
+          }
+
+          @if (draft()?.id === f.id) {
+            @let d = draft()!;
+            <form class="eb-stack draft" (ngSubmit)="saveExample(f)" data-test="example-form">
+              <div class="eb-field">
+                <label [for]="'ex-q-' + f.id">Question</label>
+                <input [id]="'ex-q-' + f.id" class="eb-input" name="question" maxlength="1000" [ngModel]="d.question" (ngModelChange)="editDraft({ question: $event })" />
+              </div>
+              <div class="eb-field">
+                <label [for]="'ex-query-' + f.id">
+                  {{ f.rating === 'DOWN' ? 'Corrected query' : 'Query' }}
+                  <span class="eb-subtle">(the same {{ f.answer.datasetId ? 'dataset' : 'proposed dataset' }}; checked with your access)</span>
+                </label>
+                <textarea [id]="'ex-query-' + f.id" class="eb-input eb-mono query" name="query" rows="10" spellcheck="false" [ngModel]="d.query" (ngModelChange)="editDraft({ query: $event })"></textarea>
+              </div>
+              <div class="eb-field">
+                <label [for]="'ex-note-' + f.id">Note for other stewards (optional)</label>
+                <input [id]="'ex-note-' + f.id" class="eb-input" name="note" maxlength="1000" [ngModel]="d.note" (ngModelChange)="editDraft({ note: $event })" />
+              </div>
+              @if (d.error) {
+                <div class="eb-banner eb-banner--danger" role="alert" data-test="example-error"><eb-icon name="alert" /><div class="eb-banner__body">{{ d.error }}</div></div>
+              }
+              <div class="eb-row actions">
+                <button type="submit" class="eb-btn eb-btn--sm eb-btn--primary" [disabled]="busy() === f.id">Save example</button>
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="draft.set(null)">Cancel</button>
+              </div>
+            </form>
+          } @else if (!f.exampleId) {
+            <div class="eb-row actions">
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" (click)="startExample(f)" data-test="make-example">
+                <eb-icon name="star" [size]="14" /> {{ f.rating === 'DOWN' ? 'Correct and save as example' : 'Save as example' }}
+              </button>
+              @if (f.status === 'NEW') {
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--outline" [disabled]="busy() === f.id" (click)="review(f)" data-test="mark-reviewed">
+                  <eb-icon name="check" [size]="14" /> Mark reviewed
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </li>
+    }
+  </ul>
+  @if (pageData.total > pageSize) {
+    <div class="eb-row pager">
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="page() === 0" (click)="go(page() - 1)" data-test="prev">Previous</button>
+      <span class="eb-subtle small eb-num">{{ page() * pageSize + 1 }}–{{ page() * pageSize + pageData.items.length }} of {{ pageData.total }}</span>
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" [disabled]="(page() + 1) * pageSize >= pageData.total" (click)="go(page() + 1)" data-test="next">Next</button>
+    </div>
+  }
+}

@@ -22,13 +22,20 @@ public final class EvalApi {
      * @param strictSchema compare tables and columns with their schema (default false: copies of the schema count)
      * @param agent        let the Ask agent propose datasets (true) or the single-pass proposal (false); default: as
      *                     configured ({@code easybi.ai.agent.enabled})
+     * @param examples     show the model verified examples, as interactive Ask does (default false: an example made
+     *                     from a gold question would answer it)
      */
     public record RunRequest(String goldSetId, Long workspaceId, List<String> questionIds, Integer limit, Integer k,
-                             Boolean execute, Boolean strictSchema, Boolean agent) {
+                             Boolean execute, Boolean strictSchema, Boolean agent, Boolean examples) {
+
+        public RunRequest(String goldSetId, Long workspaceId, List<String> questionIds, Integer limit, Integer k,
+                          Boolean execute, Boolean strictSchema, Boolean agent) {
+            this(goldSetId, workspaceId, questionIds, limit, k, execute, strictSchema, agent, null);
+        }
 
         public RunRequest(String goldSetId, Long workspaceId, List<String> questionIds, Integer limit, Integer k,
                           Boolean execute, Boolean strictSchema) {
-            this(goldSetId, workspaceId, questionIds, limit, k, execute, strictSchema, null);
+            this(goldSetId, workspaceId, questionIds, limit, k, execute, strictSchema, null, null);
         }
     }
 

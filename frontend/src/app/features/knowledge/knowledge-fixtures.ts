@@ -1,4 +1,5 @@
-import { DocumentFact, KnowledgeChange, KnowledgeDocument, InboxItem, Readiness } from '@core/api/knowledge-models';
+import { AnswerFeedback, AskExample, DocumentFact, ExampleAnswer, KnowledgeChange, KnowledgeDocument, InboxItem, Readiness } from '@core/api/knowledge-models';
+import { QueryDefinition } from '@core/api/models';
 
 export function readiness(overrides: Partial<Readiness> = {}): Readiness {
   return {
@@ -117,6 +118,66 @@ export function knowledgeChange(overrides: Partial<KnowledgeChange> = {}): Knowl
     handledBy: null,
     handledAt: null,
     detectedAt: '2026-12-12T09:00:00Z',
+    ...overrides,
+  };
+}
+
+export function exampleAnswer(overrides: Partial<ExampleAnswer> = {}): ExampleAnswer {
+  return {
+    datasetId: 4,
+    datasetName: 'Orders',
+    proposedDataset: null,
+    query: { datasetId: 4, dimensions: [{ field: 'status' }], measures: [{ field: 'total_amount', aggregation: 'SUM' }], filters: [], sort: [] } as unknown as QueryDefinition,
+    title: 'Revenue by status',
+    explanation: null,
+    ...overrides,
+  };
+}
+
+export function answerFeedback(overrides: Partial<AnswerFeedback> = {}): AnswerFeedback {
+  return {
+    id: 1,
+    messageId: 2,
+    conversationId: 3,
+    username: 'north.analyst',
+    workspaceId: 1,
+    workspaceName: 'Sales',
+    rating: 'DOWN',
+    reason: 'WRONG_FILTER',
+    comment: 'We meant 2023',
+    question: 'Revenue by status in 2024',
+    answer: exampleAnswer(),
+    status: 'NEW',
+    exampleId: null,
+    reviewNote: null,
+    reviewedBy: null,
+    reviewedAt: null,
+    createdAt: '2026-12-12T09:00:00Z',
+    ...overrides,
+  };
+}
+
+export function askExample(overrides: Partial<AskExample> = {}): AskExample {
+  return {
+    id: 7,
+    workspaceId: 1,
+    workspaceName: 'Sales',
+    question: 'Revenue by status in 2023',
+    answer: exampleAnswer(),
+    tables: ['sales.sales_order', 'sales.customer'],
+    filterValues: true,
+    note: 'The year was wrong',
+    source: 'FEEDBACK',
+    status: 'ACTIVE',
+    stale: false,
+    embedded: false,
+    usedCount: 2,
+    lastUsedAt: '2026-12-12T10:00:00Z',
+    feedbackId: 1,
+    createdBy: 'bi.admin',
+    createdAt: '2026-12-12T09:30:00Z',
+    updatedBy: 'bi.admin',
+    updatedAt: '2026-12-12T09:30:00Z',
     ...overrides,
   };
 }

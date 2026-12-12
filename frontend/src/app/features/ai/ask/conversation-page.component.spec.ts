@@ -87,6 +87,14 @@ describe('ConversationPageComponent', () => {
     fixture.detectChanges();
   }
 
+  it('shows the rating of a stored answer under it', async () => {
+    const [q, a] = exchange(1, 'Tasks per month?');
+    await render({ id: '9', get: of(conversationDetail(9, [q, { ...a, feedback: { rating: 'UP', reason: null, comment: null } }])) });
+    const up = el.querySelector<HTMLButtonElement>('[data-test="feedback-up"]')!;
+    expect(up.getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelector('[data-test="feedback-thanks"]')!.textContent).toContain('right');
+  });
+
   describe('new conversation', () => {
     it('asks for a question in a chosen space, with examples', async () => {
       await render();
