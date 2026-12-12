@@ -253,6 +253,22 @@ over the BRD.
     oc/* and mmf/* providers fail inside 9Router;
     `gh/gpt-5.4-nano` streams even when not asked to, which EasyBI cannot read. The server cannot reach the
     laptop's localhost router.
+  - **Agentic Ask (branch `feature/agentic-ask`, 2026-12-12, not merged):** owner: "it should be agentic,
+    multiple loops, hops"; "data may leave, but careful about cost". When no dataset fits, the model explores the
+    catalog in steps with read-only tools (search_tables, describe_tables with verified links, join_path,
+    column_values, check, preview; up to 4 per step), then gives the usual path proposal. Joins are still only
+    along verified paths; all tools run with the caller's security (hidden columns never sent, masked values
+    never listed). Limits in `easybi.ai.agent.*`: 8 model calls, 3 source queries, 150k tokens, 180 s. Responses
+    carry `agent` (the step trace and token counts); eval runs take `"agent": true|false`.
+    - 12 hard questions, gpt-6.1-terra, keyword-only retrieval (Ollama removed when the disk filled):
+      single pass (run 7, hybrid) def 0.65, tables 0.76; agent `agent-2` (run 10) 10 answered + 2
+      clarifications, tables 0.83, def 0.64 overall and 0.77 on the answered ones. Joins improved most (q50
+      0.22 to 0.89, q52 0 to 0.67, q53 0.5 to 0.75). Cost: about 5 model calls, 8 tool calls, 32k tokens and
+      30 s per question.
+    - **Open question for the owner:** q49 and q62 stop at a clarification because a variable reaches its
+      execution by two verified paths (execution_id_ or proc_inst_id_). Should the agent pick among verified
+      paths (shown as an assumption), or keep asking the user?
+    - Not done yet: showing the trace in the Ask/Home UI, live progress, an embedding model again.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
   - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed and merged
     (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip

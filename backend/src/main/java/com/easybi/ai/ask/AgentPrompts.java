@@ -14,7 +14,7 @@ final class AgentPrompts {
     }
 
     /** Recorded with eval runs instead of {@link AskPrompts#VERSION} when the agent answered. */
-    static final String VERSION = "agent-1";
+    static final String VERSION = "agent-2";
 
     static String system(LocalDate today, AgentProperties limits) {
         return """
@@ -29,10 +29,12 @@ final class AgentPrompts {
                 2. Find a table for every entity the question names. The first message lists search results for \
                 the whole question; when an entity is not clearly among them, search for it by itself, also with \
                 other words. Table names can be cryptic: judge by descriptions, columns and links.
-                3. Describe the likely tables to see their columns and links. "Per X" must come from X's own table \
-                (its name or key), usually reached through links: use join_path to see how the counted table \
-                reaches it, then name both tables; EasyBi adds the tables between them. Never group by a \
-                neighbouring id column when the question asks for X.
+                3. Describe the likely tables to see their columns and links. Many questions need only one table: \
+                when the counted table has every column the question needs, answer from it alone. For "per X", \
+                when X has its own table reachable through links, group by X's name there (its key when it has no \
+                name): use join_path to see how the counted table reaches it, then name both tables; EasyBi adds \
+                the tables between them. When no verified path reaches X's table, group by the counted table's \
+                own column that identifies X (e.g. connector_key, proc_def_id_) and say so in the assumptions.
                 4. For filter values in text columns (statuses, types, categories), look the values up with \
                 column_values instead of guessing them.
                 5. When the question is hard (several tables, modifiers, ratios), preview the query and check that \
@@ -48,7 +50,8 @@ final class AgentPrompts {
                 or the final answer:
                 {"note": "...", "final": {"dataset": {...}, "query": {...}, "visual": {...}, "title": "...", \
                 "explanation": "...", "assumptions": [...]}}
-                or, only when the catalog cannot answer the question:
+                or, only when no table holds the data the question needs (a missing join is never a reason: use \
+                the counted table's own columns instead):
                 {"note": "...", "final": {"noAnswer": "<what data is missing>"}}
 
                 Tools:
