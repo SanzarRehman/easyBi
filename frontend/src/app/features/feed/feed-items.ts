@@ -31,6 +31,7 @@ export const TYPE_ICONS: Readonly<Record<FeedItemType, IconName>> = {
   ROUTINE_DIGEST: 'repeat',
   DAILY_BRIEFING: 'sun',
   DATA_REFRESH_FAILED: 'database',
+  KNOWLEDGE_CHANGE: 'layers',
 };
 
 export const TYPE_LABELS: Readonly<Record<FeedItemType, string>> = {
@@ -40,6 +41,7 @@ export const TYPE_LABELS: Readonly<Record<FeedItemType, string>> = {
   ROUTINE_DIGEST: 'Routine result',
   DAILY_BRIEFING: 'Daily briefing',
   DATA_REFRESH_FAILED: 'Data refresh failed',
+  KNOWLEDGE_CHANGE: 'Data changed',
 };
 
 /**

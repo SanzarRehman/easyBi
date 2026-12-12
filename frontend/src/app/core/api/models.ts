@@ -1461,7 +1461,7 @@ export interface ConversationQuery {
   size?: number;
 }
 
-export type FeedItemType = 'METRIC_CHANGE' | 'METRIC_RECORD' | 'ROUTINE_ALERT' | 'ROUTINE_DIGEST' | 'DAILY_BRIEFING' | 'DATA_REFRESH_FAILED';
+export type FeedItemType = 'METRIC_CHANGE' | 'METRIC_RECORD' | 'ROUTINE_ALERT' | 'ROUTINE_DIGEST' | 'DAILY_BRIEFING' | 'DATA_REFRESH_FAILED' | 'KNOWLEDGE_CHANGE';
 export type FeedSeverity = 'INFO' | 'GOOD' | 'WARNING' | 'CRITICAL';
 
 export interface FeedMetric {

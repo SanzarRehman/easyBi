@@ -1,0 +1,50 @@
+:host {
+  display: grid;
+  gap: var(--eb-space-4);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--eb-space-3);
+
+  .intro {
+    flex: 1 1 320px;
+    margin: 0;
+  }
+
+  .status {
+    margin: 0;
+  }
+}
+
+.list {
+  display: grid;
+  gap: var(--eb-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change h2 {
+  margin: 0;
+  font-size: var(--eb-fs-md);
+}
+
+.tables {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eb-space-1) var(--eb-space-4);
+  margin: var(--eb-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.small {
+  font-size: var(--eb-fs-sm);
+}
+
+.actions {
+  gap: var(--eb-space-2);
+}

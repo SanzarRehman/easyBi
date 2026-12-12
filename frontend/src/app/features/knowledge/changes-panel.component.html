@@ -1,0 +1,128 @@
+<div class="toolbar">
+  <p class="eb-subtle intro">
+    Each metadata scan is compared with the last one. New and changed tables need descriptions and joins before questions can use them;
+    removed tables can leave glossary terms pointing nowhere.
+  </p>
+  <div class="eb-field status">
+    <label for="changes-status">Show</label>
+    <select id="changes-status" class="eb-select" (change)="setStatus($any($event.target).value)" data-test="changes-status">
+      <option value="OPEN" [selected]="status() === 'OPEN'">Open</option>
+      <option value="HANDLED" [selected]="status() === 'HANDLED'">Handled</option>
+      <option value="" [selected]="status() === null">All</option>
+    </select>
+  </div>
+</div>
+
+@if (changes.error()) {
+  <eb-error-state [error]="changes.error()" (retry)="changes.reload()" />
+} @else if (changes.isLoading() && !changes.value()) {
+  <eb-skeleton [rows]="4" />
+} @else if (!changes.value()?.length) {
+  <eb-empty-state
+    icon="check-circle"
+    title="Nothing has changed"
+    [message]="status() === 'OPEN' ? 'No scan has added, changed or removed tables since the last change was handled.' : 'No change to show.'"
+    data-test="no-changes"
+  />
+} @else {
+  <ul class="list">
+    @for (c of changes.value()!; track c.id) {
+      @let d = c.details ?? {};
+      <li class="eb-card change" data-test="change" [attr.aria-labelledby]="'change-' + c.id">
+        <div class="eb-card__header">
+          <eb-icon [name]="c.removedTables || c.affectedTerms ? 'alert' : 'layers'" />
+          <h2 [id]="'change-' + c.id"><span class="eb-mono">{{ c.schema }}</span>: {{ headline(c) }}</h2>
+          <span class="eb-spacer"></span>
+          @if (c.status === 'OPEN') {
+            <span class="eb-badge eb-badge--warning">Open</span>
+          } @else {
+            <span class="eb-badge eb-badge--success" [title]="'Handled by ' + c.handledBy">Handled</span>
+          }
+          <time class="eb-subtle small" [attr.datetime]="c.detectedAt" [title]="c.detectedAt | ebDateTime">{{ c.detectedAt | ebAgo }}</time>
+        </div>
+        <div class="eb-card__body eb-stack">
+          @if (d.newTables?.length) {
+            <div>
+              <h3 class="eb-label">New</h3>
+              <ul class="tables" data-test="new-tables">
+                @for (t of d.newTables; track t.id) {
+                  <li>
+                    <a class="eb-mono" [routerLink]="['/catalog/tables', t.id]">{{ t.name }}</a>
+                    @if (t.returned) {
+                      <span class="eb-badge">back</span>
+                    }
+                  </li>
+                }
+                @if (c.newTables > d.newTables!.length) {
+                  <li class="eb-subtle">and {{ c.newTables - d.newTables!.length }} more</li>
+                }
+              </ul>
+            </div>
+          }
+          @if (d.changedTables?.length) {
+            <div>
+              <h3 class="eb-label">Changed columns</h3>
+              <ul class="tables" data-test="changed-tables">
+                @for (t of d.changedTables; track t.id) {
+                  <li>
+                    <a class="eb-mono" [routerLink]="['/catalog/tables', t.id]">{{ t.name }}</a>&ngsp;<span class="eb-mono eb-subtle">{{ delta(t) }}</span>
+                  </li>
+                }
+                @if (c.changedTables > d.changedTables!.length) {
+                  <li class="eb-subtle">and {{ c.changedTables - d.changedTables!.length }} more</li>
+                }
+              </ul>
+            </div>
+          }
+          @if (d.removedTables?.length) {
+            <div>
+              <h3 class="eb-label">Removed</h3>
+              <ul class="tables" data-test="removed-tables">
+                @for (t of d.removedTables; track t.id) {
+                  <li class="eb-mono">{{ t.name }}</li>
+                }
+                @if (c.removedTables > d.removedTables!.length) {
+                  <li class="eb-subtle">and {{ c.removedTables - d.removedTables!.length }} more</li>
+                }
+              </ul>
+            </div>
+          }
+          @if (d.affectedTerms?.length) {
+            <div class="terms" data-test="affected-terms">
+              <h3 class="eb-label">Glossary terms to check</h3>
+              <p class="eb-subtle small">They point to a removed table: move their mappings or deprecate them.</p>
+              <ul class="tables">
+                @for (t of d.affectedTerms; track t.id) {
+                  <li><a [routerLink]="['/glossary/terms', t.id]">{{ t.name }}</a></li>
+                }
+              </ul>
+            </div>
+          }
+          @if (c.preparedAt) {
+            <p class="eb-subtle small" data-test="prepared">
+              Prepared by {{ c.preparedBy }} {{ c.preparedAt | ebAgo }}.
+              @if (c.descriptionJobId) {
+                <a routerLink="/admin/ai-descriptions">Description job #{{ c.descriptionJobId }}</a>.
+              }
+              @if (c.joinCheckId) {
+                Join check #{{ c.joinCheckId }} (see Joins).
+              }
+            </p>
+          }
+          @if (c.status === 'OPEN') {
+            <div class="eb-row actions">
+              @if (canPrepare() && (c.newTables || c.changedTables)) {
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" [disabled]="busy() === c.id" (click)="prepare(c)" data-test="prepare">
+                  <eb-icon name="sparkles" [size]="14" /> Prepare {{ c.schema }}
+                </button>
+              }
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--outline" [disabled]="busy() === c.id" (click)="handled(c)" data-test="handled">
+                <eb-icon name="check" [size]="14" /> Mark handled
+              </button>
+            </div>
+          }
+        </div>
+      </li>
+    }
+  </ul>
+}

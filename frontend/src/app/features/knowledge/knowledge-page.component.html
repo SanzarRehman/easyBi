@@ -22,7 +22,7 @@
         } @else if (readiness.isLoading() && !readiness.value()) {
           <eb-skeleton [rows]="6" />
         } @else {
-          <eb-readiness-panel [schemas]="shown()" [canManage]="canManage()" (changed)="replace($event)" (openInbox)="openInbox($event)" />
+          <eb-readiness-panel [schemas]="shown()" [canManage]="canManage()" (changed)="replace($event)" (openInbox)="openInbox($event)" (prepared)="refresh()" />
         }
       }
       @case ('inbox') {
@@ -43,6 +43,9 @@
       }
       @case ('documents') {
         <eb-documents-panel [schemaId]="schemaId()" [schemas]="schemas()" [canRead]="canManage()" />
+      }
+      @case ('changes') {
+        <eb-changes-panel [schemaId]="schemaId()" [canPrepare]="canManage()" (changed)="refresh()" />
       }
     }
   </div>

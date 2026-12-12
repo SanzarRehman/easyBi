@@ -99,6 +99,13 @@ describe('FeedComponent', () => {
     expect(button('Mark all as read').disabled).toBeTrue();
   });
 
+  it('links a knowledge change to the Changes tab', () => {
+    setup({ items: [feedItem({ id: 6, type: 'KNOWLEDGE_CHANGE', title: 'sales: 1 new table', body: 'Open Knowledge → Changes.', metric: null, reportId: null, read: true })], nextBefore: null }, 0);
+    const card = cards()[0];
+    expect(card.textContent).toContain('Data changed');
+    expect(card.querySelector('[data-test="feed-knowledge-link"]')!.getAttribute('href')).toBe('/knowledge?tab=changes');
+  });
+
   it('marks an item read once, from the button or a click in the card', () => {
     setup();
     const card = cards()[1];

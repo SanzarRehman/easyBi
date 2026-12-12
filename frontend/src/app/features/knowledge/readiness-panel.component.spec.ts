@@ -6,17 +6,22 @@ import { ToastService } from '@core/notify/toast.service';
 import { of, throwError } from 'rxjs';
 import { readiness } from './knowledge-fixtures';
 import { ReadinessPanelComponent } from './readiness-panel.component';
+import { SchemaPrepareService } from './schema-prepare.service';
 
 describe('ReadinessPanelComponent', () => {
   let fixture: ComponentFixture<ReadinessPanelComponent>;
   let el: HTMLElement;
   let api: jasmine.SpyObj<KnowledgeApi>;
   let toast: jasmine.SpyObj<ToastService>;
+  let preparer: jasmine.SpyObj<SchemaPrepareService>;
 
   function setup(schemas: Readiness[], canManage: boolean): void {
     api = jasmine.createSpyObj<KnowledgeApi>('KnowledgeApi', ['setAiUse']);
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success']);
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: KnowledgeApi, useValue: api }, { provide: ToastService, useValue: toast }] });
+    preparer = jasmine.createSpyObj<SchemaPrepareService>('SchemaPrepareService', ['prepare']);
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: KnowledgeApi, useValue: api }, { provide: ToastService, useValue: toast }, { provide: SchemaPrepareService, useValue: preparer }],
+    });
     fixture = TestBed.createComponent(ReadinessPanelComponent);
     fixture.componentRef.setInput('schemas', schemas);
     fixture.componentRef.setInput('canManage', canManage);
@@ -73,5 +78,26 @@ describe('ReadinessPanelComponent', () => {
     fixture.componentInstance.openInbox.subscribe((id) => (opened = id));
     Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.includes('Review inbox'))!.click();
     expect(opened).toBe(5);
+  });
+
+  it('prepares a schema (admins) and tells the page when something started', async () => {
+    setup([readiness()], true);
+    const prepared: number[] = [];
+    fixture.componentInstance.prepared.subscribe((id) => prepared.push(id));
+    const button = el.querySelector<HTMLButtonElement>('[data-test="prepare"]')!;
+    preparer.prepare.and.resolveTo(true);
+    button.click();
+    await fixture.whenStable();
+    expect(preparer.prepare).toHaveBeenCalledWith(readiness().schemaId, readiness().schema);
+    expect(prepared).toEqual([readiness().schemaId]);
+    preparer.prepare.and.resolveTo(false);
+    button.click();
+    await fixture.whenStable();
+    expect(prepared.length).toBe(1);
+  });
+
+  it('has no Prepare button for stewards', () => {
+    setup([readiness()], false);
+    expect(el.querySelector('[data-test="prepare"]')).toBeNull();
   });
 });

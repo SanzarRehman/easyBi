@@ -125,4 +125,19 @@ describe('KnowledgeApi', () => {
     api.decideFacts(4, [1, 2], 'APPROVE').subscribe();
     expect(http.expectOne('/api/knowledge/documents/4/facts/decide').request.body).toEqual({ ids: [1, 2], decision: 'APPROVE' });
   });
+
+  it('lists changes, marks them handled and prepares a schema', () => {
+    api.changes().subscribe();
+    http.expectOne('/api/knowledge/changes?limit=50').flush([]);
+    api.changes(3, 'OPEN', 10).subscribe();
+    http.expectOne('/api/knowledge/changes?schemaId=3&status=OPEN&limit=10').flush([]);
+    api.markChangeHandled(5).subscribe();
+    expect(http.expectOne('/api/knowledge/changes/5/handled').request.method).toBe('POST');
+    api.prepare(3).subscribe();
+    const prepare = http.expectOne('/api/knowledge/schemas/3/prepare');
+    expect(prepare.request.body).toEqual({});
+    prepare.flush({});
+    api.prepare(3, { checkJoins: false }).subscribe();
+    expect(http.expectOne('/api/knowledge/schemas/3/prepare').request.body).toEqual({ checkJoins: false });
+  });
 });

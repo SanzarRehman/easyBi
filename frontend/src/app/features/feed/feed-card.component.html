@@ -70,7 +70,7 @@
       </div>
     }
 
-    @if (it.routineId || it.reportId || it.dashboardId || connection() !== null || !it.read) {
+    @if (it.routineId || it.reportId || it.dashboardId || connection() !== null || it.type === 'KNOWLEDGE_CHANGE' || !it.read) {
       <div class="footer">
         @if (it.reportId) {
           <a class="link" [routerLink]="['/reports', it.reportId]"><eb-icon name="report" [size]="14" /> Open report</a>
@@ -83,6 +83,9 @@
         }
         @if (connection() !== null) {
           <a class="link" routerLink="/data/connections" [queryParams]="{ q: connection() || null }" data-test="feed-connection-link"><eb-icon name="server" [size]="14" /> Open the connection</a>
+        }
+        @if (it.type === 'KNOWLEDGE_CHANGE') {
+          <a class="link" routerLink="/knowledge" [queryParams]="{ tab: 'changes' }" data-test="feed-knowledge-link"><eb-icon name="layers" [size]="14" /> Review the changes</a>
         }
         <span class="spacer"></span>
         @if (!it.read) {

@@ -18,8 +18,9 @@ describe('KnowledgePageComponent', () => {
   let router: Router;
 
   async function setup(roles: Role[], url = '/knowledge'): Promise<void> {
-    api = jasmine.createSpyObj<KnowledgeApi>('KnowledgeApi', ['readiness', 'inbox', 'columnNames', 'setAiUse', 'typeJoin', 'decide', 'applyName', 'joinChecks', 'joinAmbiguities', 'joinPreferences', 'documents']);
+    api = jasmine.createSpyObj<KnowledgeApi>('KnowledgeApi', ['readiness', 'inbox', 'columnNames', 'setAiUse', 'typeJoin', 'decide', 'applyName', 'joinChecks', 'joinAmbiguities', 'joinPreferences', 'documents', 'changes']);
     api.documents.and.returnValue(of([]));
+    api.changes.and.returnValue(of([]));
     api.joinChecks.and.returnValue(of([]));
     api.joinAmbiguities.and.returnValue(of([]));
     api.joinPreferences.and.returnValue(of([]));
@@ -81,6 +82,10 @@ describe('KnowledgePageComponent', () => {
     settle();
     expect(api.documents).toHaveBeenCalledWith(2);
     expect(router.url).toBe('/knowledge?tab=documents&schema=2');
+    tab('Changes').click();
+    settle();
+    expect(api.changes).toHaveBeenCalledWith(2, 'OPEN');
+    expect(router.url).toBe('/knowledge?tab=changes&schema=2');
     tab('Readiness').click();
     settle();
     expect(router.url).toBe('/knowledge?schema=2');

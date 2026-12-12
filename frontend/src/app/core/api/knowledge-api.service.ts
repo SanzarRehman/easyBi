@@ -18,6 +18,10 @@ import {
   InboxItemRef,
   InboxPage,
   InboxType,
+  KnowledgeChange,
+  ChangeStatus,
+  PrepareRequest,
+  PrepareResult,
   JoinAmbiguity,
   JoinCheck,
   JoinPreference,
@@ -171,5 +175,20 @@ export class KnowledgeApi {
 
   documentImpact(documentId: number): Observable<DocumentImpact> {
     return this.http.get<DocumentImpact>(`${this.base}/documents/${documentId}/impact`, { context: readContext() });
+  }
+
+  // ---- Changes and preparing
+
+  changes(schemaId?: number | null, status?: ChangeStatus | null, limit = 50): Observable<KnowledgeChange[]> {
+    return this.http.get<KnowledgeChange[]>(`${this.base}/changes`, { params: params({ schemaId, status, limit }), context: readContext() });
+  }
+
+  markChangeHandled(id: number): Observable<KnowledgeChange> {
+    return this.http.post<KnowledgeChange>(`${this.base}/changes/${id}/handled`, null, { context: writeContext() });
+  }
+
+  /** Administrators: describe the undescribed tables and check the joins of a schema. */
+  prepare(schemaId: number, request: PrepareRequest = {}): Observable<PrepareResult> {
+    return this.http.post<PrepareResult>(`${this.base}/schemas/${schemaId}/prepare`, request, { context: writeContext() });
   }
 }

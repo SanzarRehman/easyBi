@@ -250,3 +250,65 @@ export interface DocumentImpact {
   terms: { id: number; key: string; name: string; status: string }[];
   truncated: boolean;
 }
+
+// ---- Changes found by scans, and preparing a schema
+
+export type ChangeStatus = 'OPEN' | 'HANDLED';
+
+export interface ChangedTableRef {
+  id: number;
+  name: string;
+  columns?: number;
+  returned?: boolean;
+  addedColumns?: string[];
+  removedColumns?: string[];
+}
+
+export interface AffectedTermRef {
+  id: number;
+  name: string;
+  status: string;
+}
+
+/** What one scan changed in a schema: lists are capped, the counts are not. */
+export interface ChangeDetails {
+  newTables?: ChangedTableRef[];
+  changedTables?: ChangedTableRef[];
+  removedTables?: ChangedTableRef[];
+  affectedTerms?: AffectedTermRef[];
+}
+
+export interface KnowledgeChange {
+  id: number;
+  schemaId: number;
+  schema: string;
+  scanJobId: number;
+  newTables: number;
+  changedTables: number;
+  removedTables: number;
+  affectedTerms: number;
+  details: ChangeDetails | null;
+  status: ChangeStatus;
+  descriptionJobId: number | null;
+  joinCheckId: number | null;
+  preparedBy: string | null;
+  preparedAt: string | null;
+  handledBy: string | null;
+  handledAt: string | null;
+  detectedAt: string;
+}
+
+export interface PrepareRequest {
+  describe?: boolean;
+  checkJoins?: boolean;
+  tokenBudget?: number | null;
+}
+
+/** What started; `notes` says what did not and why (the AI is off, a job is running). */
+export interface PrepareResult {
+  schemaId: number;
+  descriptionJobId: number | null;
+  joinCheckId: number | null;
+  tablesToDescribe: number;
+  notes: string[];
+}

@@ -40,7 +40,10 @@
             <eb-icon name="check-check" [size]="14" /> Review inbox
           </button>
           @if (canManage()) {
-            <a class="eb-btn eb-btn--sm eb-btn--ghost" routerLink="/admin/ai-descriptions"><eb-icon name="sparkles" [size]="14" /> Generate descriptions</a>
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" [disabled]="preparing() === r.schemaId" (click)="prepare(r)" data-test="prepare">
+              <eb-icon name="sparkles" [size]="14" /> Prepare
+            </button>
+            <a class="eb-btn eb-btn--sm eb-btn--ghost" routerLink="/admin/ai-descriptions">Description jobs</a>
           }
         </div>
         <div class="eb-field">

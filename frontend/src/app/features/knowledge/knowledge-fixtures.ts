@@ -1,4 +1,4 @@
-import { DocumentFact, KnowledgeDocument, InboxItem, Readiness } from '@core/api/knowledge-models';
+import { DocumentFact, KnowledgeChange, KnowledgeDocument, InboxItem, Readiness } from '@core/api/knowledge-models';
 
 export function readiness(overrides: Partial<Readiness> = {}): Readiness {
   return {
@@ -89,6 +89,34 @@ export function documentFact(overrides: Partial<DocumentFact> = {}): DocumentFac
     decidedBy: null,
     decidedAt: null,
     note: null,
+    ...overrides,
+  };
+}
+
+export function knowledgeChange(overrides: Partial<KnowledgeChange> = {}): KnowledgeChange {
+  return {
+    id: 1,
+    schemaId: 3,
+    schema: 'sales',
+    scanJobId: 12,
+    newTables: 1,
+    changedTables: 1,
+    removedTables: 1,
+    affectedTerms: 1,
+    details: {
+      newTables: [{ id: 21, name: 'refund', columns: 3 }],
+      changedTables: [{ id: 22, name: 'account', addedColumns: ['region'], removedColumns: ['old_code'] }],
+      removedTables: [{ id: 23, name: 'old_bill' }],
+      affectedTerms: [{ id: 5, name: 'Old billing', status: 'APPROVED' }],
+    },
+    status: 'OPEN',
+    descriptionJobId: null,
+    joinCheckId: null,
+    preparedBy: null,
+    preparedAt: null,
+    handledBy: null,
+    handledAt: null,
+    detectedAt: '2026-12-12T09:00:00Z',
     ...overrides,
   };
 }

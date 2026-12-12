@@ -1033,6 +1033,8 @@ records it in the caller's recents (the last 200 are kept).
 - `ROUTINE_ALERT` (condition met, or routine turned off after failures) and `ROUTINE_DIGEST` (routine without a
   condition).
 - `DAILY_BRIEFING`: at most one per user and day, listing that day's updates.
+- `KNOWLEDGE_CHANGE`: a metadata scan added, changed or removed tables in a schema in scope (stewards and
+  admins only; see [Changes and preparing](#changes-and-preparing)).
 
 The same finding never makes a second item. With the assistant on, the body is a short AI narrative
 (`aiGenerated: true`); if it is off or fails, EasyBi writes the facts itself.
@@ -1545,6 +1547,33 @@ an admin has the AI read them; stewards review the facts it proposes. Endpoints 
 | `POST /facts/{factId}/decision` | `{decision: APPROVE\|REJECT, payload?, note?}`; `409` with the problem when it cannot be applied. |
 | `POST /documents/{id}/facts/decide` | `{ids, decision}` (at most 200): `{done, failed: [{id, error}]}`. |
 | `GET /documents/{id}/impact` | `{tables, datasets, reports, dashboards, terms, truncated}`. |
+
+### Changes and preparing
+
+After every metadata scan, each schema of that connection in the graph scope is compared with what the last scan
+saw (`knowledge_table_state`: a table's column names and whether it was active). Nothing is sent to a model.
+
+- **New**: a table this scan found first, or one that came back after being removed. A new business area is
+  usually a new schema: all its tables are new.
+- **Changed**: a table whose column names differ (added and removed columns are listed; type changes are not).
+- **Removed**: a table that was active and the scan no longer finds. Glossary terms mapped to it, or with a rule on
+  it, are listed as **affected terms**.
+- A table seen for the first time by a scan that did not add it (the scan before this feature, or a schema newly
+  in scope) only sets the baseline, so the first run after an upgrade reports nothing.
+
+Each scan that changed something records one `knowledge_change` per schema (lists capped at 100, counts exact) and
+sends PLATFORM_ADMIN, DATA_ADMIN and DATA_STEWARD users a `KNOWLEDGE_CHANGE` Feed item (`WARNING` when tables were
+removed or terms are affected). Preparing is a separate, deliberate step because it costs model calls:
+**Prepare** describes the tables without a description (`MISSING` mode, profiling first, on the metadata channel)
+and checks the schema's joins against its data. It works the same for a few new tables and for a whole new schema.
+A step that cannot start (the AI is off, a job or check is running, every table is described) is returned in
+`notes`, and the other step still starts.
+
+| Method and path | Notes |
+|---|---|
+| `GET /changes?schemaId=&status=OPEN\|HANDLED&limit=50` | Newest first, at most 200: counts, `details` `{newTables, changedTables, removedTables, affectedTerms}`, who prepared or handled it and the job ids. |
+| `POST /changes/{id}/handled` | Stewards: the change was looked at (audited `KNOWLEDGE_CHANGE_HANDLED`). |
+| `POST /schemas/{id}/prepare` (*admins*) | `{describe?, checkJoins?, tokenBudget?}` (both default true; both false is `400`): `{descriptionJobId, joinCheckId, tablesToDescribe, notes}`. Open changes of the schema record the job ids. Audited `KNOWLEDGE_SCHEMA_PREPARED`. |
 
 ## Metadata import and export
 
