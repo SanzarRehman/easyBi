@@ -22,6 +22,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
@@ -67,19 +68,25 @@ public class AiGateway {
                                 boolean sharedWithInteractive, List<String> features) {
     }
 
-    private final AiChannels channels;
+    private final AiChannelRegistry channels;
     private final AuditService audit;
     private final JsonMapper json;
 
-    public AiGateway(AiChannels channels, AuditService audit, JsonMapper json) {
+    @Autowired
+    public AiGateway(AiChannelRegistry channels, AuditService audit, JsonMapper json) {
         this.channels = channels;
         this.audit = audit;
         this.json = json;
     }
 
-    /** The channel a feature runs on. */
+    /** Fixed channels (tests). */
+    public AiGateway(AiChannels channels, AuditService audit, JsonMapper json) {
+        this(new AiChannelRegistry(channels), audit, json);
+    }
+
+    /** The channel a feature runs on now (the AI settings can change at runtime; keep the result for one call). */
     public AiChannel channel(Feature feature) {
-        return channels.of(feature.channel());
+        return channels.current().of(feature.channel());
     }
 
     /** The settings of the feature's channel. */
@@ -100,8 +107,11 @@ public class AiGateway {
 
     /** For interactive requests: configured, and within the caller's per-minute allowance on that channel. */
     public void admit(AppUser user, Feature feature) {
-        requireEnabled(feature);
-        if (!channel(feature).limiter().tryAcquire(user.id())) {
+        AiChannel channel = channel(feature);
+        if (!channel.enabled()) {
+            throw AiException.notConfigured();
+        }
+        if (!channel.limiter().tryAcquire(user.id())) {
             audit.record(user.username(), "AI_REQUEST", "AI_FEATURE", feature.name(), AuditService.Outcome.DENIED,
                     Map.of("feature", feature.name(), "channel", feature.channel().name(), "reason", "RATE_LIMITED"));
             throw new AiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED",
@@ -117,8 +127,10 @@ public class AiGateway {
         if (feature == Feature.EMBEDDING) {
             throw new IllegalArgumentException("Embeddings go through embed()");
         }
-        requireEnabled(feature);
         AiChannel channel = channel(feature);
+        if (!channel.enabled()) {
+            throw AiException.notConfigured();
+        }
         AiSettings settings = channel.settings();
         Instant start = Instant.now();
         Map<String, Object> details = new LinkedHashMap<>();
@@ -166,7 +178,8 @@ public class AiGateway {
 
     /** The embedding model documents and questions are embedded with, or null when embeddings are off. */
     public String embeddingModel() {
-        return embeddingsConfigured() ? settings(Feature.EMBEDDING).embeddingModel() : null;
+        AiChannel channel = channel(Feature.EMBEDDING);
+        return channel.canEmbed() ? channel.settings().embeddingModel() : null;
     }
 
     /**
@@ -223,6 +236,7 @@ public class AiGateway {
 
     /** What the caller can use, and both channels; never a base URL or key. */
     public AiStatus status(AppUser user) {
+        AiChannels channels = this.channels.current();
         AiChannel interactive = channels.interactive();
         AiChannel metadata = channels.metadata();
         List<String> features = new ArrayList<>();

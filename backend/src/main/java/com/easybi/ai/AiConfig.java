@@ -9,9 +9,15 @@ import com.easybi.ai.provider.AiProviderType;
 import com.easybi.ai.provider.AiSettings;
 import com.easybi.ai.provider.GeminiInteractionsProvider;
 import com.easybi.ai.provider.OpenAiCompatibleProvider;
+import com.easybi.ai.settings.AiChannelOverride;
+import com.easybi.ai.settings.AiSettingsMerge;
+import com.easybi.ai.settings.AiSettingsStore;
 import java.time.Clock;
+import java.util.EnumMap;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
@@ -34,15 +40,50 @@ public class AiConfig {
     static final String INTERACTIVE = "easybi.ai";
     static final String METADATA = "easybi.ai.metadata";
 
+    /**
+     * The channels in use: the environment, overridden by the settings an administrator saved in the app (see
+     * {@link AiSettingsStore}). Saved settings that no longer pass the checks are logged and ignored, so a bad save
+     * can never stop the platform from starting; the environment then applies (and must itself be valid).
+     */
     @Bean
-    AiChannels aiChannels(AiProperties p, AiMetadataProperties m, JsonMapper json, EmbeddingProperties embeddings) {
-        AiChannels channels = channels(p, m, json, embeddings.geminiApiVersion(), Clock.systemUTC());
+    AiChannelRegistry aiChannelRegistry(AiProperties p, AiMetadataProperties m, JsonMapper json,
+                                        EmbeddingProperties embeddings, ObjectProvider<AiSettingsStore> store) {
+        AiChannels channels = null;
+        Map<Kind, AiChannelOverride> saved = saved(store.getIfAvailable());
+        if (!saved.isEmpty()) {
+            try {
+                channels = channels(AiSettingsMerge.interactive(p, saved.get(Kind.INTERACTIVE)),
+                        AiSettingsMerge.metadata(m, saved.get(Kind.METADATA)), json, embeddings.geminiApiVersion(),
+                        Clock.systemUTC());
+                log.info("AI settings saved in the app apply to the {} channel(s); the environment fills the rest",
+                        saved.keySet());
+            } catch (IllegalStateException e) {
+                log.warn("The AI settings saved in the app are not valid and are ignored until fixed: {}",
+                        e.getMessage());
+            }
+        }
+        if (channels == null) {
+            channels = channels(p, m, json, embeddings.geminiApiVersion(), Clock.systemUTC());
+        }
         logChannels(channels, m);
-        return channels;
+        return new AiChannelRegistry(channels);
+    }
+
+    private static Map<Kind, AiChannelOverride> saved(AiSettingsStore store) {
+        Map<Kind, AiChannelOverride> saved = new EnumMap<>(Kind.class);
+        if (store != null) {
+            try {
+                store.load().forEach((kind, s) -> saved.put(kind, s.settings()));
+            } catch (RuntimeException e) {
+                log.warn("The AI settings saved in the app could not be read; the environment applies: {}",
+                        e.getClass().getSimpleName());
+            }
+        }
+        return saved;
     }
 
     /** Resolves and checks both channels; throws when an enabled one is misconfigured. */
-    static AiChannels channels(AiProperties p, AiMetadataProperties m, JsonMapper json, String geminiEmbeddingVersion,
+    public static AiChannels channels(AiProperties p, AiMetadataProperties m, JsonMapper json, String geminiEmbeddingVersion,
                                Clock clock) {
         AiMetadataProperties meta = m == null ? AiMetadataProperties.unset() : m;
         AiSettings interactive = check(interactiveSettings(p), INTERACTIVE);

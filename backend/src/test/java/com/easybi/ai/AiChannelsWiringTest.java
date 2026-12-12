@@ -77,7 +77,7 @@ class AiChannelsWiringTest {
     void blankMetadataVariablesKeepEverythingOnTheInteractiveServer() {
         answerEverything(hosted);
         runner().run(context -> {
-            AiChannels channels = context.getBean(AiChannels.class);
+            AiChannels channels = context.getBean(AiChannelRegistry.class).current();
             assertThat(channels.metadataShared()).isTrue();
             AiGateway ai = context.getBean(AiGateway.class);
             ai.complete("bob", Feature.ASK, PROMPT, null);
