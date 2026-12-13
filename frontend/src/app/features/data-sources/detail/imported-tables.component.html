@@ -9,7 +9,7 @@
     @if (connection().category === 'FILE') {
       <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', connection().id, 'upload']"><eb-icon name="upload" [size]="14" /> Upload a file</a>
     } @else {
-      <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', connection().id, 'api-import']"><eb-icon name="download" [size]="14" /> Import an endpoint</a>
+      <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', connection().id, 'api-import']"><eb-icon name="download" [size]="14" /> {{ connection().type === 'REST_API' ? 'Import an endpoint' : 'Import a table' }}</a>
     }
   </eb-empty-state>
 } @else {

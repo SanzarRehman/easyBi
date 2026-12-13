@@ -18,6 +18,10 @@ const TONES: Record<string, { tone: Tone; icon: IconName | null; label: string }
   OK: { tone: 'success', icon: 'check-circle', label: 'OK' },
   SOURCE_CHANGED: { tone: 'warning', icon: 'alert', label: 'Source changed' },
   ERROR: { tone: 'danger', icon: 'x-circle', label: 'Error' },
+  QUEUED: { tone: 'neutral', icon: 'clock', label: 'Queued' },
+  DONE: { tone: 'success', icon: 'check-circle', label: 'Done' },
+  SKIPPED: { tone: 'warning', icon: 'alert', label: 'Skipped' },
+  PARTIAL: { tone: 'warning', icon: 'alert', label: 'Partly built' },
 };
 
 /** Status label with icon + colour (never colour alone). RUNNING shows a spinner. */

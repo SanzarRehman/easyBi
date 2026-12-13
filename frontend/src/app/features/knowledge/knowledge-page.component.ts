@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { KnowledgeApi } from '@core/api/knowledge-api.service';
 import { Readiness } from '@core/api/knowledge-models';
 import { AuthService } from '@core/auth/auth.service';
@@ -32,6 +32,7 @@ const TABS: readonly KnowledgeTab[] = ['readiness', 'inbox', 'names', 'joins', '
 @Component({
   selector: 'eb-knowledge-page',
   imports: [
+    RouterLink,
     MetadataIoMenuComponent,
     IconComponent,
     PageHeaderComponent,

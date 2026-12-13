@@ -5,6 +5,9 @@ import { QueryResult } from '@core/api/models';
 import { QueryApi } from '@core/api/query-api.service';
 import { ReportApi } from '@core/api/report-api.service';
 import { RoutineApi } from '@core/api/routine-api.service';
+import { MailApi } from '@core/api/mail-api.service';
+import { UsersApi } from '@core/api/users-api.service';
+import { AuthService } from '@core/auth/auth.service';
 import { ApiError } from '@core/http/api-error';
 import { Subject, of, throwError } from 'rxjs';
 import { routine, run } from '../feed/testing/feed-fixtures';
@@ -25,6 +28,8 @@ describe('routine dialogs', () => {
   let routines: jasmine.SpyObj<RoutineApi>;
   let reports: jasmine.SpyObj<ReportApi>;
   let queries: jasmine.SpyObj<QueryApi>;
+  let mail: jasmine.SpyObj<MailApi>;
+  let users: jasmine.SpyObj<UsersApi>;
 
   beforeEach(() => {
     ref = jasmine.createSpyObj<DialogRef<unknown>>('DialogRef', ['close']);
@@ -37,6 +42,10 @@ describe('routine dialogs', () => {
     reports.run.and.returnValue(of(RESULT));
     queries = jasmine.createSpyObj<QueryApi>('QueryApi', ['run']);
     queries.run.and.returnValue(of(MEASURES));
+    mail = jasmine.createSpyObj<MailApi>('MailApi', ['status']);
+    mail.status.and.returnValue(of({ enabled: false }));
+    users = jasmine.createSpyObj<UsersApi>('UsersApi', ['list', 'directory']);
+    users.directory.and.returnValue(of([]));
   });
 
   async function open<T>(component: Type<T>, data: unknown, stable = true): Promise<{ fixture: ComponentFixture<T>; el: HTMLElement }> {
@@ -47,6 +56,9 @@ describe('routine dialogs', () => {
         { provide: RoutineApi, useValue: routines },
         { provide: ReportApi, useValue: reports },
         { provide: QueryApi, useValue: queries },
+        { provide: AuthService, useValue: { user: () => ({ id: 1, username: 'admin', displayName: 'Admin', roles: [] }), hasAnyRole: () => false } },
+        { provide: MailApi, useValue: mail },
+        { provide: UsersApi, useValue: users },
       ],
     });
     const fixture = TestBed.createComponent(component);
@@ -118,6 +130,8 @@ describe('routine dialogs', () => {
         schedule: { frequency: 'DAILY', time: '09:00', dayOfWeek: null, timezone: 'Europe/Berlin' },
         condition: null,
         enabled: true,
+        email: false,
+        recipientIds: null,
       },
       { silent: true },
     );
@@ -155,9 +169,37 @@ describe('routine dialogs', () => {
         schedule: { frequency: 'WEEKLY', time: '17:30', dayOfWeek: 'FRIDAY', timezone: jasmine.any(String) as unknown as string },
         condition: { measure: 'priority__sum', operator: 'CHANGE_PCT_GT', threshold: 10 },
         enabled: false,
+        email: false,
+        recipientIds: null,
       },
       { silent: true },
     );
+  });
+
+  it('emails the alert to recipients, and warns when email is off', async () => {
+    const { fixture, el } = await open(RoutineDialogComponent, { routine: null, reportId: 7 });
+    type(el, '#routine-name', 'Busy week');
+    expect(el.querySelector('[data-test=routine-email]')).toBeNull();
+    check(el, 'input[formcontrolname="hasCondition"]');
+    await settle(fixture);
+    type(el, '#routine-threshold', '10');
+    check(el, '[data-test=routine-email]');
+    await settle(fixture);
+    expect(mail.status).toHaveBeenCalled();
+    expect(el.querySelector('[data-test=routine-mail-off]')).toBeTruthy();
+    expect(el.querySelector('[data-test=recipients]')!.textContent).toContain('Admin');
+    submit(el);
+    expect(routines.create).toHaveBeenCalledWith(jasmine.objectContaining({ email: true, recipientIds: [1] }), { silent: true });
+  });
+
+  it('opens a routine with alert emails and its recipients', async () => {
+    const existing = routine({ email: true, recipients: [{ userId: 3, username: 'ana', displayName: 'Ana', hasEmail: false }] });
+    const { fixture, el } = await open(RoutineDialogComponent, { routine: existing });
+    await settle(fixture);
+    expect(el.querySelector('[data-test=recipients]')!.textContent).toContain('Ana');
+    expect(el.querySelector('[data-test=missing-email]')).toBeTruthy();
+    submit(el);
+    expect(routines.update).toHaveBeenCalledWith(1, jasmine.objectContaining({ email: true, recipientIds: [3] }), { silent: true });
   });
 
   it('edits an hourly routine and keeps its measure while measures load', async () => {
@@ -187,6 +229,8 @@ describe('routine dialogs', () => {
         schedule: { frequency: 'HOURLY', time: '00:05', dayOfWeek: null, timezone: 'UTC' },
         condition: { measure: 'row_count', operator: 'GT', threshold: 40 },
         enabled: true,
+        email: false,
+        recipientIds: null,
       },
       { silent: true },
     );

@@ -1,0 +1,42 @@
+// Printing (Export -> Print on dashboards and reports): only the page content, landscape, no app chrome.
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  eb-rail,
+  eb-section-panel,
+  eb-topbar,
+  eb-tab-bar,
+  eb-ai-panel-host,
+  .skip,
+  .cdk-overlay-container,
+  [data-print-hide] {
+    display: none !important;
+  }
+
+  // The shell scrolls inside a fixed-height column on screen; let the page flow onto paper instead.
+  eb-shell,
+  eb-shell .shell,
+  eb-shell .main-col,
+  eb-shell .work,
+  eb-shell .content {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  body {
+    background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  // Keep a visual on one sheet where it fits.
+  eb-dashboard-tile,
+  .visual-card {
+    break-inside: avoid;
+  }
+}

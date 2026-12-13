@@ -1,0 +1,25 @@
+// Embed pages: no app chrome, a compact title bar, the page fills the frame.
+:host {
+  display: block;
+  min-height: 100vh;
+  background: var(--eb-bg);
+}
+.embed {
+  padding: var(--eb-space-3);
+}
+.embed__head {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  margin-bottom: var(--eb-space-3);
+  h1 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--eb-fs-lg);
+  }
+}
+.single {
+  height: calc(100vh - 2 * var(--eb-space-3) - 48px);
+  min-height: 320px;
+}

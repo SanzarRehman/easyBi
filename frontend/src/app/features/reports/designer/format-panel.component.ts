@@ -1,14 +1,26 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { VisualType } from '@core/api/models';
-import { LegendPosition, NumberStyle, VisualOptions } from '@shared/charts/visual-options';
+import { ConditionalFormatting } from '@shared/charts/conditional-format';
+import { LegendPosition, MatrixSettings, NumberStyle, VisualOptions, matrixSettings, tableSettings } from '@shared/charts/visual-options';
+import { AnalyticsPanelComponent } from './analytics-panel.component';
+import { CfMeasureChoice, ConditionalFormatPanelComponent } from './conditional-format-panel.component';
+import { VisualTypeSettingsComponent } from './visual-type-settings.component';
 
-const CARTESIAN: readonly VisualType[] = ['BAR', 'COLUMN', 'STACKED_BAR', 'LINE', 'AREA', 'COMBO', 'SCATTER'];
+const CARTESIAN: readonly VisualType[] = ['BAR', 'COLUMN', 'STACKED_BAR', 'LINE', 'AREA', 'COMBO', 'SCATTER', 'WATERFALL', 'HEATMAP'];
 const LINES: readonly VisualType[] = ['LINE', 'AREA', 'COMBO'];
-const NO_LEGEND: readonly VisualType[] = ['TABLE', 'KPI'];
+const NO_LEGEND: readonly VisualType[] = ['TABLE', 'KPI', 'MATRIX', 'GAUGE', 'FUNNEL', 'TREEMAP', 'HEATMAP', 'MAP'];
+/** Visuals without data labels (HTML visuals and the gauge, which always shows its value). */
+const NO_LABELS: readonly VisualType[] = ['TABLE', 'KPI', 'MATRIX', 'GAUGE'];
+const FORMATTED: readonly VisualType[] = ['TABLE', 'MATRIX', 'KPI'];
 
-/** Format tab of the designer: title, legend, data labels, number format, axes, line smoothing, series colours. */
+/**
+ * Format tab of the designer: title, legend, data labels, number format, axes, line smoothing, series colours, the
+ * matrix and table totals, conditional formatting (TABLE, MATRIX, KPI), the gauge / funnel / waterfall / map
+ * settings, and analytics (reference lines, trend line, forecast).
+ */
 @Component({
   selector: 'eb-format-panel',
+  imports: [ConditionalFormatPanelComponent, VisualTypeSettingsComponent, AnalyticsPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<div class="fp">
     <fieldset>
@@ -20,18 +32,20 @@ const NO_LEGEND: readonly VisualType[] = ['TABLE', 'KPI'];
       </div>
     </fieldset>
 
-    @if (hasLegend()) {
+    @if (hasLegend() || hasLabels()) {
       <fieldset>
-        <legend>Legend and labels</legend>
-        <label class="eb-check"><input type="checkbox" [checked]="options().legend.show" (change)="part('legend', { show: $any($event.target).checked })" /> Show legend</label>
-        <div class="eb-field">
-          <label for="fp-legend">Legend position</label>
-          <select id="fp-legend" class="eb-select eb-input--sm" [value]="options().legend.position" (change)="setLegend($any($event.target).value)">
-            <option value="bottom">Bottom</option>
-            <option value="top">Top</option>
-            <option value="right">Right</option>
-          </select>
-        </div>
+        <legend>{{ hasLegend() ? 'Legend and labels' : 'Labels' }}</legend>
+        @if (hasLegend()) {
+          <label class="eb-check"><input type="checkbox" [checked]="options().legend.show" (change)="part('legend', { show: $any($event.target).checked })" /> Show legend</label>
+          <div class="eb-field">
+            <label for="fp-legend">Legend position</label>
+            <select id="fp-legend" class="eb-select eb-input--sm" [value]="options().legend.position" (change)="setLegend($any($event.target).value)">
+              <option value="bottom">Bottom</option>
+              <option value="top">Top</option>
+              <option value="right">Right</option>
+            </select>
+          </div>
+        }
         <label class="eb-check"><input type="checkbox" [checked]="options().dataLabels" (change)="patch({ dataLabels: $any($event.target).checked })" /> Data labels</label>
       </fieldset>
     }
@@ -71,6 +85,26 @@ const NO_LEGEND: readonly VisualType[] = ['TABLE', 'KPI'];
       </div>
     </fieldset>
 
+    @if (type() === 'MATRIX') {
+      <fieldset data-test="matrix-format">
+        <legend>Totals</legend>
+        <label class="eb-check"><input type="checkbox" [checked]="matrix().rowSubtotals" (change)="setMatrix({ rowSubtotals: $any($event.target).checked })" /> Row subtotals</label>
+        <label class="eb-check"><input type="checkbox" [checked]="matrix().columnTotals" (change)="setMatrix({ columnTotals: $any($event.target).checked })" /> Column totals</label>
+        <label class="eb-check"><input type="checkbox" [checked]="matrix().grandTotal" (change)="setMatrix({ grandTotal: $any($event.target).checked })" /> Grand total</label>
+        <p class="hint">Totals are computed by the database for each level, so averages and distinct counts stay right.</p>
+      </fieldset>
+    }
+    @if (type() === 'TABLE') {
+      <fieldset data-test="table-format">
+        <legend>Totals</legend>
+        <label class="eb-check"><input type="checkbox" [checked]="tableTotals()" (change)="patch({ table: { totals: $any($event.target).checked } })" /> Total row</label>
+      </fieldset>
+    }
+    <eb-visual-type-settings [type]="type()" [options]="options()" [palette]="palette()" (optionsChange)="optionsChange.emit($event)" />
+    @if (formatted()) {
+      <eb-cf-panel [type]="type()" [value]="options().conditionalFormatting ?? null" [measures]="measures()" [palette]="palette()" (valueChange)="setCf($event)" />
+    }
+
     @if (cartesian()) {
       <fieldset>
         <legend>Axes</legend>
@@ -88,6 +122,8 @@ const NO_LEGEND: readonly VisualType[] = ['TABLE', 'KPI'];
         }
       </fieldset>
     }
+
+    <eb-analytics-panel [type]="type()" [options]="options()" [measures]="measures()" [series]="series()" [palette]="palette()" (optionsChange)="optionsChange.emit($event)" />
 
     @if (series().length) {
       <fieldset>
@@ -141,6 +177,11 @@ const NO_LEGEND: readonly VisualType[] = ['TABLE', 'KPI'];
         flex: 1;
       }
     }
+    .hint {
+      margin: 0;
+      font-size: var(--eb-fs-xs);
+      color: var(--eb-text-3);
+    }
     .series {
       display: flex;
       align-items: center;
@@ -169,6 +210,8 @@ export class FormatPanelComponent {
   readonly options = input.required<VisualOptions>();
   readonly series = input<readonly { key: string; name: string }[]>([]);
   readonly palette = input<readonly string[]>([]);
+  /** The measure columns conditional formatting can use. */
+  readonly measures = input<readonly CfMeasureChoice[]>([]);
   readonly optionsChange = output<VisualOptions>();
 
   protected readonly decimals = [0, 1, 2, 3, 4];
@@ -176,6 +219,10 @@ export class FormatPanelComponent {
   protected readonly cartesian = computed(() => CARTESIAN.includes(this.type()));
   protected readonly lines = computed(() => LINES.includes(this.type()));
   protected readonly hasLegend = computed(() => !NO_LEGEND.includes(this.type()));
+  protected readonly hasLabels = computed(() => !NO_LABELS.includes(this.type()));
+  protected readonly formatted = computed(() => FORMATTED.includes(this.type()));
+  protected readonly matrix = computed(() => matrixSettings(this.options()));
+  protected readonly tableTotals = computed(() => tableSettings(this.options()).totals);
 
   patch(patch: Partial<VisualOptions>): void {
     this.optionsChange.emit({ ...this.options(), ...patch });
@@ -184,6 +231,18 @@ export class FormatPanelComponent {
   /** Changes some properties of one option group (title, legend, numberFormat, axis). */
   part<K extends 'title' | 'legend' | 'numberFormat' | 'axis'>(key: K, value: Partial<VisualOptions[K]>): void {
     this.patch({ [key]: { ...this.options()[key], ...value } } as Partial<VisualOptions>);
+  }
+
+  setMatrix(patch: Partial<MatrixSettings>): void {
+    this.patch({ matrix: { ...this.matrix(), ...patch } });
+  }
+
+  /** Stores conditional formatting; none at all removes the key, so the saved options stay as before. */
+  setCf(cf: ConditionalFormatting | null): void {
+    const next: VisualOptions = { ...this.options() };
+    if (cf) next.conditionalFormatting = cf;
+    else delete next.conditionalFormatting;
+    this.optionsChange.emit(next);
   }
 
   setLegend(position: LegendPosition): void {

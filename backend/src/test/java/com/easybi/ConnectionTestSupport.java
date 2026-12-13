@@ -186,6 +186,15 @@ public abstract class ConnectionTestSupport extends SemanticTestSupport {
         assertThat(roundedRows(query(analyst, q(customersDs, List.of(dim("cust_name")), List.of(sum,
                 amount("PERCENT_OF_TOTAL")), List.of())))).containsExactly(List.of("Ann", "150", "0.8333"),
                 List.of("Cid", "30", "0.1667"));
+        // Customers counted next to their order amounts: added up apart (multi-fact), so no customer counts twice.
+        Map<String, Object> customersAndAmounts = q(customersDs, List.of(dim("region")), List.of(
+                Map.of("aggregation", "COUNT"), sum, amount("PERCENT_OF_TOTAL")), List.of());
+        assertThat(roundedRows(query(analyst, customersAndAmounts))).containsExactly(
+                List.of("NORTH", "2", "180", "1"));
+        JsonNode multiFact = query(admin, customersAndAmounts);
+        assertThat(roundedRows(multiFact)).containsExactly(List.of("NORTH", "2", "180", "0.72"),
+                List.of("SOUTH", "1", "70", "0.28"));
+        assertThat(multiFact.get("sql").asString()).contains(" union all ");
         Map<String, Object> others = q(customersDs, List.of(dim("cust_name")), List.of(sum), List.of());
         others.put("topN", Map.of("field", "amount__sum", "n", 1, "others", true));
         assertThat(roundedRows(query(analyst, others))).containsExactly(List.of("Ann", "150"),

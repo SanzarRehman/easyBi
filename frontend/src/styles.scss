@@ -3,6 +3,7 @@
 @use './styles/tokens';
 @use './styles/base';
 @use './styles/components';
+@use './styles/print';
 
 @include cdk.overlay();
 @include cdk.a11y-visually-hidden();

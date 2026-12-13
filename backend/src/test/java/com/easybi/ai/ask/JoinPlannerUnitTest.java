@@ -7,6 +7,7 @@ import com.easybi.ai.RepairLoop.Invalid;
 import com.easybi.ai.ask.CatalogRetriever.Candidate;
 import com.easybi.ai.ask.JoinPlanner.Plan;
 import com.easybi.ai.ask.JoinPlanner.Requested;
+import com.easybi.dataset.DatasetApi.TableRequest;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.graph.query.GraphApi.Hop;
 import com.easybi.graph.query.GraphApi.JoinPath;
@@ -39,13 +40,7 @@ class JoinPlannerUnitTest {
 
     /** A path service answering from a fixed map of (from, to) to results. */
     private static JoinPathService paths(Map<String, JoinPathResult> results) {
-        return new JoinPathService(null, null, null, null) {
-            @Override
-            public JoinPathResult find(long from, long to, boolean includePending, boolean allowNeo4j) {
-                return results.getOrDefault(from + ">" + to, new JoinPathResult(from, to, false, null, false,
-                        List.of(), false, null));
-            }
-        };
+        return paths(results, Map.of());
     }
 
     private static JoinPathResult found(long from, long to, JoinPath first, JoinPath... others) {
@@ -74,8 +69,77 @@ class JoinPlannerUnitTest {
             assertThat(t.rangeConditions()).isNull();
         });
 
-        assertThatThrownBy(() -> planner.plan(List.of(new Requested("a", 1), new Requested("x", 1)), Set.of(),
-                id -> "t")).isInstanceOf(Invalid.class).hasMessageContaining("once");
+        // Table 1 has no relationship to itself, so naming it twice cannot be joined.
+        assertThatThrownBy(() -> planner.plan(List.of(new Requested("a", 1), new Requested("x", 1)), Set.of("x"),
+                id -> "t" + id)).isInstanceOf(Invalid.class).hasMessageContaining("to itself");
+    }
+
+    /** A path service with fixed paths between tables and fixed relationships from a table to itself. */
+    private static JoinPathService paths(Map<String, JoinPathResult> results, Map<Long, List<JoinPath>> self) {
+        return new JoinPathService(null, null, null, null) {
+            @Override
+            public JoinPathResult find(long from, long to, boolean includePending, boolean allowNeo4j) {
+                return results.getOrDefault(from + ">" + to, new JoinPathResult(from, to, false, null, false,
+                        List.of(), false, null));
+            }
+
+            @Override
+            public List<JoinPath> selfPaths(long tableId) {
+                return self.getOrDefault(tableId, List.of());
+            }
+        };
+    }
+
+    @Test
+    void aTableNamedAgainJoinsToItselfAlongItsSelfRelationship() {
+        // Employees (1) reference their manager, another employee; departments (2) hang off employees.
+        Map<String, JoinPathResult> results = Map.of("1>2",
+                found(1, 2, path(hop(1, 2, "department_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE))));
+        Map<Long, List<JoinPath>> self = Map.of(1L,
+                List.of(path(hop(1, 1, "manager_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE))));
+        JoinPlanner planner = new JoinPlanner(paths(results, self));
+
+        Plan plan = planner.plan(List.of(new Requested("e", 1), new Requested("d", 2), new Requested("manager", 1),
+                new Requested("boss", 1)), Set.of("e", "manager", "boss"), id -> "s.t" + id);
+
+        assertThat(plan.clarification()).isNull();
+        // Each further copy is the row the previous copy points to: the manager, then the manager's manager.
+        assertThat(plan.tables()).extracting(t -> t.alias() + "<" + t.parentAlias())
+                .containsExactly("e<null", "d<e", "manager<e", "boss<manager");
+        TableRequest manager = plan.tables().get(2);
+        assertThat(manager.tableId()).isEqualTo(1L);
+        assertThat(manager.joinType()).isEqualTo(com.easybi.dataset.DatasetModel.JoinType.LEFT);
+        assertThat(manager.cardinality()).isEqualTo(Cardinality.MANY_TO_ONE);
+        assertThat(manager.joinColumns().getFirst().parentColumn()).isEqualTo("manager_id");
+        assertThat(manager.joinColumns().getFirst().childColumn()).isEqualTo("id");
+        assertThat(plan.warnings()).anySatisfy(w -> assertThat(w).contains("to itself"));
+    }
+
+    @Test
+    void severalSelfRelationshipsAskWhichOneUnlessOneWasChosen() {
+        JoinPath manager = path(hop(1, 1, "manager_id", "id", RelationshipModel.Cardinality.MANY_TO_ONE));
+        JoinPath mentor = path(new Hop(1, "s.t1", 1, "s.t1", 777, "rel.mentor", List.of("mentor_id"), List.of("id"),
+                RelationshipModel.Cardinality.MANY_TO_ONE, State.VERIFIED, Method.DATABASE_CONSTRAINT, 1.0, true));
+        JoinPlanner planner = new JoinPlanner(paths(Map.of(), Map.of(1L, List.of(manager, mentor))));
+        List<Requested> requested = List.of(new Requested("e", 1), new Requested("m", 1));
+
+        Plan asked = planner.plan(requested, Set.of("m"), id -> "s.t" + id);
+        assertThat(asked.tables()).isEmpty();
+        assertThat(asked.clarification().question()).contains("to itself");
+        assertThat(asked.clarification().options()).hasSize(2);
+
+        Plan chosen = planner.plan(requested, Set.of("m"), id -> "s.t" + id,
+                List.of(asked.clarification().paths().get(1)));
+        assertThat(chosen.clarification()).isNull();
+        assertThat(chosen.tables().get(1).joinColumns().getFirst().parentColumn()).isEqualTo("mentor_id");
+    }
+
+    @Test
+    void anUnusedCopyWithoutASelfRelationshipIsLeftOutWithAWarning() {
+        JoinPlanner planner = new JoinPlanner(paths(Map.of(), Map.of()));
+        Plan plan = planner.plan(List.of(new Requested("a", 1), new Requested("x", 1)), Set.of("a"), id -> "s.t" + id);
+        assertThat(plan.tables()).extracting(TableRequest::alias).containsExactly("a");
+        assertThat(plan.warnings()).anySatisfy(w -> assertThat(w).contains("left out"));
     }
 
     @Test
@@ -106,8 +170,8 @@ class JoinPlannerUnitTest {
                 .AtomicReference<>(List.of(103L, 304L));
         JoinPreferenceService preferences = new JoinPreferenceService(null, null, null, null, null) {
             @Override
-            public java.util.Optional<List<Long>> preferred(long tableA, long tableB) {
-                return java.util.Optional.ofNullable(preferred.get());
+            public Map<List<Long>, List<Long>> preferredBetween(Set<Long> tables) {
+                return preferred.get() == null ? Map.of() : Map.of(List.of(1L, 4L), preferred.get());
             }
         };
         JoinPlanner planner = new JoinPlanner(paths(Map.of("1>4", found(1, 4, viaB, viaC))), preferences);

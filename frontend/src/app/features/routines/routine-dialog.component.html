@@ -141,6 +141,17 @@
         @if (isChange()) {
           <p class="eb-field__hint hint">Compared with the last successful run. For a drop of more than 10%, choose “change % is below” and enter -10.</p>
         }
+        <label class="eb-check">
+          <input type="checkbox" formControlName="email" data-test="routine-email" />
+          Also email the alert
+        </label>
+        @if (emailOn()) {
+          @if (mailOff()) {
+            <p class="eb-banner eb-banner--warning" role="status" data-test="routine-mail-off">Email is off: nothing is sent until an administrator sets up email under Admin, Email settings.</p>
+          }
+          <eb-recipients-field [(recipients)]="recipients" inputId="routine-recipient" label="Alert email recipients" />
+          <p class="eb-field__hint hint">Each person is checked on their own data and emailed only when the condition holds for them. Adding other people needs edit rights on the workspace.</p>
+        }
       }
     </fieldset>
 

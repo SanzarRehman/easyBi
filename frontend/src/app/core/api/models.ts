@@ -619,6 +619,14 @@ export interface Dataset {
   publishedAt: string | null;
   /** Formulas stored with the dataset (wave 7; absent from older servers). */
   calculatedFields?: CalculatedFieldView[];
+  /** Drill paths over dimension fields (absent from older servers). */
+  hierarchies?: DatasetHierarchy[];
+}
+
+/** A named drill path of 2–6 dimension fields, coarsest first (Category → Subcategory → Product). */
+export interface DatasetHierarchy {
+  name: string;
+  levels: string[];
 }
 
 /** A column of a catalog table as the dataset builder suggests it (GET /api/datasets/suggest). */
@@ -689,6 +697,8 @@ export interface DatasetRequest {
   fields: DatasetFieldRequest[] | null;
   /** On PUT: null (or absent) keeps the current ones, [] removes them all. At most 200. */
   calculatedFields?: CalculatedFieldRequest[] | null;
+  /** On PUT: null (or absent) keeps the current ones, [] removes them all. At most 20. */
+  hierarchies?: DatasetHierarchy[] | null;
 }
 
 /** POST /api/datasets/validate */
@@ -697,6 +707,7 @@ export interface DatasetValidation {
   fields: DatasetField[];
   warnings: string[];
   calculatedFields?: CalculatedFieldView[];
+  hierarchies?: DatasetHierarchy[];
 }
 
 /** GET /api/datasets/{id}/fields/{field}/values */
@@ -845,6 +856,24 @@ export interface QueryDefinition {
   /** Conditions on aggregated values (at most 20). */
   having?: QueryHaving[] | null;
   topN?: QueryTopN | null;
+  /** Subtotals and grand totals computed by the server (MATRIX, TABLE with totals). Optional. */
+  totals?: QueryTotals | null;
+}
+
+/**
+ * Groupings to aggregate the measures by, besides the rows: each lists dimensions of the query (result column
+ * names); `[]` is the grand total. At most 12. Each runs as its own secured query, so totals of averages, distinct
+ * counts and ratios are right.
+ */
+export interface QueryTotals {
+  groupings: string[][];
+}
+
+/** The measures aggregated by `groupedBy` only, in the main result's column layout (other dimensions null). */
+export interface QueryTotalRows {
+  groupedBy: string[];
+  rows: CellValue[][];
+  truncated: boolean;
 }
 
 export interface ResultColumn {
@@ -889,6 +918,8 @@ export interface QueryResult {
   sql: string | null;
   elapsedMillis: number;
   executedAt: string;
+  /** Only when the query asked for `totals`. */
+  totals?: QueryTotalRows[] | null;
 }
 
 /** POST /api/query/validate: the columns the query would return; nothing runs. */
@@ -936,6 +967,13 @@ export const VISUAL_TYPES = [
   'STACKED_BAR',
   'SCATTER',
   'COMBO',
+  'MATRIX',
+  'GAUGE',
+  'FUNNEL',
+  'TREEMAP',
+  'WATERFALL',
+  'HEATMAP',
+  'MAP',
 ] as const;
 export type VisualType = (typeof VISUAL_TYPES)[number];
 
@@ -1020,6 +1058,60 @@ export interface RunRequest<F> {
   version?: VersionSelector | number | null;
 }
 
+/**
+ * A drill: the report's dimension on `field` grouped by `timeGrain` (a date), or replaced by the level `level` of the
+ * dataset hierarchy `hierarchy`. The period or values drilled into go in filters.
+ */
+export interface ReportDrill {
+  field: string;
+  timeGrain?: TimeGrain | null;
+  hierarchy?: string | null;
+  level?: string | null;
+}
+
+/** GET /api/reports/{id}/drillthrough-targets: a report a point can drill through to. */
+export interface DrillThroughTarget {
+  reportId: number;
+  name: string;
+  description: string | null;
+  datasetId: number;
+  visualType: VisualType;
+  /** The clicked values of these fields become the target's filters. */
+  fields: string[];
+  /** The filters active where the point was clicked go along too. */
+  keepAllFilters: boolean;
+}
+
+export interface ReportRunRequest extends RunRequest<QueryFilter> {
+  drill?: ReportDrill | null;
+}
+
+/** POST /api/reports/{id}/details: distinct rows of every visible field, the report's filters AND these, ≤ 500. */
+export interface ReportDetailsRequest {
+  filters?: QueryFilter[] | null;
+  version?: VersionSelector | null;
+  limit?: number | null;
+}
+
+/** A cross-filter selection made on one dashboard tile: AND-ed into every other tile whose dataset has the field. */
+export interface DashboardCrossFilter {
+  sourceTileId: string;
+  filters: QueryFilter[];
+}
+
+/** A drill on one dashboard tile. */
+export interface DashboardTileDrill extends ReportDrill {
+  tileId: string;
+  filters: QueryFilter[];
+}
+
+export interface DashboardRunRequest extends RunRequest<DashboardFilter> {
+  crossFilters?: DashboardCrossFilter[] | null;
+  drills?: DashboardTileDrill[] | null;
+  /** The page to run (default: the first). */
+  pageId?: string | null;
+}
+
 export interface VersionNoResponse {
   versionNo: number;
 }
@@ -1041,8 +1133,20 @@ export interface DashboardTile {
   markdown: string | null;
 }
 
-export interface DashboardLayout {
+/** A dashboard page (tab) with its own tiles. */
+export interface DashboardPage {
+  id: string;
+  name: string;
   tiles: DashboardTile[];
+}
+
+/**
+ * The pages of a dashboard. Servers return `pages`; `tiles` is the shape before pages (read as one page by
+ * `layoutPages`).
+ */
+export interface DashboardLayout {
+  pages?: DashboardPage[];
+  tiles?: DashboardTile[];
 }
 
 export interface DashboardFilter {
@@ -1180,6 +1284,39 @@ export interface AskRequest {
   /** Answers a clarification (its `id`): the server asks its question again with option `choice` (0-based). */
   clarificationId?: number | null;
   choice?: number | null;
+}
+
+/**
+ * POST /api/ai/ask/save: an answer saved in one step. Exactly one of `datasetId` and `proposedDataset`; the proposed
+ * dataset is created first (or an earlier save of it in the same conversation is reused). `query.datasetId` is
+ * ignored by the server.
+ */
+export interface AskSaveRequest {
+  workspaceId: number;
+  datasetId: number | null;
+  proposedDataset: DatasetRequest | null;
+  /** Replaces the proposal's name; blank keeps it. */
+  datasetName: string | null;
+  conversationId: number | null;
+  reportName: string;
+  description: string | null;
+  visual: VisualSpec;
+  query: QueryDefinition;
+  note: string | null;
+}
+
+/**
+ * EXISTING: the answer's own dataset; CREATED: the proposal was saved; REUSED: an earlier save of it; EXTENDED: the
+ * proposal was added to the dataset an AI dashboard build shares between its charts.
+ */
+export type AskSaveDatasetOutcome = 'EXISTING' | 'CREATED' | 'REUSED' | 'EXTENDED';
+
+export interface AskSaveResponse {
+  reportId: number;
+  reportName: string;
+  datasetId: number;
+  datasetName: string;
+  dataset: AskSaveDatasetOutcome;
 }
 
 /** A query whose dataset may not exist yet (`datasetId` missing when a dataset is proposed). */
@@ -1472,7 +1609,7 @@ export interface ConversationQuery {
   size?: number;
 }
 
-export type FeedItemType = 'METRIC_CHANGE' | 'METRIC_RECORD' | 'ROUTINE_ALERT' | 'ROUTINE_DIGEST' | 'DAILY_BRIEFING' | 'DATA_REFRESH_FAILED' | 'KNOWLEDGE_CHANGE';
+export type FeedItemType = 'METRIC_CHANGE' | 'METRIC_RECORD' | 'ROUTINE_ALERT' | 'ROUTINE_DIGEST' | 'DAILY_BRIEFING' | 'DATA_REFRESH_FAILED' | 'KNOWLEDGE_CHANGE' | 'DELIVERY_FAILED';
 export type FeedSeverity = 'INFO' | 'GOOD' | 'WARNING' | 'CRITICAL';
 
 export interface FeedMetric {
@@ -1564,6 +1701,18 @@ export interface RoutineRequest {
   schedule: RoutineSchedule;
   condition?: RoutineCondition | null;
   enabled?: boolean;
+  /** Also email the alert (routines with a condition only); each recipient is checked on their own data. */
+  email?: boolean;
+  /** EasyBI users who can read the report (default: the owner); others need edit rights on the workspace. */
+  recipientIds?: number[] | null;
+}
+
+/** A person who receives an email; `hasEmail`: an address is known (addresses are never shown). */
+export interface DeliveryRecipient {
+  userId: number;
+  username: string;
+  displayName: string | null;
+  hasEmail: boolean;
 }
 
 export interface RoutineView {
@@ -1581,6 +1730,8 @@ export interface RoutineView {
   consecutiveFailures: number;
   createdAt: string;
   updatedAt: string;
+  email?: boolean;
+  recipients?: DeliveryRecipient[];
 }
 
 export interface RoutineRun {
@@ -1594,4 +1745,7 @@ export interface RoutineRun {
   conditionMet: boolean | null;
   value: number | null;
   error: string | null;
+  /** Alert emails sent by this run (null: email off for the routine). */
+  emailsSent?: number | null;
+  emailNote?: string | null;
 }

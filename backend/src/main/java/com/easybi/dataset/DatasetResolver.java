@@ -19,6 +19,7 @@ import com.easybi.dataset.DatasetModel.DatasetField;
 import com.easybi.dataset.DatasetModel.DatasetTable;
 import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
+import com.easybi.dataset.DatasetModel.Hierarchy;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
 import com.easybi.dataset.DatasetModel.RangeCondition;
@@ -51,9 +52,18 @@ public class DatasetResolver {
     private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]{0,39}");
 
     public record Resolved(List<DatasetTable> tables, List<DatasetField> fields, List<String> warnings,
-                           List<CalculatedField> calculatedFields) {
+                           List<CalculatedField> calculatedFields, List<Hierarchy> hierarchies) {
+        public Resolved {
+            hierarchies = hierarchies == null ? List.of() : List.copyOf(hierarchies);
+        }
+
+        public Resolved(List<DatasetTable> tables, List<DatasetField> fields, List<String> warnings,
+                        List<CalculatedField> calculatedFields) {
+            this(tables, fields, warnings, calculatedFields, List.of());
+        }
+
         public Resolved(List<DatasetTable> tables, List<DatasetField> fields, List<String> warnings) {
-            this(tables, fields, warnings, List.of());
+            this(tables, fields, warnings, List.of(), List.of());
         }
     }
 
@@ -77,6 +87,14 @@ public class DatasetResolver {
      * against the new fields.
      */
     public Resolved resolve(DatasetRequest request, List<CalculatedField> current) {
+        return resolve(request, current, List.of());
+    }
+
+    /**
+     * Resolves a request; {@code currentCalculated} and {@code currentHierarchies} are kept when the request carries
+     * none (null). Kept hierarchies whose fields are gone are dropped with a warning; requested ones must check.
+     */
+    public Resolved resolve(DatasetRequest request, List<CalculatedField> current, List<Hierarchy> currentHierarchies) {
         validateText(request);
         List<TableRequest> tableRequests = request.tables() == null ? List.of() : request.tables();
         if (tableRequests.isEmpty()) {
@@ -124,7 +142,11 @@ public class DatasetResolver {
         List<CalculatedFieldRequest> calculated = request.calculatedFields() != null ? request.calculatedFields()
                 : current.stream().map(c -> new CalculatedFieldRequest(c.name(), c.label(), c.description(),
                         c.expression(), c.role(), c.aggregation(), c.format())).toList();
-        return new Resolved(tables, fields, warnings, calculated(calculated, tables, fields));
+        List<CalculatedField> calculatedFields = calculated(calculated, tables, fields);
+        List<Hierarchy> hierarchies = request.hierarchies() != null
+                ? Hierarchies.validate(request.hierarchies(), fields, calculatedFields)
+                : Hierarchies.keep(currentHierarchies, fields, calculatedFields, warnings);
+        return new Resolved(tables, fields, warnings, calculatedFields, hierarchies);
     }
 
     // ---- calculated fields ----------------------------------------------------------------------------------------

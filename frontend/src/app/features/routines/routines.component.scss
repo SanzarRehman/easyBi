@@ -140,3 +140,8 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.tabs {
+  display: block;
+  margin-bottom: var(--eb-space-4);
+}

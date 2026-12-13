@@ -35,6 +35,7 @@
           }
         </button>
         <eb-ai-slot [ask]="askContext()" />
+        <eb-share-button type="DASHBOARD" [itemId]="dashboardId()" [name]="name()" [canAdmin]="canAdmin()" />
         <span class="status eb-subtle" role="status">
           @if (dirty()) {
             Unsaved changes
@@ -63,9 +64,10 @@
 
     <div class="work">
       <div class="canvas">
+        <eb-page-tabs [pages]="allPages()" [selectedId]="pageId()" [editable]="true" [counts]="true" (select)="selectPage($event)" (add)="addPage()" (action)="pageAction($event)" />
         <p class="eb-subtle hint">Drag a tile by its grip to move it, drag its corner to resize. With the keyboard: focus a tile, arrows move it, Shift + arrows resize it.</p>
         @if (!tiles().length) {
-          <eb-empty-state icon="dashboard" title="Add your first tile" message="Report tiles show a report's visual; text tiles hold notes and headings.">
+          <eb-empty-state icon="dashboard" [title]="allPages().length > 1 ? 'Add a tile to this page' : 'Add your first tile'" message="Report tiles show a report's visual; text tiles hold notes and headings.">
             <button type="button" class="eb-btn eb-btn--primary" (click)="addReport()"><eb-icon name="chart" [size]="14" /> Add report</button>
             <button type="button" class="eb-btn" (click)="addText()"><eb-icon name="text" [size]="14" /> Add text</button>
           </eb-empty-state>
@@ -93,6 +95,18 @@
                   <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="editTile(t)" [attr.aria-label]="(t.type === 'TEXT' ? 'Edit text of ' : 'Settings of ') + title(t)">
                     <eb-icon [name]="t.type === 'TEXT' ? 'edit' : 'more'" [size]="14" />
                   </button>
+                  @if (otherPages().length) {
+                    <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [cdkMenuTriggerFor]="moveMenu" [attr.aria-label]="'Move ' + title(t) + ' to another page'" title="Move to page" data-test="tile-move-page">
+                      <eb-icon name="arrow-right" [size]="14" />
+                    </button>
+                    <ng-template #moveMenu>
+                      <div class="eb-menu" cdkMenu>
+                        @for (p of otherPages(); track p.id) {
+                          <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="moveTileTo(t, p.id)">Move to {{ p.name }}</button>
+                        }
+                      </div>
+                    </ng-template>
+                  }
                   <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="removeTile(t)" [attr.aria-label]="'Remove ' + title(t)"><eb-icon name="trash" [size]="14" /></button>
                 </span>
               </eb-dashboard-tile>

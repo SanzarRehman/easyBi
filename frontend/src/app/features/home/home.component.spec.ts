@@ -9,6 +9,9 @@ import { CatalogOverview, ConversationSummary, HomeView, Role, ScanJob, Workspac
 import { WorkspaceApi } from '@core/api/workspace-api.service';
 import { FeedUnread } from '@core/feed/feed-unread.service';
 import { AuthService } from '@core/auth/auth.service';
+import { SetupApi } from '@core/api/setup-api.service';
+import { SetupOverview } from '@core/api/setup-models';
+import { overview as setupOverview } from '@features/setup/setup-fixtures';
 import { PERSISTENT_STORAGE } from '@core/browser';
 import { ApiError } from '@core/http/api-error';
 import { feedItem, fakeUnread } from '@features/feed/testing/feed-fixtures';
@@ -107,6 +110,7 @@ describe('HomeComponent', () => {
     home?: HomeView | Observable<HomeView>;
     overview?: CatalogOverview | Observable<CatalogOverview>;
     favoriteFails?: boolean;
+    setup?: SetupOverview;
   }
 
   async function render(options: Options = {}): Promise<void> {
@@ -129,6 +133,7 @@ describe('HomeComponent', () => {
         { provide: HomeApi, useValue: { get: () => (options.home instanceof Observable ? options.home : of(options.home ?? homeView())) } },
         { provide: LibraryApi, useValue: { setFavorite } },
         { provide: FeedUnread, useValue: unread },
+        { provide: SetupApi, useValue: { connections: () => of(options.setup ?? setupOverview({ connections: [] })) } },
       ],
     });
     navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
@@ -201,6 +206,16 @@ describe('HomeComponent', () => {
       type('Orders by region');
       q('home-ask')!.dispatchEvent(new Event('submit'));
       expect(navigate).toHaveBeenCalledWith(['/ask'], { queryParams: { q: 'Orders by region', send: 1, workspaceId: 2 } });
+    });
+
+    it('"Build a dashboard" opens the AI dashboard builder with the text and the space', async () => {
+      await render();
+      const build = q('home-build-dashboard') as HTMLButtonElement;
+      build.click();
+      expect(navigate).toHaveBeenCalledWith(['/dashboards/ai'], { queryParams: { workspaceId: 1 } });
+      type('  Sales overview for managers ');
+      build.click();
+      expect(navigate).toHaveBeenCalledWith(['/dashboards/ai'], { queryParams: { workspaceId: 1, request: 'Sales overview for managers' } });
     });
 
     it('a suggestion asks in its own space and dataset', async () => {
@@ -315,6 +330,32 @@ describe('HomeComponent', () => {
     await render({ home: throwError(() => new ApiError(500, 'Server error')) });
     expect(el.querySelector('eb-error-state')).not.toBeNull();
     expect(q('home-recent')).toBeNull();
+  });
+
+  describe('setup callout', () => {
+    const callout = () => el.querySelector('[data-test="setup-callout"]');
+
+    it('invites data admins to connect data when nothing is connected', async () => {
+      await render({ roles: ['DATA_ADMIN'] });
+      expect(callout()!.textContent).toContain('Connect your data');
+      expect(callout()!.querySelector('a')!.getAttribute('href')).toBe('/data/get');
+    });
+
+    it('leads to the next step while nothing is ready, and disappears once something is', async () => {
+      await render({ roles: ['DATA_STEWARD'], setup: setupOverview() });
+      expect(callout()).toBeNull(); // the fixture has a ready schema
+      TestBed.resetTestingModule();
+      const notReady = setupOverview();
+      notReady.connections[0].schemas = notReady.connections[0].schemas.map((s) => ({ ...s, ready: false }));
+      await render({ roles: ['DATA_STEWARD'], setup: notReady });
+      expect(callout()!.textContent).toContain('not ready for questions yet');
+      expect(callout()!.querySelector('a')!.getAttribute('href')).toMatch(/^\/setup\/4\/\d+$/);
+    });
+
+    it('is not shown to analysts', async () => {
+      await render({ roles: ['ANALYST'] });
+      expect(callout()).toBeNull();
+    });
   });
 
   describe('catalog block', () => {

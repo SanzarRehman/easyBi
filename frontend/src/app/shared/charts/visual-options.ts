@@ -24,9 +24,30 @@
 //              modifier?: MeasureModifier | null }
 //   field null + aggregation COUNT = "Row count". `modifier` ("Show value as", measures only) was added in wave 7
 //   without a version bump: it is optional and older options simply have none.
+//
+// Optional groups, added without a version bump (absent = defaults; normalizeOptions keeps them only when present):
+//   matrix: { rowSubtotals: boolean, columnTotals: boolean, grandTotal: boolean }   MATRIX: which totals show
+//           (defaults all true). Wells: category = Rows (hierarchy, 1–5), series = Columns (0–3), values = Values.
+//   table:  { totals: boolean }                    TABLE: a total row computed by the server (default false)
+//   conditionalFormatting: see conditional-format.ts (versioned `v: 1`): colour scales, rules, data bars and icons
+//           per measure of TABLE and MATRIX, and a target rule for KPI.
+//   gauge, funnel, waterfall, map: settings of those visuals, see visual-settings.ts.
+//   referenceLines (versioned `v: 1`), trendLine, forecast (versioned `v: 1`): analytics overlays of cartesian charts,
+//           see analytics-options.ts.
+//
+// Wells of the newer visuals (the same four well ids, labelled for the visual):
+//   GAUGE     values = Value, then optional target and maximum measures (gauge.secondMeasure says which is second)
+//   FUNNEL    category = Stage (1), values = Value (1)
+//   TREEMAP   category = Groups (1–2, the second nests in the first), values = Size (1)
+//   WATERFALL category = Steps (1), values = Change (1)
+//   HEATMAP   category = X axis (1), series = Y axis (1), values = Colour (1)
+//   MAP       category = Location (1–3: a country, or latitude + longitude [+ a label]), values = Size or colour (1)
 
 import { MeasureModifier, QueryAggregation, TimeGrain, VisualType } from '@core/api/models';
 import { normalizeModifier } from '../query/modifiers';
+import { ConditionalFormatting, normalizeConditionalFormatting } from './conditional-format';
+import { AnalyticsSettings, normalizeAnalytics } from './analytics-options';
+import { VisualTypeSettings, normalizeTypeSettings } from './visual-settings';
 
 export const VISUAL_OPTIONS_VERSION = 1;
 
@@ -51,7 +72,17 @@ export interface NumberFormatOptions {
   currency: string;
 }
 
-export interface VisualOptionsV1 {
+export interface MatrixSettings {
+  rowSubtotals: boolean;
+  columnTotals: boolean;
+  grandTotal: boolean;
+}
+
+export interface TableSettings {
+  totals: boolean;
+}
+
+export interface VisualOptionsV1 extends VisualTypeSettings, AnalyticsSettings {
   v: 1;
   wells: Wells;
   title: { show: boolean; text: string | null };
@@ -61,7 +92,23 @@ export interface VisualOptionsV1 {
   seriesColors: Record<string, number>;
   axis: { xTitle: string | null; yTitle: string | null; gridLines: boolean };
   smooth: boolean;
+  /** MATRIX only (optional: defaults from matrixSettings()). */
+  matrix?: MatrixSettings;
+  /** TABLE only (optional: defaults from tableSettings()). */
+  table?: TableSettings;
+  /** TABLE, MATRIX and KPI (optional). */
+  conditionalFormatting?: ConditionalFormatting | null;
+  /** Makes the report a drill-through target (optional; any visual type). */
+  drillThrough?: DrillThroughSettings | null;
 }
+
+/** A drill-through target: the clicked values of these fields filter it; `keepAllFilters` takes the source's too. */
+export interface DrillThroughSettings {
+  fields: string[];
+  keepAllFilters: boolean;
+}
+
+export const MAX_DRILL_THROUGH_FIELDS = 10;
 
 export type VisualOptions = VisualOptionsV1;
 
@@ -110,6 +157,33 @@ export const WELL_SPECS: Record<VisualType, readonly WellSpec[]> = {
     { id: 'values', label: 'Column values', kind: 'measure', max: 5, min: 0, hint: 'Drawn as columns' },
     { id: 'lineValues', label: 'Line values', kind: 'measure', max: 5, min: 0, hint: 'Drawn as lines (right axis)' },
   ],
+  MATRIX: [
+    { id: 'category', label: 'Rows', kind: 'dimension', max: 5, min: 1, hint: 'A hierarchy: expand and collapse each level' },
+    { id: 'series', label: 'Columns', kind: 'dimension', max: 3, min: 0, hint: 'Values become column headers' },
+    { id: 'values', label: 'Values', kind: 'measure', max: 10, min: 1, hint: 'One or more measures' },
+  ],
+  GAUGE: [{ id: 'values', label: 'Value, target, maximum', kind: 'measure', max: 3, min: 1, hint: 'The value first; then optional target and maximum (see Format)' }],
+  FUNNEL: [
+    { id: 'category', label: 'Stage', kind: 'dimension', max: 1, min: 1, hint: 'One stage per value' },
+    { id: 'values', label: 'Value', kind: 'measure', max: 1, min: 1, hint: 'The size of each stage' },
+  ],
+  TREEMAP: [
+    { id: 'category', label: 'Groups', kind: 'dimension', max: 2, min: 1, hint: 'One or two levels: the second nests in the first' },
+    { id: 'values', label: 'Size', kind: 'measure', max: 1, min: 1, hint: 'The area of each box' },
+  ],
+  WATERFALL: [
+    { id: 'category', label: 'Steps', kind: 'dimension', max: 1, min: 1, hint: 'One bar per value, in sort order' },
+    { id: 'values', label: 'Change', kind: 'measure', max: 1, min: 1, hint: 'What each step adds or takes away' },
+  ],
+  HEATMAP: [
+    { id: 'category', label: 'X axis', kind: 'dimension', max: 1, min: 1, hint: 'The columns of the grid' },
+    { id: 'series', label: 'Y axis', kind: 'dimension', max: 1, min: 1, hint: 'The rows of the grid' },
+    { id: 'values', label: 'Colour', kind: 'measure', max: 1, min: 1, hint: 'Colours each cell' },
+  ],
+  MAP: [
+    { id: 'category', label: 'Location', kind: 'dimension', max: 3, min: 1, hint: 'A country (name or ISO code), or latitude and longitude' },
+    { id: 'values', label: 'Size or colour', kind: 'measure', max: 1, min: 1, hint: 'Colours countries or sizes points' },
+  ],
 };
 
 export const VISUAL_LABELS: Record<VisualType, string> = {
@@ -124,6 +198,13 @@ export const VISUAL_LABELS: Record<VisualType, string> = {
   STACKED_BAR: 'Stacked bar',
   SCATTER: 'Scatter',
   COMBO: 'Column and line',
+  MATRIX: 'Matrix',
+  GAUGE: 'Gauge',
+  FUNNEL: 'Funnel',
+  TREEMAP: 'Treemap',
+  WATERFALL: 'Waterfall',
+  HEATMAP: 'Heat map',
+  MAP: 'Map',
 };
 
 export function emptyWells(): Wells {
@@ -213,7 +294,43 @@ export function normalizeOptions(raw: unknown): VisualOptions {
     ) as Record<string, number>,
     axis: { xTitle: str(axis['xTitle'], null), yTitle: str(axis['yTitle'], null), gridLines: bool(axis['gridLines'], true) },
     smooth: bool(source['smooth'], false),
+    ...optionalGroups(source),
   };
+}
+
+type OptionalGroups = Pick<VisualOptions, 'matrix' | 'table' | 'conditionalFormatting' | 'drillThrough'> & VisualTypeSettings & AnalyticsSettings;
+
+/** The optional groups (matrix, table, conditionalFormatting, drillThrough, type settings, analytics), only those present. */
+function optionalGroups(source: Loose): OptionalGroups {
+  const out: OptionalGroups = { ...normalizeTypeSettings(source), ...normalizeAnalytics(source) };
+  if (source['matrix'] !== undefined) {
+    const m = obj(source['matrix']);
+    out.matrix = { rowSubtotals: bool(m['rowSubtotals'], true), columnTotals: bool(m['columnTotals'], true), grandTotal: bool(m['grandTotal'], true) };
+  }
+  if (source['table'] !== undefined) out.table = { totals: bool(obj(source['table'])['totals'], false) };
+  const cf = normalizeConditionalFormatting(source['conditionalFormatting']);
+  if (cf) out.conditionalFormatting = cf;
+  const dt = normalizeDrillThrough(source['drillThrough']);
+  if (dt) out.drillThrough = dt;
+  return out;
+}
+
+/** Drill-through settings with distinct field names (at most 10), or null when there are none. */
+export function normalizeDrillThrough(raw: unknown): DrillThroughSettings | null {
+  const source = obj(raw);
+  const list = Array.isArray(source['fields']) ? source['fields'] : [];
+  const fields = list.filter((f, i): f is string => typeof f === 'string' && !!f && list.indexOf(f) === i).slice(0, MAX_DRILL_THROUGH_FIELDS);
+  return fields.length ? { fields, keepAllFilters: bool(source['keepAllFilters'], true) } : null;
+}
+
+/** The matrix settings of the options, with defaults. */
+export function matrixSettings(options: Pick<VisualOptions, 'matrix'>): MatrixSettings {
+  return { rowSubtotals: true, columnTotals: true, grandTotal: true, ...(options.matrix ?? {}) };
+}
+
+/** The table settings of the options, with defaults. */
+export function tableSettings(options: Pick<VisualOptions, 'table'>): TableSettings {
+  return { totals: false, ...(options.table ?? {}) };
 }
 
 /** Moves wells between visual types: items of wells the new type lacks go to the closest one; caps by max. */
@@ -231,7 +348,7 @@ export function adaptWells(wells: Wells, type: VisualType): Wells {
     next[spec.id] = next[spec.id].slice(0, spec.max);
   }
   // With a legend, multi-value charts keep one value (one measure split by series).
-  if (has('series') && next.series.length && type !== 'SCATTER') {
+  if (has('series') && next.series.length && type !== 'SCATTER' && type !== 'MATRIX') {
     next.values = next.values.slice(0, 1);
   }
   return next;

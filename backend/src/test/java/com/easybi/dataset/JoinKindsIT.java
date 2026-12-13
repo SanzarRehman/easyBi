@@ -199,8 +199,13 @@ class JoinKindsIT extends GraphTestSupport {
 
         assertThat(rows(query(admin, q(ds, List.of("id"), List.of("rate"))))).containsExactly(
                 List.of("1", "1.1"), List.of("2", "1.2"), List.of("3", "1.0"));
-        // A measure of the parent next to a range-joined table is flagged as possibly overstated.
-        assertThat(query(admin, q(ds, List.of("id"), List.of("amount", "rate"))).get("warnings").toString())
+        // A measure of the parent next to one of a range-joined table is added up apart (multi-fact), so it is exact.
+        JsonNode apart = query(admin, q(ds, List.of("id"), List.of("amount", "rate")));
+        assertThat(apart.get("warnings")).isEmpty();
+        assertThat(rows(apart)).containsExactly(List.of("1", "100.0", "1.1"), List.of("2", "200.0", "1.2"),
+                List.of("3", "300.0", "1.0"));
+        // Grouped by a column of the range-joined table, it may still repeat and is flagged.
+        assertThat(query(admin, q(ds, List.of("rate"), List.of("amount"))).get("warnings").toString())
                 .contains("'Amount' may be overstated");
 
         // Comparisons: sales after the start of a rate period (both EUR periods start before the February sale).

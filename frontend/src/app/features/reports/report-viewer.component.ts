@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, numberAttribute, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, numberAttribute, signal, untracked, viewChild } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { DatasetApi } from '@core/api/dataset-api.service';
 import { FeedApi } from '@core/api/feed-api.service';
-import { QueryFilter, QueryResult, VersionSelector } from '@core/api/models';
+import { DrillThroughTarget, QueryFilter, QueryResult, ReportRunRequest, VersionSelector } from '@core/api/models';
 import { ReportApi } from '@core/api/report-api.service';
 import { AuthService } from '@core/auth/auth.service';
 import { AskContext, ExplainTarget } from '@core/ai/ai-panel.service';
@@ -13,7 +13,37 @@ import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { ToastService } from '@core/notify/toast.service';
 import { AiSlotComponent } from '@shared/ai/ai-slot.component';
 import { LineageLinkComponent } from '@features/graph/lineage/lineage-link.component';
-import { ChartComponent } from '@shared/charts/chart.component';
+import { ChartComponent, PointClick, PointMenuChoice, PointMenuItem } from '@shared/charts/chart.component';
+import { ChartPoint, filterablePoint, pointFilters } from '@shared/charts/chart-points';
+import { DetailsDialogComponent, DetailsDialogData } from '@shared/charts/details-dialog.component';
+import { PointsDialogComponent, PointsDialogData } from '@shared/charts/points-dialog.component';
+import {
+  DrillState,
+  canDrillDown,
+  canDrillUp,
+  drillDown,
+  drillPointValue,
+  drillRequest,
+  drillTrail,
+  drillUp,
+  drilledVisual,
+  expandLevel,
+  initialDrill,
+  isHierarchyDrill,
+  reportDrill,
+} from '@shared/query/drill';
+import {
+  DRILL_THROUGH_PARAM,
+  DRILL_THROUGH_VALUE,
+  drillThroughFilters,
+  drillThroughItems,
+  encodeUrlFilters,
+  parseUrlFilters,
+  targetOfChoice,
+} from '@shared/query/drill-through';
+import { DrillThroughNavService } from '@shared/query/drill-through-nav.service';
+import { DrillThroughTargetsService } from '@shared/query/drill-through-targets.service';
+import { datasetHierarchies } from '@shared/query/hierarchy-drill';
 import { VISUAL_LABELS, normalizeOptions } from '@shared/charts/visual-options';
 import { DialogService } from '@shared/components/dialog/dialog.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
@@ -22,11 +52,13 @@ import { ErrorStateComponent } from '@shared/components/states/error-state.compo
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { FilterEditorComponent, FilterField } from '@shared/query/filter-editor.component';
 import { defaultOperator, describeFilter, isFilterComplete } from '@shared/query/filter-rules';
+import { DeliveryMenuComponent } from '@features/delivery/delivery-menu.component';
 import { AgoPipe, DateTimePipe } from '@shared/pipes/format.pipes';
 import { Subject, catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 import { ReportVersionsData, ReportVersionsDialogComponent } from './dialogs/versions-dialog.component';
 import { canAdminReport, canEditReport, csvFileName, resultToCsv } from './report-draft';
 import { ResultNotesComponent } from './result-notes.component';
+import { ShareButtonComponent } from '@features/share/share-button.component';
 
 interface RunState {
   result: QueryResult | null;
@@ -37,11 +69,18 @@ interface RunState {
 /**
  * Report viewer: the published version (contributors can switch to the latest draft), with extra filters the
  * viewer adds on top of the report's own (AND-ed by POST /api/reports/{id}/run). Exports the current result
- * to CSV in the browser.
+ * to CSV in the browser. A visual grouped by a date with a time grain drills down and up (toolbar, drill mode, or a
+ * point's menu), and so does a dimension that is a level of a dataset hierarchy; any point's menu offers "Show
+ * details" (the rows behind it) and "Drill through → <report>" for the targets of this report.
+ *
+ * Opened by a drill-through (`?filters=` JSON, `?from=drillthrough`), the URL's filters become the viewer's filters
+ * (well-formed ones on fields of this report's dataset; the server checks them like any filter) and "Back" returns
+ * to the source with its state.
  */
 @Component({
   selector: 'eb-report-viewer',
   imports: [
+    ShareButtonComponent,
     RouterLink,
     LineageLinkComponent,
     IconComponent,
@@ -51,10 +90,12 @@ interface RunState {
     SkeletonComponent,
     FilterEditorComponent,
     AiSlotComponent,
+    DeliveryMenuComponent,
     ResultNotesComponent,
     AgoPipe,
     DateTimePipe,
   ],
+  providers: [DrillThroughTargetsService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './report-viewer.component.html',
   styleUrl: './report-viewer.component.scss',
@@ -68,8 +109,14 @@ export class ReportViewerComponent {
   private readonly router = inject(Router);
   private readonly breadcrumbs = inject(BreadcrumbService);
   private readonly feedApi = inject(FeedApi);
+  private readonly drillThroughNav = inject(DrillThroughNavService);
+  private readonly drillThroughTargets = inject(DrillThroughTargetsService);
 
   readonly reportId = input.required<number, unknown>({ transform: numberAttribute });
+  /** Filters handed over by a drill-through (query parameter `filters`, JSON). */
+  readonly urlFilters = input<string | undefined>(undefined, { alias: 'filters' });
+  /** `drillthrough` when opened by a drill-through (query parameter `from`). */
+  readonly arrivedBy = input<string | undefined>(undefined, { alias: 'from' });
 
   protected readonly visualLabels = VISUAL_LABELS;
   protected readonly version = signal<VersionSelector>('LATEST');
@@ -113,6 +160,38 @@ export class ReportViewerComponent {
   });
 
   protected readonly filters = signal<QueryFilter[]>([]);
+  /** Why some drill-through filters were not applied. */
+  protected readonly urlNote = signal<string | null>(null);
+  private appliedUrl: string | null = null;
+  /** The view to go back to after a drill-through. */
+  protected readonly origin = computed(() => (this.arrivedBy() === DRILL_THROUGH_VALUE ? this.drillThroughNav.origin() : null));
+  protected readonly targets = computed<readonly DrillThroughTarget[]>(() =>
+    this.report.value() ? this.drillThroughTargets.of(this.reportId(), null, this.version()) : [],
+  );
+
+  /** The date hierarchy at the report's own level (null: the visual cannot drill). */
+  private readonly drillBase = computed(() => {
+    const r = this.report.value();
+    return r ? initialDrill(r.version.visual.type, r.version.query, datasetHierarchies(this.dataset.value())) : null;
+  });
+  private readonly drillState = signal<DrillState | null>(null);
+  /** The level shown: drilled, or the report's own. */
+  protected readonly drill = computed(() => this.drillState() ?? this.drillBase());
+  protected readonly drillMode = signal(false);
+  protected readonly canUp = computed(() => canDrillUp(this.drill()));
+  protected readonly canDown = computed(() => canDrillDown(this.drill()));
+  protected readonly trail = computed(() => drillTrail(this.drill()));
+  protected readonly trailIcon = computed(() => (isHierarchyDrill(this.drill()) ? 'layers' : 'calendar'));
+  protected readonly chartVisual = computed(() => drilledVisual(this.visual(), this.drill()));
+  protected readonly hasPoints = computed(() => this.visual().type !== 'KPI' && this.visual().type !== 'GAUGE' && !!this.run().result?.rows.length);
+  /** The actions for one point: drill down into it, show the rows behind it. */
+  protected readonly menuFor = (p: ChartPoint): PointMenuItem[] => {
+    const items: PointMenuItem[] = [];
+    if (this.drillValue(p) !== null) items.push({ id: 'drill', label: 'Drill down', icon: 'arrow-down' });
+    if (filterablePoint(p, this.report.value()?.version.query)) items.push({ id: 'details', label: 'Show details', icon: 'table' });
+    items.push(...drillThroughItems(this.targets(), p));
+    return items;
+  };
 
   /** Follow state from GET /api/follows; hidden when the feed is off or the list cannot be loaded. */
   protected readonly showFollow = FEATURES.feed !== 'off';
@@ -135,6 +214,30 @@ export class ReportViewerComponent {
     const note = this.filters().length ? 'The explanation covers the saved report, without the filters you added here.' : null;
     return { kind: 'report', reportId: r.id, title: r.version.name, note };
   });
+  /** The run request for what is on screen (the added filters and the drill); the Excel export sends the same. */
+  protected readonly runRequest = computed<ReportRunRequest>(() => {
+    const fields = this.filterFields();
+    const filters = this.filters().filter((f) => isFilterComplete(f, fields.find((x) => x.name === f.field)?.dataType ?? 'TEXT'));
+    const request: ReportRunRequest = { filters, version: this.version() };
+    const drill = drillRequest(this.drill());
+    if (drill) {
+      request.filters = [...filters, ...drill.filters];
+      request.drill = reportDrill(drill);
+    }
+    return request;
+  });
+  /** The visual card, pictured by PDF and PNG exports. */
+  private readonly visualCard = viewChild<ElementRef<HTMLElement>>('visualCard');
+  protected readonly exportTarget = computed(() => this.visualCard()?.nativeElement ?? null);
+  /** The saved filters, the added ones and the drill, in words (the header of PDF and PNG exports). */
+  protected readonly exportFilters = computed(() => {
+    const fields = this.filterFields();
+    const added = (this.runRequest().filters ?? []).map((f) => {
+      const field = fields.find((x) => x.name === f.field);
+      return describeFilter(f, field?.label ?? f.field, field?.dataType ?? 'TEXT');
+    });
+    return [...this.savedFilters(), ...added];
+  });
   private readonly runs = new Subject<void>();
   protected readonly run = signal<RunState>({ result: null, error: null, running: false });
 
@@ -145,9 +248,7 @@ export class ReportViewerComponent {
         switchMap(() => {
           const r = this.report.value();
           if (!r) return of<RunState>({ result: null, error: null, running: false });
-          const fields = this.filterFields();
-          const filters = this.filters().filter((f) => isFilterComplete(f, fields.find((x) => x.name === f.field)?.dataType ?? 'TEXT'));
-          return this.api.run(r.id, { filters, version: this.version() }).pipe(
+          return this.api.run(r.id, this.runRequest()).pipe(
             map((result) => ({ result, error: null, running: false })),
             catchError((error) => of({ result: null, error, running: false })),
             startWith({ result: this.run().result, error: null, running: true }),
@@ -158,8 +259,47 @@ export class ReportViewerComponent {
       .subscribe((state) => this.run.set(state));
 
     effect(() => {
+      const r = this.report.value();
+      untracked(() => {
+        const restored = r ? this.drillThroughNav.restore<{ drill: DrillState | null }>(`report:${r.id}`) : null;
+        this.drillState.set(restored?.drill ?? null);
+        if (r) this.drillThroughTargets.load([r.id], null, this.version());
+      });
+    });
+
+    // Another report in the same viewer (drill-through, Back): the filters added here belong to the previous one.
+    effect(() => {
+      this.reportId();
+      untracked(() => {
+        this.filters.set([]);
+        this.urlNote.set(null);
+      });
+    });
+
+    // Drill-through filters from the URL, once this report's dataset tells which fields it may filter on.
+    effect(() => {
+      const text = this.urlFilters();
+      const r = this.report.value();
+      const dataset = this.dataset.value();
+      untracked(() => {
+        if (!r || r.id !== this.reportId() || dataset === undefined || (dataset && dataset.id !== r.version.datasetId)) return;
+        const key = `${r.id}:${text ?? ''}`;
+        if (key === this.appliedUrl) return;
+        this.appliedUrl = key;
+        if (!text) return;
+        const usable = new Set(this.filterFields().map((f) => f.name));
+        const parsed = parseUrlFilters(text);
+        const kept = parsed.filter((f) => usable.has(f.field));
+        this.filters.set(kept);
+        const dropped = parsed.length - kept.length;
+        this.urlNote.set(dropped ? `${dropped === 1 ? 'One filter' : dropped + ' filters'} from the previous view did not apply: this report's data has no such field.` : null);
+      });
+    });
+
+    effect(() => {
       this.report.value();
       this.filters();
+      this.drill();
       untracked(() => this.runs.next());
     });
 
@@ -215,6 +355,95 @@ export class ReportViewerComponent {
         this.follows.set(!follow);
       },
     });
+  }
+
+  // ---- drill and details ----------------------------------------------------------------------------------------
+
+  protected onPointClick(click: PointClick): void {
+    if (this.drillMode()) this.drillInto(click.point);
+  }
+
+  protected onPointMenu(choice: PointMenuChoice): void {
+    if (choice.action === 'drill') this.drillInto(choice.point);
+    else if (choice.action === 'details') this.details(choice.point);
+    else {
+      const target = targetOfChoice(this.targets(), choice.action);
+      if (target) this.drillThrough(target, choice.point);
+    }
+  }
+
+  /** Opens a target report filtered to the point (plus the filters here when the target keeps them). */
+  drillThrough(target: DrillThroughTarget, point: ChartPoint): void {
+    const r = this.report.value();
+    if (!r) return;
+    const fields = this.filterFields();
+    const extra = this.filters().filter((f) => isFilterComplete(f, fields.find((x) => x.name === f.field)?.dataType ?? 'TEXT'));
+    const filters = drillThroughFilters(target, point, [...extra, ...(drillRequest(this.drill())?.filters ?? [])]);
+    this.drillThroughNav.push({ key: `report:${r.id}`, url: this.router.url, label: r.version.name, state: { drill: this.drillState() } });
+    void this.router.navigate(['/reports', target.reportId], {
+      queryParams: { filters: encodeUrlFilters(filters), [DRILL_THROUGH_PARAM]: DRILL_THROUGH_VALUE },
+    });
+  }
+
+  /** "Back": to the view the drill-through started from, as it was. */
+  goBack(): void {
+    const origin = this.drillThroughNav.back();
+    if (origin) void this.router.navigateByUrl(origin.url);
+  }
+
+  drillInto(point: ChartPoint): void {
+    const state = this.drill();
+    const value = this.drillValue(point);
+    const next = state && value !== null ? drillDown(state, value) : null;
+    if (next) this.drillState.set(next);
+  }
+
+  expandDrill(): void {
+    const state = this.drill();
+    const next = state ? expandLevel(state) : null;
+    if (next) this.drillState.set(next);
+  }
+
+  drillBack(): void {
+    const state = this.drill();
+    if (state && state.levels.length > 1) this.drillState.set(drillUp(state));
+  }
+
+  toggleDrillMode(): void {
+    this.drillMode.update((on) => !on);
+  }
+
+  /** "Show details": the rows behind a point, with the filters added here and the drilled period. */
+  details(point: ChartPoint): void {
+    const r = this.report.value();
+    const usable = filterablePoint(point, r?.version.query);
+    if (!r || !usable) return;
+    const fields = this.filterFields();
+    const extra = this.filters().filter((f) => isFilterComplete(f, fields.find((x) => x.name === f.field)?.dataType ?? 'TEXT'));
+    const data: DetailsDialogData = {
+      title: r.version.name,
+      pointLabel: usable.label,
+      reportId: r.id,
+      version: this.version(),
+      filters: [...extra, ...(drillRequest(this.drill())?.filters ?? []), ...pointFilters(usable.values)],
+    };
+    this.dialogs.open(DetailsDialogComponent, data, { width: '1000px', maxWidth: '94vw' });
+  }
+
+  /** The keyboard way to the point actions: the result as a table whose values open the point menu. */
+  openPoints(): void {
+    const r = this.report.value();
+    const result = this.run().result;
+    if (!r || !result) return;
+    const data: PointsDialogData = { title: r.version.name, result, items: this.menuFor };
+    this.dialogs
+      .open<PointMenuChoice, PointsDialogData>(PointsDialogComponent, data, { width: '760px', maxWidth: '94vw' })
+      .closed.subscribe((choice) => choice && this.onPointMenu(choice));
+  }
+
+  /** The point's value of the drilled column the visual can drill into, or null. */
+  private drillValue(p: ChartPoint): string | number | boolean | null {
+    return drillPointValue(this.drill(), p);
   }
 
   exportCsv(): void {

@@ -26,6 +26,9 @@ describe('connector meta', () => {
     expect(importKind(csvConnection())).toBe('file');
     expect(importKind(restConnection())).toBe('api');
     expect(importKind(copyConnection())).toBe('copy');
+    // BigQuery and Athena are databases whose tables are copied in, like an API request.
+    expect(importKind({ type: 'BIGQUERY', category: 'DATABASE', capabilities: ['IMPORT', 'REFRESH_SCHEDULE'] })).toBe('api');
+    expect(isLive({ type: 'BIGQUERY', category: 'DATABASE', capabilities: ['IMPORT', 'REFRESH_SCHEDULE'] })).toBeFalse();
   });
 
   it('labels a database copy and finds the name of its source', () => {
@@ -66,7 +69,10 @@ describe('connector meta', () => {
 
   it('icons: a known type has its own pictogram, others fall back by category', () => {
     expect(connectorIconSpec('CSV', 'FILE').label).toBe('CSV');
-    expect(connectorIconSpec('ORACLE', 'DATABASE').glyph).toBe('cylinder');
+    expect(connectorIconSpec('ORACLE', 'DATABASE')).toEqual(jasmine.objectContaining({ glyph: 'cylinder', label: 'ORA' }));
+    expect(connectorIconSpec('SNOWFLAKE', 'DATABASE').label).toBe('SNOW');
+    expect(connectorIconSpec('BIGQUERY', 'DATABASE').glyph).toBe('cloud');
+    expect(connectorIconSpec('GOOGLE_SHEETS', 'ONLINE')).toEqual(jasmine.objectContaining({ glyph: 'grid', label: 'Sheet' }));
     expect(connectorIconSpec('X', 'ONLINE').glyph).toBe('cloud');
     expect(connectorIconSpec(null, null).label).toBe('DB');
   });

@@ -14,6 +14,8 @@ import { ErrorStateComponent } from '@shared/components/states/error-state.compo
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
 import { StatusPillComponent } from '@shared/components/status-pill/status-pill.component';
+import { TabItem, TabsComponent } from '@shared/components/tabs/tabs.component';
+import { MySubscriptionsComponent } from '@features/delivery/my-subscriptions.component';
 import { AgoPipe, DateTimePipe } from '@shared/pipes/format.pipes';
 import { RoutineDialogComponent, RoutineDialogData } from './routine-dialog.component';
 import { HISTORY_TITLE_ID, RoutineHistoryComponent, RoutineHistoryData } from './routine-history.component';
@@ -21,7 +23,8 @@ import { MAX_ROUTINES, describeCondition, describeSchedule, formatWhen, runMessa
 
 /**
  * Routines: scheduled checks on reports with an optional condition. Toggle, run now, history drawer, edit, delete.
- * `?open=<id>` opens that routine's history (links from the feed).
+ * `?open=<id>` opens that routine's history (links from the feed). `?tab=subscriptions` shows "My subscriptions"
+ * (scheduled emails of dashboards and reports).
  */
 @Component({
   selector: 'eb-routines',
@@ -34,6 +37,8 @@ import { MAX_ROUTINES, describeCondition, describeSchedule, formatWhen, runMessa
     SkeletonComponent,
     SpinnerComponent,
     StatusPillComponent,
+    TabsComponent,
+    MySubscriptionsComponent,
     AgoPipe,
     DateTimePipe,
   ],
@@ -51,6 +56,13 @@ export class RoutinesComponent {
 
   /** Query parameter ?open=<routine id>. */
   readonly open = input<string | null | undefined>(null);
+  /** Query parameter ?tab=subscriptions. */
+  readonly tab = input<string | null | undefined>(null);
+  protected readonly tabs: TabItem[] = [
+    { id: 'routines', label: 'Routines' },
+    { id: 'subscriptions', label: 'My subscriptions' },
+  ];
+  protected readonly activeTab = computed(() => (this.tab() === 'subscriptions' ? 'subscriptions' : 'routines'));
 
   protected readonly max = MAX_ROUTINES;
   protected readonly routines = rxResource({ loader: () => this.api.list() });
@@ -84,6 +96,10 @@ export class RoutinesComponent {
         }
       });
     });
+  }
+
+  selectTab(id: string): void {
+    void this.router.navigate([], { queryParams: { tab: id === 'subscriptions' ? id : null }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   create(): void {

@@ -13,7 +13,11 @@
       <div>
         <h1>Import from {{ c.name }}</h1>
         <p class="eb-muted">
-          Describe one request to <code class="eb-mono">{{ baseUrl() || 'the API' }}</code>. Preview it, adjust the columns, then load the records into a table
+          @if (rest()) {
+            Describe one request to <code class="eb-mono">{{ baseUrl() || 'the API' }}</code>. Preview it, adjust the columns, then load the records into a table
+          } @else {
+            Name the {{ c.typeDisplayName || c.type }} table to read. Preview it, adjust the columns, then copy its rows into a table
+          }
           (<a [routerLink]="['/data/connections', c.id]">connection settings</a>).
         </p>
       </div>
@@ -73,7 +77,7 @@
         @if (run(); as r) {
           <eb-run-progress [connectionId]="c.id" [run]="r" (retry)="retry()" />
           <div class="after">
-            <button type="button" class="eb-btn eb-btn--ghost" (click)="another()"><eb-icon name="plus" [size]="14" /> Import another endpoint</button>
+            <button type="button" class="eb-btn eb-btn--ghost" (click)="another()"><eb-icon name="plus" [size]="14" /> Import another {{ rest() ? 'endpoint' : 'table' }}</button>
           </div>
         } @else {
           <div class="eb-stack">

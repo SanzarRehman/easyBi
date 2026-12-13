@@ -29,6 +29,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import com.easybi.subscription.DeliveryItems;
+import com.easybi.subscription.DeliveryItems.Item;
+import com.easybi.subscription.SubscriptionApi.ItemType;
+import com.easybi.subscription.SubscriptionApi.Recipient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -51,11 +55,14 @@ public class RoutineService {
     private final QueryService queries;
     private final AuditService audit;
     private final AppClock clock;
+    private final DeliveryItems items;
     private final int maxPerUser;
+    private final int maxRecipients;
 
     public RoutineService(RoutineRepository routines, RoutineRunner runner, ReportService reports,
                           DatasetService datasets, QueryService queries, AuditService audit, AppClock clock,
-                          @Value("${easybi.routines.max-per-user:20}") int maxPerUser) {
+                          DeliveryItems items, @Value("${easybi.routines.max-per-user:20}") int maxPerUser,
+                          @Value("${easybi.routines.max-recipients:20}") int maxRecipients) {
         this.routines = routines;
         this.runner = runner;
         this.reports = reports;
@@ -63,11 +70,13 @@ public class RoutineService {
         this.queries = queries;
         this.audit = audit;
         this.clock = clock;
+        this.items = items;
         this.maxPerUser = maxPerUser;
+        this.maxRecipients = maxRecipients;
     }
 
     public List<RoutineView> list(AppUser user) {
-        return routines.forOwner(user.id()).stream().map(RoutineService::view).toList();
+        return routines.forOwner(user.id()).stream().map(this::view).toList();
     }
 
     public RoutineView get(AppUser user, long id) {
@@ -169,9 +178,20 @@ public class RoutineService {
                         + "'; use one of " + measures);
             }
         }
+        boolean email = Boolean.TRUE.equals(r.email());
+        if (email && c == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Alert emails need a condition: add one, or turn email off");
+        }
+        List<Long> recipients = List.of();
+        if (email || r.recipientIds() != null && !r.recipientIds().isEmpty()) {
+            Item item = new Item(ItemType.REPORT, r.reportId(), report.version().name(), report.report().workspaceId(),
+                    report.role());
+            recipients = items.checkRecipients(user, item, r.recipientIds(), maxRecipients);
+        }
         return new Definition(name, r.reportId(), s.frequency(), LocalTime.parse(time), s.frequency()
                 == Frequency.WEEKLY ? s.dayOfWeek() : null, zone, c == null ? null : c.measure(),
-                c == null ? null : c.operator(), c == null ? null : c.threshold(), !Boolean.FALSE.equals(r.enabled()));
+                c == null ? null : c.operator(), c == null ? null : c.threshold(), !Boolean.FALSE.equals(r.enabled()),
+                email, recipients);
     }
 
     /** The measure column names of the report's result. */
@@ -190,16 +210,23 @@ public class RoutineService {
         if (d.conditionOperator() != null) {
             details.put("condition", d.conditionOperator().name());
         }
+        details.put("email", d.email());
+        details.put("recipients", d.recipientIds().size());
         return details;
     }
 
-    static RoutineView view(RoutineRow r) {
+    private RoutineView view(RoutineRow r) {
+        List<RoutineRepository.RecipientRow> rows = routines.recipients(r.id());
+        Map<Long, Boolean> hasEmail = items.haveEmail(rows.stream().map(RoutineRepository.RecipientRow::userId)
+                .toList());
+        List<Recipient> recipients = rows.stream().map(x -> new Recipient(x.userId(), x.username(), x.displayName(),
+                hasEmail.getOrDefault(x.userId(), false))).toList();
         return new RoutineView(r.id(), r.name(), r.reportId(), r.reportName(), r.workspaceId(),
                 new Schedule(r.frequency(), r.runAt().format(HH_MM), r.dayOfWeek(), r.timezone()),
                 r.conditionOperator() == null ? null
                         : new Condition(r.conditionMeasure(), r.conditionOperator(), r.conditionThreshold()),
                 r.enabled(), r.nextRunAt(), r.lastRunAt(), r.lastStatus(), r.consecutiveFailures(), r.createdAt(),
-                r.updatedAt());
+                r.updatedAt(), r.emailEnabled(), recipients);
     }
 
     private static String cap(String text) {

@@ -92,7 +92,9 @@ class BundleIT extends SemanticTestSupport {
         assertThat(report.get("published").asBoolean()).isTrue();
         assertThat(report.get("query").has("datasetId")).isFalse();
         JsonNode dashboard = bundle.get("dashboards").get(0);
-        assertThat(dashboard.get("tiles").get(0).get("report").asString()).isEqualTo(report.get("key").asString());
+        assertThat(dashboard.get("pages").get(0).get("tiles").get(0).get("report").asString())
+                .isEqualTo(report.get("key").asString());
+        assertThat(dashboard.has("tiles")).as("bundles carry pages, not a flat tile list").isFalse();
         assertThat(dashboard.get("filters").get(0).get("appliesTo").get(0).asString())
                 .isEqualTo(dataset.get("key").asString());
         assertThat(bundle.get("access").get("rowPolicies").get(0).get("table").asString()).isEqualTo("account");
@@ -130,7 +132,8 @@ class BundleIT extends SemanticTestSupport {
         assertThat(reportDetail.get("version").get("datasetId").asLong()).isEqualTo(copyDataset);
         assertThat(reportDetail.get("version").get("published").asBoolean()).isTrue();
         JsonNode dashboardDetail = body(get(admin, "/api/dashboards/" + copyDashboard), 200);
-        assertThat(dashboardDetail.get("version").get("layout").get("tiles").get(0).get("reportId").asLong())
+        assertThat(dashboardDetail.get("version").get("layout").get("pages").get(0).get("tiles").get(0)
+                .get("reportId").asLong())
                 .isEqualTo(copyReport);
         assertThat(dashboardDetail.get("version").get("filters").get(0).get("appliesTo").get(0).asLong())
                 .isEqualTo(copyDataset);

@@ -41,13 +41,13 @@ public class TableSizeProbe {
                     .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "The custom SQL table "
                             + table.schema() + "." + table.name() + " no longer exists"));
             sources.requireCustomSqlAllowed(table.sourceId());
-            relation = "(\n" + sql + "\n) as " + dialect.quote("v");
+            relation = "(\n" + sql + "\n)" + dialect.aliasAs("v");
         } else {
             relation = dialect.table(table.schema(), table.name());
         }
         String capped = dialect.limit("select 1 as " + dialect.quote("x") + " from " + relation, "cap");
         try {
-            return source.jdbc().sql("select count(*) from (" + capped + ") as " + dialect.quote("c"))
+            return source.jdbc().sql("select count(*) from (" + capped + ")" + dialect.aliasAs("c"))
                     .param("cap", cap + 1).query(Long.class).single();
         } catch (DataAccessException e) {
             log.warn("Could not count the rows of table {}: {}", table.id(), e.getMostSpecificCause().getMessage());

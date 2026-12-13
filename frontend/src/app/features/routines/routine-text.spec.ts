@@ -62,10 +62,24 @@ describe('routine text', () => {
       schedule: { frequency: 'DAILY', time: '09:00', dayOfWeek: null, timezone: 'Asia/Dhaka' },
       condition: { measure: 'row_count', operator: 'GT', threshold: 40 },
       enabled: false,
+      email: false,
+      recipientIds: null,
     });
     expect(request.schedule).not.toBe(r.schedule);
     expect(r.enabled).toBeTrue();
     expect(toRequest(routine({ condition: null })).condition).toBeNull();
+  });
+
+  it('keeps alert email recipients when a routine is changed', () => {
+    const r = routine({ email: true, recipients: [{ userId: 3, username: 'ana', displayName: null, hasEmail: true }] });
+    expect(toRequest(r, { enabled: false })).toEqual(jasmine.objectContaining({ email: true, recipientIds: [3], enabled: false }));
+    expect(toRequest(routine({ email: true })).recipientIds).toEqual([]);
+  });
+
+  it('mentions alert emails in run messages', () => {
+    expect(runMessage(run({ conditionMet: true, value: 5, emailsSent: 2, emailNote: '2 emailed' })).text).toContain('Email: 2 emailed.');
+    expect(runMessage(run({ conditionMet: false, value: 5, emailsSent: 1, emailNote: '1 emailed, 1 not alerted' })).text).toContain('Email: 1 emailed, 1 not alerted.');
+    expect(runMessage(run({ conditionMet: false, value: 5, emailsSent: 0, emailNote: '0 emailed' })).text).not.toContain('Email');
   });
 
   it('words manual run results', () => {

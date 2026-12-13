@@ -75,9 +75,10 @@ public final class DatasetModel {
 
         private static final java.util.Set<String> NUMERIC = java.util.Set.of("smallint", "integer", "int", "bigint",
                 "tinyint", "mediumint", "numeric", "decimal", "dec", "fixed", "real", "double", "float", "money",
-                "smallmoney", "year");
+                "smallmoney", "year", "number", "binary_float", "binary_double", "int2", "int4", "int8", "float4",
+                "float8", "byteint", "int64", "float64", "bignumeric");
         private static final java.util.Set<String> TIMESTAMPS = java.util.Set.of("timestamp", "datetime",
-                "datetime2", "smalldatetime", "datetimeoffset");
+                "datetime2", "smalldatetime", "datetimeoffset", "timestamp_ntz", "timestamp_ltz", "timestamp_tz");
 
         /**
          * Maps a catalog column type: a Postgres {@code format_type} string ("numeric(12,2)", "timestamp with time
@@ -172,15 +173,40 @@ public final class DatasetModel {
                                   Aggregation aggregation, FieldFormat format) {
     }
 
-    /** {@code fields} are the column fields; {@code calculatedFields} share their name space. */
+    /**
+     * A named drill path over 2 to 6 dimension fields of the dataset, from the coarsest level to the finest (Category,
+     * Subcategory, Product). Reports and dashboard tiles grouped by one of its levels drill down and up along it.
+     */
+    public record Hierarchy(String name, List<String> levels) {
+        public Hierarchy {
+            levels = levels == null ? List.of()
+                    : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(levels));
+        }
+    }
+
+    /**
+     * {@code fields} are the column fields; {@code calculatedFields} share their name space. {@code hierarchies} are
+     * drill paths over the dimension fields.
+     */
     public record Dataset(long id, long workspaceId, String name, String description, Status status, int revision,
                           List<DatasetTable> tables, List<DatasetField> fields, String createdBy,
                           OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt, String publishedBy,
-                          OffsetDateTime publishedAt, List<CalculatedField> calculatedFields) {
+                          OffsetDateTime publishedAt, List<CalculatedField> calculatedFields,
+                          List<Hierarchy> hierarchies) {
         public Dataset {
             tables = List.copyOf(tables);
             fields = List.copyOf(fields);
             calculatedFields = calculatedFields == null ? List.of() : List.copyOf(calculatedFields);
+            hierarchies = hierarchies == null ? List.of() : List.copyOf(hierarchies);
+        }
+
+        /** A dataset without hierarchies. */
+        public Dataset(long id, long workspaceId, String name, String description, Status status, int revision,
+                       List<DatasetTable> tables, List<DatasetField> fields, String createdBy,
+                       OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt, String publishedBy,
+                       OffsetDateTime publishedAt, List<CalculatedField> calculatedFields) {
+            this(id, workspaceId, name, description, status, revision, tables, fields, createdBy, createdAt,
+                    updatedBy, updatedAt, publishedBy, publishedAt, calculatedFields, List.of());
         }
 
         /** A dataset without calculated fields. */
@@ -189,7 +215,11 @@ public final class DatasetModel {
                        OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt, String publishedBy,
                        OffsetDateTime publishedAt) {
             this(id, workspaceId, name, description, status, revision, tables, fields, createdBy, createdAt,
-                    updatedBy, updatedAt, publishedBy, publishedAt, List.of());
+                    updatedBy, updatedAt, publishedBy, publishedAt, List.of(), List.of());
+        }
+
+        public Optional<Hierarchy> hierarchy(String name) {
+            return hierarchies.stream().filter(h -> h.name().equals(name)).findFirst();
         }
 
         public Optional<CalculatedField> calculatedField(String name) {

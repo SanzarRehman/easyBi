@@ -143,8 +143,7 @@ public class AiSettingsService {
             if (key == null || key.isBlank() || key.equals(typed)) {
                 continue;
             }
-            AiSettings was = before.of(k).settings();
-            if (key.equals(was.apiKey()) && destination(now).equals(destination(was))) {
+            if (alreadyGoesThere(before, key, destination(now))) {
                 continue;
             }
             if (environmentOnly != null) {
@@ -157,6 +156,21 @@ public class AiSettingsService {
                     .toLowerCase(java.util.Locale.ROOT) + " channel's provider or address changed, and a saved key is "
                     + "only sent to the address it was entered for (or, for the server's key, the server's address)");
         }
+    }
+
+    /**
+     * Whether some channel already sent {@code key} to {@code destination}. Checking every channel, not only the one
+     * being changed, lets the metadata channel share the interactive one again (same key, same address) without the
+     * key being typed again; the key still never reaches an address it did not already go to.
+     */
+    private static boolean alreadyGoesThere(AiChannels before, String key, String destination) {
+        for (Kind k : Kind.values()) {
+            AiSettings was = before.of(k).settings();
+            if (key.equals(was.apiKey()) && destination.equals(destination(was))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private AiChannels environmentChannels() {

@@ -32,7 +32,7 @@ import { AiSlotComponent } from '@shared/ai/ai-slot.component';
 import { ChartComponent } from '@shared/charts/chart.component';
 import { seriesNames } from '@shared/charts/chart-options';
 import { chartPalette } from '@shared/charts/chart-theme';
-import { VISUAL_LABELS, VisualOptions, WELL_SPECS, WellId, WellItem, WellKind, missingWells } from '@shared/charts/visual-options';
+import { DrillThroughSettings, VISUAL_LABELS, VisualOptions, WELL_SPECS, WellId, WellItem, WellKind, missingWells } from '@shared/charts/visual-options';
 import { DialogService } from '@shared/components/dialog/dialog.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { ErrorStateComponent } from '@shared/components/states/error-state.component';
@@ -61,6 +61,7 @@ import { BrokenFormula, FieldListComponent, FieldPick } from './designer/field-l
 import { FormatPanelComponent } from './designer/format-panel.component';
 import { ModifierDialogComponent, ModifierDialogData, ModifierDialogResult } from './designer/modifier-dialog.component';
 import { TotalsPanelComponent } from './designer/totals-panel.component';
+import { DrillThroughPanelComponent } from './designer/drill-through-panel.component';
 import { DragPayload, ItemChange, ModifierContext, WellComponent } from './designer/well.component';
 import { SqlDialogComponent, SqlDialogData } from './dialogs/sql-dialog.component';
 import { PlacedErrors, dimensionChoices, hasPlacedErrors, measureChoices, noErrors, placeErrors } from './report-analytics';
@@ -76,6 +77,7 @@ import {
   draftQuery,
   fieldType,
   invalidItems,
+  measureColumnChoices,
   moveBetweenWells,
   moveWithinWell,
   newDraft,
@@ -87,6 +89,7 @@ import {
 } from './report-draft';
 import { ResultNotesComponent } from './result-notes.component';
 import { VISUAL_ICONS } from './visual-icons';
+import { ShareButtonComponent } from '@features/share/share-button.component';
 
 
 const optionalNumber = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -134,6 +137,7 @@ const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b);
 @Component({
   selector: 'eb-report-designer',
   imports: [
+    ShareButtonComponent,
     RouterLink,
     CdkDropListGroup,
     IconComponent,
@@ -150,6 +154,7 @@ const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b);
     FormatPanelComponent,
     ResultNotesComponent,
     TotalsPanelComponent,
+    DrillThroughPanelComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './report-designer.component.html',
@@ -303,6 +308,11 @@ export class ReportDesignerComponent {
     this.themeService.theme();
     return chartPalette();
   });
+  /** Measures conditional formatting can use (labels as in Sort, with "Show value as"). */
+  protected readonly cfMeasures = computed(() => {
+    const d = this.draft();
+    return d ? measureColumnChoices(d, (item) => this.itemLabel(item, 'measure')) : [];
+  });
 
   /** The AI panel's view of the designer: ask over this dataset, explain the current query. */
   protected readonly askContext = computed<AskContext | null>(() => {
@@ -440,6 +450,14 @@ export class ReportDesignerComponent {
 
   setOptions(options: VisualOptions): void {
     this.update((d) => ({ ...d, options }));
+  }
+
+  /** Makes the report a drill-through target, or stops it being one (the key is left out, not null). */
+  setDrillThrough(settings: DrillThroughSettings | null): void {
+    this.update((d) => {
+      const { drillThrough: _old, ...rest } = d.options;
+      return { ...d, options: settings ? { ...rest, drillThrough: settings } : rest };
+    });
   }
 
   pickField(pick: FieldPick): void {

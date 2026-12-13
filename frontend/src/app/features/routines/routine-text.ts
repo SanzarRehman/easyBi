@@ -108,6 +108,8 @@ export function toRequest(view: RoutineView, patch: Partial<RoutineRequest> = {}
     schedule: { ...view.schedule },
     condition: view.condition ? { ...view.condition } : null,
     enabled: view.enabled,
+    email: view.email ?? false,
+    recipientIds: view.email ? (view.recipients ?? []).map((r) => r.userId) : null,
     ...patch,
   };
 }
@@ -119,10 +121,12 @@ export function runMessage(run: RoutineRun): { kind: 'success' | 'warning' | 'er
   }
   const value = run.value === null ? null : number.format(run.value);
   if (run.conditionMet === true) {
-    return { kind: 'warning', text: `Condition met${value === null ? '' : `: the value is ${value}`}. An alert is in your feed.` };
+    const emailed = run.emailNote ? ` Email: ${run.emailNote}.` : '';
+    return { kind: 'warning', text: `Condition met${value === null ? '' : `: the value is ${value}`}. An alert is in your feed.${emailed}` };
   }
   if (run.conditionMet === false) {
-    return { kind: 'success', text: `Checked${value === null ? '' : `: the value is ${value}`}. The condition is not met.` };
+    const emailed = run.emailsSent ? ` Email: ${run.emailNote}.` : '';
+    return { kind: 'success', text: `Checked${value === null ? '' : `: the value is ${value}`}. The condition is not met.${emailed}` };
   }
   const rows = run.rowCount === null ? '' : ` (${run.rowCount} row${run.rowCount === 1 ? '' : 's'})`;
   return { kind: 'success', text: `Ran${rows}. The result is in your feed.` };

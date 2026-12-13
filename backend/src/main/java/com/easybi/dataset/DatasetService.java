@@ -120,7 +120,7 @@ public class DatasetService {
         return new DatasetDetail(d.id(), d.workspaceId(), d.name(), d.description(), d.status(), d.revision(),
                 readable.role().name(), tableViews(d.tables()), fieldViews(user, d.tables(), d.fields()),
                 warnings, d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(), d.publishedBy(),
-                d.publishedAt(), unverified, calculatedFieldViews(user, d), repository.key(d.id()));
+                d.publishedAt(), unverified, calculatedFieldViews(user, d), repository.key(d.id()), d.hierarchies());
     }
 
     public Validation validate(AppUser user, DatasetRequest request) {
@@ -132,7 +132,7 @@ public class DatasetService {
         Dataset probe = new Dataset(0, 0, request.name(), null, Status.DRAFT, 0, resolved.tables(), resolved.fields(),
                 null, null, null, null, null, null, resolved.calculatedFields());
         return new Validation(tableViews(resolved.tables()), fieldViews(user, resolved.tables(), resolved.fields()),
-                warnings, unverified, calculatedFieldViews(user, probe));
+                warnings, unverified, calculatedFieldViews(user, probe), resolved.hierarchies());
     }
 
     @Transactional
@@ -152,7 +152,8 @@ public class DatasetService {
         }
         audit.record(user.username(), "DATASET_CREATED", "DATASET", id, Map.of("name", request.name().trim(),
                 "workspaceId", request.workspaceId(), "tables", tableNames(resolved.tables()),
-                "fields", resolved.fields().size(), "calculatedFields", resolved.calculatedFields().size()));
+                "fields", resolved.fields().size(), "calculatedFields", resolved.calculatedFields().size(),
+                "hierarchies", resolved.hierarchies().size()));
         return id;
     }
 
@@ -165,7 +166,7 @@ public class DatasetService {
             throw new ApiException(HttpStatus.FORBIDDEN,
                     "This dataset is published; only workspace administrators can change it");
         }
-        Resolved resolved = resolver.resolve(request, current.calculatedFields());
+        Resolved resolved = resolver.resolve(request, current.calculatedFields(), current.hierarchies());
         if (current.status() == Status.PUBLISHED) {
             requireNoNewUnverifiedJoins(current, resolved);
         }
@@ -176,7 +177,8 @@ public class DatasetService {
         }
         audit.record(user.username(), "DATASET_CHANGED", "DATASET", id, Map.of("name", request.name().trim(),
                 "revision", current.revision() + 1, "tables", tableNames(resolved.tables()),
-                "fields", resolved.fields().size(), "calculatedFields", resolved.calculatedFields().size()));
+                "fields", resolved.fields().size(), "calculatedFields", resolved.calculatedFields().size(),
+                "hierarchies", resolved.hierarchies().size()));
     }
 
     /**

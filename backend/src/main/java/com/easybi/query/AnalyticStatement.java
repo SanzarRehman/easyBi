@@ -90,7 +90,7 @@ final class AnalyticStatement {
             sql.append(", ").append(d.quote("m" + m.getKey())).append(" as (").append(m.getValue()).append("), ")
                     .append(d.quote("n" + m.getKey())).append(" as (select ").append(d.quote("x")).append(".*, ")
                     .append(movingAverage(d, dimensions, w)).append(" as ").append(d.quote("v")).append(" from ")
-                    .append(d.quote("m" + m.getKey())).append(" as ").append(d.quote("x")).append(")");
+                    .append(d.quote("m" + m.getKey())).append(d.aliasAs("x")).append(")");
         }
         String last = "q1";
         if (!windows.isEmpty()) {
@@ -109,7 +109,7 @@ final class AnalyticStatement {
             sql.append(", ").append(d.quote("q3")).append(" as (select ").append(d.quote("x"))
                     .append(".*, row_number() over (").append(partition(d, top.partition())).append("order by ")
                     .append(String.join(", ", order)).append(") as ").append(d.quote("rn")).append(" from ")
-                    .append(d.quote(last)).append(" as ").append(d.quote("x"))
+                    .append(d.quote(last)).append(d.aliasAs("x"))
                     .append(outer.isEmpty() ? "" : " where " + String.join(" and ", outer)).append(")");
         }
         return sql.append(' ').toString();
@@ -146,7 +146,7 @@ final class AnalyticStatement {
                 order.add(order(d, col(d, Source.item(i)), false));
             }
         }
-        return "select " + String.join(", ", select) + " from " + d.quote(last) + " as " + d.quote("x")
+        return "select " + String.join(", ", select) + " from " + d.quote(last) + d.aliasAs("x")
                 + (where.isEmpty() ? "" : " where " + String.join(" and ", where))
                 + (order.isEmpty() ? "" : " order by " + String.join(", ", order));
     }
@@ -154,7 +154,7 @@ final class AnalyticStatement {
     /** The top rows, then one Others row folding the rest; Others always sorts last. */
     private static String others(SqlDialect d, List<Column> columns, Top top, List<String> outer, String last,
                                  List<SortKey> sort, UnaryOperator<String> textColumn) {
-        String from = " from " + d.quote(last) + " as " + d.quote("x");
+        String from = " from " + d.quote(last) + d.aliasAs("x");
         List<String> kept = new ArrayList<>(outer);
         kept.add(d.column("x", "rn") + " <= :" + top.limitParameter());
         List<String> rest = new ArrayList<>(outer);
@@ -236,7 +236,7 @@ final class AnalyticStatement {
                     for (int i = 0; i < dimensions; i++) {
                         on.add(d.nullSafeEquals(d.column(alias, "a" + i), d.column("x", "a" + i)));
                     }
-                    wideJoins.add(" left join " + d.quote("n" + j) + " as " + d.quote(alias) + " on "
+                    wideJoins.add(" left join " + d.quote("n" + j) + d.aliasAs(alias) + " on "
                             + String.join(" and ", on));
                     yield d.column(alias, "v");
                 }
@@ -255,7 +255,7 @@ final class AnalyticStatement {
             select.add(value + " as " + d.quote("w" + j));
         }
         StringBuilder sql = new StringBuilder("select ").append(String.join(", ", select)).append(" from ")
-                .append(d.quote("q1")).append(" as ").append(d.quote("x"));
+                .append(d.quote("q1")).append(d.aliasAs("x"));
         for (Map.Entry<String, String> join : joins.entrySet()) {
             String[] key = join.getKey().split(":");
             int along = Integer.parseInt(key[0]);
@@ -269,8 +269,8 @@ final class AnalyticStatement {
                     on.add(d.nullSafeEquals(d.column(p, "a" + i), d.column("x", "a" + i)));
                 }
             }
-            sql.append(" left join ").append(d.quote(earlier.getOrDefault(join.getKey(), "q1"))).append(" as ")
-                    .append(d.quote(p)).append(" on ").append(String.join(" and ", on));
+            sql.append(" left join ").append(d.quote(earlier.getOrDefault(join.getKey(), "q1")))
+                    .append(d.aliasAs(p)).append(" on ").append(String.join(" and ", on));
         }
         wideJoins.forEach(sql::append);
         return sql.toString();

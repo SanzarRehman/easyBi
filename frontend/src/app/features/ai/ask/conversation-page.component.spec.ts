@@ -55,7 +55,7 @@ describe('ConversationPageComponent', () => {
         { provide: WorkspaceApi, useValue: { list: () => of([workspace(1, 'Sales', 'ADMIN'), workspace(2, 'Ops', 'VIEWER')]) } },
         { provide: AuthService, useValue: fakeAuth(options.roles ?? ['ANALYST']) },
         { provide: PERSISTENT_STORAGE, useValue: memoryStorage() },
-        { provide: AskActions, useValue: jasmine.createSpyObj<AskActions>('AskActions', ['openInDesigner', 'saveAsReport', 'createDataset']) },
+        { provide: AskActions, useValue: jasmine.createSpyObj<AskActions>('AskActions', ['openInDesigner', 'save']) },
         { provide: DialogService, useValue: { confirm } },
         { provide: ConversationList, useValue: { reload } },
         { provide: ToastService, useValue: toast },

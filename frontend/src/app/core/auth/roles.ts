@@ -52,3 +52,10 @@ export const COPY_ADMINS: readonly Role[] = CONNECTION_ADMINS;
 export const AI_ADMINS: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN'];
 /** Admin → AI settings: providers, base URLs and keys of the AI channels (the base URL can reach internal hosts). */
 export const AI_SETTINGS_ADMINS: readonly Role[] = ['PLATFORM_ADMIN'];
+/** Admin → Public embeds: every public embed token on the server (list and revoke). */
+export const EMBED_ADMINS: readonly Role[] = ['PLATFORM_ADMIN'];
+
+/** Admin → Email settings (the SMTP server can reach hosts inside the network). */
+export const MAIL_SETTINGS_ADMINS: readonly Role[] = ['PLATFORM_ADMIN'];
+/** Set up data (/setup, /api/setup): stewards and administrators; scans and preparing stay with administrators. */
+export const SETUP_ROLES: readonly Role[] = ['PLATFORM_ADMIN', 'DATA_ADMIN', 'DATA_STEWARD'];

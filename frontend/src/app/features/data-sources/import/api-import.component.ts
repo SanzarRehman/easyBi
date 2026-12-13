@@ -27,7 +27,16 @@ export function tableNameFromPath(path: string): string | null {
 }
 
 /**
- * REST API import: the request (path, method, query, records path, pagination…) from the type's table fields,
+ * A table name from a remote import's request: the API path's last segment, else the table (BigQuery, Athena) or tab
+ * name (Google Sheets); null when none is usable.
+ */
+export function tableNameFromRequest(request: Record<string, unknown>): string | null {
+  const text = (key: string) => (typeof request[key] === 'string' ? (request[key] as string) : '');
+  return tableNameFromPath(text('path')) ?? (sanitizeName(text('table')) || sanitizeName(text('sheet')) || null);
+}
+
+/**
+ * REST API import (also Google Sheets, BigQuery and Athena, whose table fields describe the table to read): the request (path, method, query, records path, pagination…) from the type's table fields,
  * Preview (inferred columns and sample rows), column overrides, table name and refresh schedule, Import; the run is
  * followed until it finishes.
  */
@@ -65,6 +74,8 @@ export class ApiImportComponent {
   protected readonly fields = computed(() => (this.connector()?.tableFields ?? []).filter((f) => f.kind !== 'file'));
   protected readonly schedulable = computed(() => !!this.connector()?.capabilities.includes('REFRESH_SCHEDULE'));
   protected readonly baseUrl = computed(() => String(this.connection.value()?.config['baseUrl'] ?? ''));
+  /** A REST API (requests to an endpoint) rather than a table of Google Sheets, BigQuery or Athena. */
+  protected readonly rest = computed(() => this.connection.value()?.type === 'REST_API');
 
   protected readonly request = signal<FormValues>({});
   protected readonly showErrors = signal(false);
@@ -124,7 +135,7 @@ export class ApiImportComponent {
         this.stale.set(false);
         this.preview.set(preview);
         this.edits.update((previous) => editsFrom(preview.columns, previous));
-        if (!this.tableName()) this.tableName.set(tableNameFromPath(String(this.request()['path'] ?? '')) ?? 'api_data');
+        if (!this.tableName()) this.tableName.set(tableNameFromRequest(this.request()) ?? (this.rest() ? 'api_data' : 'imported_data'));
       },
       error: (e: unknown) => {
         this.previewing.set(false);

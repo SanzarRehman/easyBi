@@ -1,0 +1,117 @@
+<div class="eb-page">
+  <eb-page-header title="Set up data" subtitle="From a database to answers: connect it, scan it, describe and review it, and say how its tables join. Each step shows where you stand and what to do next.">
+    <span eyebrow class="eb-badge eb-badge--ai eyebrow"><eb-icon name="rocket" [size]="11" /> Guided setup</span>
+    <div actions class="pickers">
+      <div class="eb-field picker">
+        <label for="setup-connection">Connection</label>
+        <select id="setup-connection" class="eb-select" (change)="chooseConnection($any($event.target).value)" data-test="setup-connection-picker">
+          <option value="" [selected]="connectionId() === null">All connections</option>
+          @for (c of connectionList(); track c.connection.id) {
+            <option [value]="c.connection.id" [selected]="connectionId() === c.connection.id">{{ c.connection.name }}</option>
+          }
+        </select>
+      </div>
+      @if (view(); as v) {
+        @if (v.schemas.length) {
+          <div class="eb-field picker">
+            <label for="setup-schema">Schema</label>
+            <select id="setup-schema" class="eb-select eb-mono" (change)="chooseSchema($any($event.target).value)" data-test="setup-schema-picker">
+              @for (s of v.schemas; track s.id) {
+                <option [value]="s.id" [selected]="v.schema?.id === s.id">{{ s.name }} ({{ s.requiredDone }}/{{ s.requiredTotal }})</option>
+              }
+            </select>
+          </div>
+        }
+      }
+      <button type="button" class="eb-btn eb-btn--icon refresh" (click)="reload()" aria-label="Refresh" title="Refresh">
+        <eb-icon name="refresh" [size]="16" />
+      </button>
+    </div>
+  </eb-page-header>
+
+  @if (connectionId() === null) {
+    @let o = overview.value();
+    @if (overview.error()) {
+      <eb-error-state [error]="overview.error()" title="Could not load the connections" (retry)="reload()" />
+    } @else if (o) {
+      <eb-setup-overview [overview]="o" />
+    } @else {
+      <eb-skeleton [rows]="6" />
+    }
+  } @else {
+    @let v = view();
+    @if (status.error()) {
+      <eb-error-state [error]="status.error()" title="Could not load the setup of this connection" (retry)="reload()" />
+    } @else if (v) {
+      <section class="eb-card summary" aria-labelledby="setup-summary-title" data-test="setup-summary">
+        <div class="summary__main">
+          <h2 id="setup-summary-title">
+            {{ v.connection.name }}
+            @if (v.schema; as s) {
+              <span class="sep">/</span> <span class="eb-mono">{{ s.name }}</span>
+              @if (!s.inScope) {
+                <span class="eb-badge" title="Outside EASYBI_GRAPH_SCOPE_SCHEMAS: joins are not discovered or checked">Outside graph scope</span>
+              }
+            }
+          </h2>
+          <p class="eb-subtle">
+            {{ v.connection.typeDisplayName }} · {{ v.connection.imported ? 'Imported into EasyBI' : 'Queried live' }}
+            @if (v.schemas.length > 1) {
+              · {{ v.schemas.length }} schemas
+            }
+          </p>
+          <div class="progress" data-test="setup-progress">
+            <span class="progress__bar" role="progressbar" [attr.aria-valuenow]="percent()" aria-valuemin="0" aria-valuemax="100" aria-label="Required steps done">
+              <span [style.width.%]="percent()" [class.full]="v.ready"></span>
+            </span>
+            <span class="eb-num">{{ v.requiredDone }} of {{ v.requiredTotal }} required steps done</span>
+          </div>
+        </div>
+        <div class="summary__side">
+          @if (v.detail; as d) {
+            <div class="score" title="Knowledge readiness, 0 to 100">
+              <span class="score__value eb-num" data-test="setup-score">{{ d.score }}</span>
+              <span class="score__label">Readiness</span>
+            </div>
+          }
+          <div class="next" data-test="setup-next">
+            @if (v.ready) {
+              <span class="eb-badge eb-badge--success"><eb-icon name="check-circle" [size]="11" /> Ready for questions</span>
+            } @else {
+              <span class="eb-label">Next</span>
+              <strong>{{ nextTitle() }}</strong>
+            }
+          </div>
+        </div>
+      </section>
+
+      @if (!v.schema) {
+        <p class="eb-subtle empty" data-test="setup-no-schema">This connection has no schemas in the catalog yet. Scan it (or import data) to continue.</p>
+      }
+
+      <ol class="flow" aria-label="Setup steps">
+        @for (step of v.steps; track step.id; let i = $index) {
+          <li [attr.aria-labelledby]="'setup-step-' + step.id">
+            <eb-setup-step
+              [step]="step"
+              [index]="i + 1"
+              [status]="v"
+              [isNext]="v.next === step.id"
+              [busy]="busy()"
+              (act)="run($event)"
+              (aiUse)="setAiUse($event)"
+            />
+          </li>
+        }
+      </ol>
+
+      <p class="eb-subtle footnote">
+        Everything here is also on its own page:
+        <a routerLink="/knowledge" [queryParams]="v.schema ? { schema: v.schema.id } : {}">Knowledge</a>,
+        <a routerLink="/glossary">Glossary</a> and <a routerLink="/catalog">Data catalog</a>.
+      </p>
+    } @else {
+      <eb-skeleton [rows]="8" />
+    }
+  }
+</div>

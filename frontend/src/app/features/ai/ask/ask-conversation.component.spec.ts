@@ -39,10 +39,9 @@ describe('AskConversationComponent', () => {
       answers.push(s);
       return s;
     });
-    actions = jasmine.createSpyObj<AskActions>('AskActions', ['openInDesigner', 'saveAsReport', 'addToDashboard', 'createDataset']);
-    actions.saveAsReport.and.resolveTo(null);
+    actions = jasmine.createSpyObj<AskActions>('AskActions', ['openInDesigner', 'save', 'addToDashboard']);
+    actions.save.and.resolveTo(null);
     actions.addToDashboard.and.resolveTo();
-    actions.createDataset.and.resolveTo();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -124,9 +123,9 @@ describe('AskConversationComponent', () => {
     expect(el.querySelector('eb-chart')).not.toBeNull();
     expect(buttonNamed('Add to dashboard')).toBeUndefined();
     buttonNamed('Open in designer')!.click();
-    buttonNamed('Save as report')!.click();
+    buttonNamed('Save report')!.click();
     expect(actions.openInDesigner).toHaveBeenCalled();
-    expect(actions.saveAsReport).toHaveBeenCalled();
+    expect(actions.save).toHaveBeenCalled();
   });
 
   it('shows a clarification with its options, and a choice answers it by id and index', async () => {
@@ -187,17 +186,33 @@ describe('AskConversationComponent', () => {
     expect(actions.addToDashboard).toHaveBeenCalledWith(jasmine.anything(), add);
   });
 
-  it('offers Create dataset for a proposed dataset to dataset builders only', () => {
+  it('offers a one-step Save report for a proposed dataset to dataset builders only', () => {
     render();
     type('q');
     press('Enter');
     answers[0].next(proposedAnswer());
     fixture.detectChanges();
     expect(el.textContent).toContain('New dataset proposed');
-    expect(el.textContent).toContain('Create the dataset to see a preview');
-    buttonNamed('Create dataset')!.click();
-    expect(actions.createDataset).toHaveBeenCalled();
+    expect(el.textContent).toContain('Save the report to create the dataset and see a preview');
+    const save = buttonNamed('Save report')!;
+    expect(save.classList).toContain('eb-btn--primary');
+    save.click();
+    expect(actions.save).toHaveBeenCalled();
     expect(buttonNamed('Open in designer')).toBeUndefined();
+    expect(buttonNamed('Create dataset')).toBeUndefined();
+  });
+
+  it('adds an answer with a proposed dataset to the dashboard in one action', () => {
+    render();
+    const add = jasmine.createSpy('add');
+    fixture.componentInstance.context.set({ workspaceId: 5, myRole: 'CONTRIBUTOR', addToDashboard: add });
+    fixture.detectChanges();
+    type('q');
+    press('Enter');
+    answers[0].next(proposedAnswer());
+    fixture.detectChanges();
+    buttonNamed('Add to dashboard')!.click();
+    expect(actions.addToDashboard).toHaveBeenCalledWith(jasmine.anything(), add);
   });
 
   it('shows no edit actions to workspace viewers', () => {
@@ -208,7 +223,7 @@ describe('AskConversationComponent', () => {
     press('Enter');
     answers[0].next(proposedAnswer());
     fixture.detectChanges();
-    expect(buttonNamed('Create dataset')).toBeUndefined();
+    expect(buttonNamed('Save report')).toBeUndefined();
     expect(el.textContent).toContain('needs dataset-building rights');
   });
 

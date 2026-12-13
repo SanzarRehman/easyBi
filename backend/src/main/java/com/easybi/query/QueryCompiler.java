@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -80,6 +81,20 @@ import org.springframework.http.HttpStatus;
  *       refused.</li>
  *   <li>Measure modifiers and top N are window functions over the aggregated (already secured) rows.</li>
  *   <li>Measures that a one-to-many join would repeat (fan-out) produce a warning in the result.</li>
+ *   <li>Multi-fact queries ("chasm trap"): when a measure would be repeated because another measure's table is
+ *       joined (two one-to-many tables below a shared parent, or a measure on the parent next to one on a child),
+ *       each group of measures is aggregated on its own, joining only the tables it, the dimensions and the filters
+ *       need, with every table's row and column security applied as above. The branches are stacked with
+ *       UNION ALL and grouped by the dimensions (so NULL dimension values match, and a value only one branch has
+ *       still shows, with NULL or 0 for the others); that result takes the place of the aggregated rows, so HAVING,
+ *       aggregate formulas mixing branches (computed from their parts), modifiers, top N, Others, sort and limit
+ *       work on correct totals. Each measure gets the value a query of its own would give, without repeated rows.
+ *       A filter on a table that would repeat a branch's measures (a column of another fact) restricts that branch
+ *       through EXISTS, so it keeps the rows the join would keep, each once; where that would differ from the join
+ *       (an outer-joined table with a filter that keeps empty values, a filter over two tables the branch does not
+ *       join) the table is joined and the warning stays. A query with one measure table, or whose measures only a
+ *       dimension or a filter repeats, compiles to the same SQL as before. With a FULL join the query stays one
+ *       statement, with a warning. See {@link MultiFact}.</li>
  *   <li>Every error carries a code and the path of the offending part of the definition.</li>
  * </ul>
  */
@@ -141,7 +156,18 @@ public final class QueryCompiler {
     /** As {@link #compile(Dataset, Map, QueryDefinition, LocalDate)}, in the SQL of the dataset's source engine. */
     public static Compiled compile(Dataset dataset, Map<String, TableAccessPlan> plans, QueryDefinition definition,
                                    LocalDate today, SqlDialect dialect) {
-        return new Compilation(dataset, plans, today, dialect).compile(definition);
+        return compile(dataset, plans, definition, today, dialect, MAX_LIMIT);
+    }
+
+    /**
+     * As {@link #compile(Dataset, Map, QueryDefinition, LocalDate, SqlDialect)} with another row limit cap than
+     * {@link #MAX_LIMIT} (exports allow more rows).
+     */
+    public static Compiled compile(Dataset dataset, Map<String, TableAccessPlan> plans, QueryDefinition definition,
+                                   LocalDate today, SqlDialect dialect, int maxLimit) {
+        Compilation c = new Compilation(dataset, plans, today, dialect);
+        c.maxLimit = Math.max(1, maxLimit);
+        return c.compile(definition);
     }
 
     /**
@@ -175,6 +201,12 @@ public final class QueryCompiler {
 
     private static final class Compilation {
 
+        /** Where a HAVING condition's aggregated value goes, until the statement shape is known. */
+        private static final String VALUE = "\u0000value\u0000";
+
+        /** The highest row limit a query may ask for. */
+        private int maxLimit = MAX_LIMIT;
+
         private final Dataset dataset;
         private final Map<String, TableAccessPlan> plans;
         private final LocalDate today;
@@ -199,6 +231,22 @@ public final class QueryCompiler {
         private final Set<String> prefiltered = new HashSet<>();
         private final Map<String, CalculatedField> adHoc = new LinkedHashMap<>();
         private final Map<String, FormulaCompiler.Result> formulas = new HashMap<>();
+        /** The tables the statement being written joins: all needed tables, or one branch of a multi-fact query. */
+        private Set<String> scope = needed;
+        private final MultiFact fact;
+        private final Set<String> dimensionTables = new LinkedHashSet<>();
+        /** Per filter, in order: the tables it reads (for multi-fact branches). */
+        private final List<MultiFact.FilterTables> filterTables = new ArrayList<>();
+        /** The aggregate behind each measure item (stage-1 items after the dimensions). */
+        private final Map<Integer, Aggregated> measureItems = new HashMap<>();
+        /** Conditions on plain aggregates, with {@link #VALUE} where the aggregate goes. */
+        private final List<Having> havingTargets = new ArrayList<>();
+        /** Set when the query is compiled as one aggregate per fact branch. */
+        private MultiFact.Plan plan;
+        private final List<MultiFact.Unit> units = new ArrayList<>();
+        private final Map<String, Integer> unitIndex = new HashMap<>();
+        private final List<BranchSql> branchSql = new ArrayList<>();
+        private final List<String> combinedHaving = new ArrayList<>();
         private AnalyticStatement.Top top;
         /** While set, filters compare each row's date moved forward by this offset (look-back aggregates). */
         private Shift shift;
@@ -209,8 +257,21 @@ public final class QueryCompiler {
         private record Shift(TimeGrain unit, int n) {
         }
 
-        /** A measure that could be overstated by fan-out: its label and the tables it adds up. */
-        private record FanOut(String label, Set<String> tables) {
+        /** A measure that could be overstated by fan-out: its label, the tables it adds up and its stage-1 item. */
+        private record FanOut(String label, Set<String> tables, int item) {
+        }
+
+        /** A filter condition: its index in the query ({@code -1} for a look-back date condition) and its SQL. */
+        private record Cond(int filter, String sql) {
+        }
+
+        /** A HAVING condition on a plain aggregate: its SQL with {@link #VALUE} for the value, and the value. */
+        private record Having(String template, Target target) {
+        }
+
+        /** One branch of a multi-fact query: FROM, row security, and its semi-joins by filter index. */
+        private record BranchSql(String from, List<String> secure, Map<Integer, Integer> existsOf,
+                                 List<String> exists) {
         }
 
         Compilation(Dataset dataset, Map<String, TableAccessPlan> plans, LocalDate today, SqlDialect dialect) {
@@ -218,6 +279,7 @@ public final class QueryCompiler {
             this.plans = plans;
             this.today = today;
             this.dialect = dialect;
+            this.fact = new MultiFact(dataset);
             for (int i = 0; i < dataset.tables().size(); i++) {
                 sqlAliases.put(dataset.tables().get(i).alias(), "t" + i);
             }
@@ -257,7 +319,11 @@ public final class QueryCompiler {
             }
             for (int i = 0; i < q.filters().size(); i++) {
                 Filter f = q.filters().get(i);
-                at("filters[" + i + "]", () -> conditions.add(filter(f)));
+                at("filters[" + i + "]", () -> {
+                    conditions.add(filter(f));
+                    filterTables.add(filterTables(f));
+                    return null;
+                });
             }
             for (int i = 0; i < q.having().size(); i++) {
                 HavingFilter h = q.having().get(i);
@@ -271,15 +337,31 @@ public final class QueryCompiler {
             checkJoinKeys();
             needed.forEach(this::requireActive);
             prepareFullJoins();
+            planBranches();
 
             String noRowsReason = noRowsReason();
-            String from = from(dataset.base());
-            List<String> secure = new ArrayList<>();
-            if (!prefiltered.contains(dataset.base().alias())) {
-                addSecurity(secure, dataset.base());
+            boolean analytic = plan != null || !windows.isEmpty() || top != null || !outer.isEmpty();
+            List<Cond> conds = new ArrayList<>();
+            for (int i = 0; i < conditions.size(); i++) {
+                conds.add(new Cond(i, conditions.get(i)));
             }
-            List<String> where = new ArrayList<>(secure);
-            where.addAll(conditions);
+            Function<List<Cond>, String> statementOf;
+            if (plan == null) {
+                String from = from(dataset.base());
+                List<String> secure = new ArrayList<>();
+                if (!prefiltered.contains(dataset.base().alias())) {
+                    addSecurity(secure, dataset.base());
+                }
+                String prefix = analytic ? "a" : "c";
+                statementOf = cs -> {
+                    List<String> where = new ArrayList<>(secure);
+                    cs.forEach(c -> where.add(c.sql()));
+                    return aggregate(prefix, from, where);
+                };
+            } else {
+                writeBranches();
+                statementOf = this::combined;
+            }
             fanOutWarnings();
 
             AppliedSecurity security = new AppliedSecurity(appliedRowFilters(), List.copyOf(maskedFields),
@@ -287,14 +369,13 @@ public final class QueryCompiler {
             if (noRowsReason != null) {
                 return new Compiled(null, Map.of(), columns, warnings, security, limit, Set.copyOf(needed));
             }
-            boolean analytic = !windows.isEmpty() || top != null || !outer.isEmpty();
-            String aggregate = aggregate(analytic ? "a" : "c", from, where);
+            String aggregate = statementOf.apply(conds);
             String statement;
             String prefix = "";
             if (analytic) {
                 Map<String, String> earlier = new LinkedHashMap<>();
                 Map<Integer, String> wide = new LinkedHashMap<>();
-                lookBack(q.filters(), from, secure, earlier, wide);
+                lookBack(q.filters(), statementOf, earlier, wide);
                 prefix = AnalyticStatement.with(dialect, aggregate, windows, top, dimensionCount, outer, earlier,
                         wide);
                 statement = AnalyticStatement.select(dialect, dimensionCount, sources, windows, top, outer, sortKeys,
@@ -326,6 +407,11 @@ public final class QueryCompiler {
             for (int i = 0; i < items.size(); i++) {
                 select.add(items.get(i) + " as " + dialect.quote(prefix + i));
             }
+            return grouped(select, from, where, having);
+        }
+
+        /** A SELECT grouped by the dimensions, which come first in {@code select}. */
+        private String grouped(List<String> select, String from, List<String> where, List<String> having) {
             StringBuilder sql = new StringBuilder("select ").append(String.join(", ", select))
                     .append(" from ").append(from);
             crossApplies.forEach(sql::append);
@@ -352,8 +438,8 @@ public final class QueryCompiler {
          * by any offset up to its periods), so the earlier periods they read are not filtered out. Row security,
          * the other filters and HAVING stay as they are.
          */
-        private void lookBack(List<Filter> filters, String from, List<String> secure, Map<String, String> earlier,
-                              Map<Integer, String> wide) {
+        private void lookBack(List<Filter> filters, Function<List<Cond>, String> statementOf,
+                              Map<String, String> earlier, Map<Integer, String> wide) {
             for (int j = 0; j < windows.size(); j++) {
                 AnalyticStatement.Window w = windows.get(j);
                 boolean moving = w.type() == ModifierType.MOVING_AVERAGE;
@@ -370,9 +456,9 @@ public final class QueryCompiler {
                     for (int k = 0; k < w.periods(); k++) {
                         offsets.add(k);
                     }
-                    wide.put(j, aggregate("a", from, shifted(filters, along, secure, grain, offsets)));
+                    wide.put(j, statementOf.apply(shifted(filters, along, grain, offsets)));
                 } else if (!earlier.containsKey(AnalyticStatement.key(w))) {
-                    earlier.put(AnalyticStatement.key(w), aggregate("a", from, shifted(filters, along, secure, grain,
+                    earlier.put(AnalyticStatement.key(w), statementOf.apply(shifted(filters, along, grain,
                             List.of(w.shift()))));
                 }
             }
@@ -409,13 +495,15 @@ public final class QueryCompiler {
                     : a.dataType() == DataKind.DATE && !a.masked() ? TimeGrain.DAY : null;
         }
 
-        /** The WHERE of a look-back aggregate: the date filters hold for the row's date moved by one of the offsets. */
-        private List<String> shifted(List<Filter> filters, List<Integer> along, List<String> secure, TimeGrain unit,
-                                     List<Integer> offsets) {
-            List<String> where = new ArrayList<>(secure);
+        /**
+         * The filter conditions of a look-back aggregate: the date filters hold for the row's date moved by one of the
+         * offsets. They are on a dimension's table, which every branch of a multi-fact query joins.
+         */
+        private List<Cond> shifted(List<Filter> filters, List<Integer> along, TimeGrain unit, List<Integer> offsets) {
+            List<Cond> where = new ArrayList<>();
             for (int i = 0; i < conditions.size(); i++) {
                 if (!along.contains(i)) {
-                    where.add(conditions.get(i));
+                    where.add(new Cond(i, conditions.get(i)));
                 }
             }
             List<String> alternatives = new ArrayList<>();
@@ -426,8 +514,8 @@ public final class QueryCompiler {
                 }
                 alternatives.add("(" + String.join(" and ", parts) + ")");
             }
-            where.add(alternatives.size() == 1 ? alternatives.getFirst()
-                    : "(" + String.join(" or ", alternatives) + ")");
+            where.add(new Cond(-1, alternatives.size() == 1 ? alternatives.getFirst()
+                    : "(" + String.join(" or ", alternatives) + ")"));
             return where;
         }
 
@@ -477,9 +565,9 @@ public final class QueryCompiler {
                         + " HAVING conditions", "having");
             }
             int limit = q.limit() == null ? DEFAULT_LIMIT : q.limit();
-            if (limit < 1 || limit > MAX_LIMIT) {
+            if (limit < 1 || limit > maxLimit) {
                 throw error(HttpStatus.BAD_REQUEST, "INVALID_LIMIT", "The row limit must be between 1 and "
-                        + MAX_LIMIT, "limit");
+                        + maxLimit, "limit");
             }
             return limit;
         }
@@ -671,6 +759,7 @@ public final class QueryCompiler {
             }
             UsableField u = ((ColumnItem) item).usable();
             DatasetField f = u.field();
+            dimensionTables.add(f.tableAlias());
             if (d.timeGrain() == null) {
                 addDimension(u.visible(dialect), new ResultColumn(f.name(), f.label(), FieldRole.DIMENSION,
                         u.masked() ? DataKind.TEXT : f.dataType(), u.masked() ? FieldFormat.TEXT : f.format(),
@@ -698,6 +787,7 @@ public final class QueryCompiler {
                 throw bad("AGGREGATE_AS_DIMENSION", "'" + c.name() + "' is an aggregate formula, so it can only be "
                         + "a measure");
             }
+            dimensionTables.addAll(r.tables());
             String expression = r.sql();
             if (!dialect.supportsPositionalGroupBy()) {
                 // GROUP BY would repeat an expression with differently named parameters: compute it once per row.
@@ -729,9 +819,13 @@ public final class QueryCompiler {
 
         // ---- measures -----------------------------------------------------------------------------------------
 
-        /** An aggregated value: its SQL, its result column, the tables it adds up, and how Others folds it. */
+        /**
+         * An aggregated value: its SQL, its result column, the tables it adds up, how Others folds it, the tables it
+         * reads, whether it counts, and the formula when it is an aggregate formula.
+         */
         private record Aggregated(String expression, ResultColumn column, Set<String> fanTables,
-                                  Aggregation combine) {
+                                  Aggregation combine, Set<String> tables, boolean counting,
+                                  FormulaCompiler.Result formula) {
         }
 
         private Void measure(Measure m, String path) {
@@ -743,27 +837,29 @@ public final class QueryCompiler {
                 // Without a modifier every result column is its own item: the plain statement selects them in order.
                 int item = items.size();
                 items.add(a.expression());
+                measureItems.put(item, a);
                 columns.add(a.column());
                 sources.add(new AnalyticStatement.Column(Source.item(item), a.combine()));
-                fanOuts.add(new FanOut(a.column().label(), a.fanTables()));
+                fanOuts.add(new FanOut(a.column().label(), a.fanTables(), item));
                 return null;
             }
-            int item = measureItem(a.expression());
+            int item = measureItem(a);
             ResultColumn column = at(path + ".modifier", () -> modifier(m.modifier(), item, a.column()));
             columns.add(column);
             sources.add(new AnalyticStatement.Column(Source.window(windows.size() - 1), null));
-            fanOuts.add(new FanOut(column.label(), a.fanTables()));
+            fanOuts.add(new FanOut(column.label(), a.fanTables(), item));
             return null;
         }
 
         /** The stage-1 item computing an aggregate, shared by measures that aggregate the same way. */
-        private int measureItem(String expression) {
+        private int measureItem(Aggregated a) {
             for (int i = dimensionCount; i < items.size(); i++) {
-                if (items.get(i).equals(expression)) {
+                if (items.get(i).equals(a.expression())) {
                     return i;
                 }
             }
-            items.add(expression);
+            items.add(a.expression());
+            measureItems.put(items.size() - 1, a);
             return items.size() - 1;
         }
 
@@ -774,7 +870,7 @@ public final class QueryCompiler {
                 }
                 return new Aggregated("count(*)", new ResultColumn("row_count", "Row Count", FieldRole.MEASURE,
                         DataKind.NUMBER, FieldFormat.NUMBER, false, null, Aggregation.COUNT, null),
-                        Set.of(dataset.base().alias()), Aggregation.SUM);
+                        Set.of(dataset.base().alias()), Aggregation.SUM, Set.of(dataset.base().alias()), true, null);
             }
             Item item = item(name);
             if (item instanceof CalcItem c) {
@@ -802,7 +898,7 @@ public final class QueryCompiler {
                             : f.dataType(),
                     counting ? FieldFormat.NUMBER : f.format(), false, f.name(), aggregation, null);
             return new Aggregated(expression, column, additive(aggregation) ? Set.of(f.tableAlias()) : Set.of(),
-                    combine(aggregation));
+                    combine(aggregation), Set.of(f.tableAlias()), counting, null);
         }
 
         private Aggregated calculatedMeasure(CalcItem c, Aggregation requested) {
@@ -817,7 +913,8 @@ public final class QueryCompiler {
                     tables.add(dataset.base().alias());
                 }
                 return new Aggregated(r.sql(), new ResultColumn(c.name(), c.label(), FieldRole.MEASURE, r.type(),
-                        c.formatOrDefault(), false, c.name(), null, null), tables, null);
+                        c.formatOrDefault(), false, c.name(), null, null), tables, null, Set.copyOf(r.tables()),
+                        false, r);
             }
             Aggregation aggregation = requested != null ? requested
                     : c.aggregation() != null && c.aggregation() != Aggregation.NONE ? c.aggregation()
@@ -835,7 +932,8 @@ public final class QueryCompiler {
                             : r.type(),
                     counting ? FieldFormat.NUMBER : c.formatOrDefault(), false, c.name(), aggregation, null);
             return new Aggregated(aggregate(aggregation, r.sql()), column,
-                    additive(aggregation) ? r.tables() : Set.of(), combine(aggregation));
+                    additive(aggregation) ? r.tables() : Set.of(), combine(aggregation), Set.copyOf(r.tables()),
+                    counting, null);
         }
 
         private String aggregate(Aggregation aggregation, String value) {
@@ -1042,6 +1140,23 @@ public final class QueryCompiler {
             };
         }
 
+        /**
+         * The tables a filter reads, and whether it rejects a row whose columns are all empty: a comparison of a
+         * plain, unmasked column. Calculated fields and masks may turn an empty value into something.
+         */
+        private MultiFact.FilterTables filterTables(Filter f) {
+            Item item = item(f.field());
+            if (item instanceof CalcItem c) {
+                return new MultiFact.FilterTables(Set.copyOf(c.result().tables()), false);
+            }
+            UsableField u = ((ColumnItem) item).usable();
+            boolean rejects = !u.masked() && switch (f.operator()) {
+                case NEQ, NOT_IN, IS_NULL -> false;
+                default -> true;
+            };
+            return new MultiFact.FilterTables(Set.of(u.field().tableAlias()), rejects);
+        }
+
         private String relativeDate(String name, String raw, DataKind kind, boolean masked, String value) {
             if (masked) {
                 throw error(HttpStatus.FORBIDDEN, "FIELD_MASKED", "Field '" + name + "' is masked for you, so it "
@@ -1138,7 +1253,9 @@ public final class QueryCompiler {
             if (t.source() != null && t.source().window() >= 0) {
                 outer.add(condition(dialect.column("x", t.source().name()), t.kind(), h.operator(), texts));
             } else {
-                having.add(condition(t.expression(), t.kind(), h.operator(), texts));
+                String template = condition(VALUE, t.kind(), h.operator(), texts);
+                havingTargets.add(new Having(template, t));
+                having.add(template.replace(VALUE, t.expression()));
             }
             return null;
         }
@@ -1165,7 +1282,7 @@ public final class QueryCompiler {
                 throw bad("INVALID_TOP_N", "An Others row needs exactly one dimension and no partitionBy");
             }
             Target target = target(t.field(), t.aggregation());
-            Source source = target.source() != null ? target.source() : Source.item(measureItem(target.expression()));
+            Source source = target.source() != null ? target.source() : Source.item(measureItem(target.aggregated()));
             top = new AnalyticStatement.Top(source, List.copyOf(partition), t.direction() != TopDirection.BOTTOM,
                     bind(t.n()).substring(1), others, others ? bind("Others").substring(1) : null);
             if (others) {
@@ -1183,8 +1300,11 @@ public final class QueryCompiler {
             return null;
         }
 
-        /** A measure of the query ({@code source} set) or another aggregated value ({@code expression} only). */
-        private record Target(Source source, String expression, DataKind kind) {
+        /**
+         * A measure of the query ({@code source} set) or another aggregated value ({@code expression} and
+         * {@code aggregated} only).
+         */
+        private record Target(Source source, String expression, DataKind kind, Aggregated aggregated) {
         }
 
         private Target target(String field, Aggregation aggregation) {
@@ -1205,12 +1325,12 @@ public final class QueryCompiler {
                     return target(i);
                 }
             }
-            return new Target(null, a.expression(), a.column().dataType());
+            return new Target(null, a.expression(), a.column().dataType(), a);
         }
 
         private Target target(int column) {
             Source s = sources.get(column).source();
-            return new Target(s, s.window() >= 0 ? null : items.get(s.item()), columns.get(column).dataType());
+            return new Target(s, s.window() >= 0 ? null : items.get(s.item()), columns.get(column).dataType(), null);
         }
 
         // ---- sorting ------------------------------------------------------------------------------------------
@@ -1330,10 +1450,10 @@ public final class QueryCompiler {
             StringBuilder sql = new StringBuilder(prefiltered.contains(table.alias()) ? filteredRef(table)
                     : tableRef(table));
             for (DatasetTable child : dataset.children(table.alias())) {
-                if (!needed.contains(child.alias())) {
+                if (!scope.contains(child.alias())) {
                     continue;
                 }
-                boolean nested = dataset.children(child.alias()).stream().anyMatch(c -> needed.contains(c.alias()));
+                boolean nested = dataset.children(child.alias()).stream().anyMatch(c -> scope.contains(c.alias()));
                 String inner = from(child);
                 sql.append(switch (child.joinType()) {
                     case INNER, CROSS -> " join ";
@@ -1361,8 +1481,8 @@ public final class QueryCompiler {
             List<String> select = columns.stream().map(c -> dialect.column(alias, c)).toList();
             return "(select " + (select.isEmpty() ? "1 as " + dialect.quote("_") : String.join(", ", select))
                     + " from " + tableRef(table)
-                    + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions)) + ") as "
-                    + dialect.quote(alias);
+                    + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions)) + ")"
+                    + dialect.aliasAs(alias);
         }
 
         /** Columns of the table that its own join and the joins of its needed children compare. */
@@ -1371,7 +1491,7 @@ public final class QueryCompiler {
             table.joinColumns().forEach(c -> keys.add(c.childColumn()));
             table.rangeConditions().forEach(r -> keys.addAll(r.childColumns()));
             for (DatasetTable child : dataset.children(table.alias())) {
-                if (needed.contains(child.alias())) {
+                if (scope.contains(child.alias())) {
                     child.joinColumns().forEach(c -> keys.add(c.parentColumn()));
                     child.rangeConditions().forEach(r -> keys.add(r.parentColumn()));
                 }
@@ -1384,7 +1504,7 @@ public final class QueryCompiler {
             if (plan != null && plan.virtual()) {
                 return SecuredQueryBuilder.relation(plan, dialect, sqlAliases.get(table.alias()));
             }
-            return dialect.table(table.schema(), table.table()) + " as " + dialect.quote(sqlAliases.get(table.alias()));
+            return dialect.table(table.schema(), table.table()) + dialect.aliasAs(sqlAliases.get(table.alias()));
         }
 
         /**
@@ -1441,7 +1561,7 @@ public final class QueryCompiler {
                 conditions.add(restriction);
             }
             for (DatasetTable child : dataset.children(table.alias())) {
-                if (!needed.contains(child.alias()) && child.joinType().mandatory() && restricts(child)) {
+                if (!scope.contains(child.alias()) && child.joinType().mandatory() && restricts(child)) {
                     conditions.add(semiJoin(child));
                 }
             }
@@ -1534,50 +1654,204 @@ public final class QueryCompiler {
          * A SUM, AVG or COUNT over a table on the "one" side of a joined one-to-many relationship counts each of its
          * rows once per matching row on the "many" side. MIN, MAX and COUNT_DISTINCT are not affected. How many rows
          * a range join matches cannot be known, and a CROSS join repeats the rows of both sides, so for those two
-         * measures on either side always get the warning.
+         * measures on either side always get the warning. In a multi-fact query each aggregate is checked against
+         * the tables of its own branch.
          */
         private void fanOutWarnings() {
             for (FanOut fanOut : fanOuts) {
-                String warning = null;
-                for (String measureTable : fanOut.tables()) {
-                    for (String alias : needed) {
-                        DatasetTable join = dataset.table(alias).orElseThrow();
-                        if (join.base()) {
-                            continue;
-                        }
-                        boolean below = subtree(join.alias()).contains(measureTable);
-                        String many = null;
-                        if (join.joinType() == JoinType.CROSS || join.rangeJoin()) {
-                            // Whatever cardinality was declared, either side may repeat.
-                            many = below ? join.parentAlias() : join.alias();
-                        } else if (join.cardinality() == Cardinality.MANY_TO_ONE && below) {
-                            many = join.parentAlias();
-                        } else if (join.cardinality() == Cardinality.ONE_TO_MANY && !below) {
-                            many = join.alias();
-                        }
-                        if (many != null) {
-                            warning = "'" + fanOut.label() + "' may be overstated: each row of '" + measureTable
-                                    + "' is repeated for every matching row of '" + many + "'. Use COUNT_DISTINCT, "
-                                    + "MIN or MAX, or drop the fields of '" + many + "' from this query.";
+                MultiFact.Repeat repeat = null;
+                if (plan == null) {
+                    repeat = fact.repeat(fanOut.tables(), needed);
+                } else {
+                    for (int k : unitsOf(measureItems.get(fanOut.item()))) {
+                        MultiFact.Branch branch = plan.branches().get(plan.branchOf()[k]);
+                        repeat = fact.repeat(units.get(k).fan(), branch.scope());
+                        if (repeat != null) {
                             break;
                         }
                     }
-                    if (warning != null) {
-                        break;
-                    }
                 }
-                if (warning != null) {
-                    warnings.add(warning);
+                if (repeat != null) {
+                    warnings.add("'" + fanOut.label() + "' may be overstated: each row of '" + repeat.table()
+                            + "' is repeated for every matching row of '" + repeat.many() + "'. Use COUNT_DISTINCT, "
+                            + "MIN or MAX, or drop the fields of '" + repeat.many() + "' from this query.");
                 }
             }
         }
 
-        private Set<String> subtree(String alias) {
-            Set<String> result = new HashSet<>(Set.of(alias));
-            for (DatasetTable child : dataset.children(alias)) {
-                result.addAll(subtree(child.alias()));
+        // ---- multi-fact queries -------------------------------------------------------------------------------
+
+        /**
+         * Decides whether the query is one aggregate per fact branch ({@link MultiFact}). Then every HAVING value
+         * becomes a stage-1 item, so the conditions can run on the combined rows.
+         */
+        private void planBranches() {
+            new java.util.TreeMap<>(measureItems).values().forEach(this::addUnits);
+            for (Having h : havingTargets) {
+                if (h.target().source() == null) {
+                    addUnits(h.target().aggregated());
+                }
             }
-            return result;
+            if (units.isEmpty()) {
+                return;
+            }
+            MultiFact.Plan candidate = fact.plan(dimensionTables, units, filterTables);
+            if (candidate == null) {
+                return;
+            }
+            if (!prefiltered.isEmpty()) {
+                warnings.add("The measures come from several one-to-many tables, so they would be added up per table, "
+                        + "but this query uses a FULL join, which that does not support: they are added up over "
+                        + "all joined rows.");
+                return;
+            }
+            plan = candidate;
+            for (Having h : havingTargets) {
+                Target t = h.target();
+                int item = t.source() != null ? t.source().item() : measureItem(t.aggregated());
+                combinedHaving.add(h.template().replace(VALUE, combinedValue(item)));
+            }
+        }
+
+        /** Registers the aggregates a measure is computed from: itself, or each aggregate of its formula. */
+        private void addUnits(Aggregated a) {
+            if (a.formula() == null) {
+                addUnit(new MultiFact.Unit(a.expression(), a.tables(), a.fanTables(), a.column().dataType(),
+                        a.counting()));
+                return;
+            }
+            for (FormulaCompiler.Aggregate g : a.formula().aggregates()) {
+                Set<String> tables = new LinkedHashSet<>(g.tables());
+                if (g.countsRows()) {
+                    tables.add(dataset.base().alias());
+                }
+                addUnit(new MultiFact.Unit(g.sql(), Set.copyOf(tables), g.additive() ? Set.copyOf(tables) : Set.of(),
+                        g.type() == null ? DataKind.TEXT : g.type(), g.counting()));
+            }
+        }
+
+        private void addUnit(MultiFact.Unit unit) {
+            if (!unitIndex.containsKey(unit.sql())) {
+                unitIndex.put(unit.sql(), units.size());
+                units.add(unit);
+            }
+        }
+
+        private List<Integer> unitsOf(Aggregated a) {
+            if (a.formula() == null) {
+                return List.of(unitIndex.get(a.expression()));
+            }
+            return a.formula().aggregates().stream().map(g -> unitIndex.get(g.sql())).distinct().toList();
+        }
+
+        /**
+         * The FROM, row security and semi-joins of each branch, written once: they bind the row policies'
+         * values, and the look-back aggregates reuse them.
+         */
+        private void writeBranches() {
+            for (MultiFact.Branch branch : plan.branches()) {
+                scope = branch.scope();
+                String from = from(dataset.base());
+                List<String> secure = new ArrayList<>();
+                addSecurity(secure, dataset.base());
+                Map<Integer, Integer> existsOf = new HashMap<>();
+                List<String> exists = new ArrayList<>();
+                for (MultiFact.Exists e : branch.exists()) {
+                    scope = e.tables();
+                    DatasetTable root = dataset.table(e.root()).orElseThrow();
+                    String inner = from(root);
+                    List<String> where = keyConditions(root);
+                    addSecurity(where, root);
+                    e.filters().forEach(i -> {
+                        where.add(conditions.get(i));
+                        existsOf.put(i, exists.size());
+                    });
+                    exists.add("exists (select 1 from " + inner + " where " + String.join(" and ", where) + ")");
+                }
+                scope = needed;
+                branchSql.add(new BranchSql(from, secure, existsOf, exists));
+            }
+        }
+
+        /**
+         * One aggregate per branch, each with every dimension and every aggregate of the query (NULL where another
+         * branch computes it), stacked with UNION ALL and grouped by the dimensions: GROUP BY matches NULL dimension
+         * values too, and a group that only one branch has keeps NULL (or 0 for counts) for the others. The result has
+         * the columns of the single statement ({@code a<i>}), with aggregate formulas computed from their parts, and
+         * HAVING applies to the combined rows.
+         */
+        private String combined(List<Cond> conds) {
+            List<String> parts = new ArrayList<>();
+            for (int b = 0; b < plan.branches().size(); b++) {
+                parts.add(branch(b, conds));
+            }
+            List<String> select = new ArrayList<>();
+            List<String> groups = new ArrayList<>();
+            for (int i = 0; i < dimensionCount; i++) {
+                String column = dialect.column("u", "a" + i);
+                select.add(column + " as " + dialect.quote("a" + i));
+                groups.add(column);
+            }
+            for (int i = dimensionCount; i < items.size(); i++) {
+                select.add(combinedValue(i) + " as " + dialect.quote("a" + i));
+            }
+            StringBuilder sql = new StringBuilder("select ").append(String.join(", ", select)).append(" from (")
+                    .append(String.join(" union all ", parts)).append(")").append(dialect.aliasAs("u"));
+            if (!groups.isEmpty()) {
+                sql.append(" group by ").append(String.join(", ", groups));
+            }
+            if (!combinedHaving.isEmpty()) {
+                sql.append(" having ").append(String.join(" and ", combinedHaving));
+            }
+            return sql.toString();
+        }
+
+        /** Branch {@code b}: the dimensions as {@code a<i>}, its aggregates as {@code v<k>}, NULL for the others. */
+        private String branch(int b, List<Cond> conds) {
+            BranchSql written = branchSql.get(b);
+            List<String> select = new ArrayList<>();
+            for (int i = 0; i < dimensionCount; i++) {
+                select.add(items.get(i) + " as " + dialect.quote("a" + i));
+            }
+            for (int k = 0; k < units.size(); k++) {
+                int owner = plan.branchOf()[k];
+                // Typed in the first branch when neither of the first two computes it (see SqlDialect.typedNull).
+                String value = owner == b ? units.get(k).sql()
+                        : b == 0 && owner >= 2 ? dialect.typedNull(units.get(k).kind()) : "null";
+                select.add(value + " as " + dialect.quote("v" + k));
+            }
+            List<String> where = new ArrayList<>(written.secure());
+            Set<Integer> semiJoins = new HashSet<>();
+            for (Cond c : conds) {
+                Integer exists = c.filter() < 0 ? null : written.existsOf().get(c.filter());
+                if (exists == null) {
+                    where.add(c.sql());
+                } else if (semiJoins.add(exists)) {
+                    where.add(written.exists().get(exists));
+                }
+            }
+            return grouped(select, written.from(), where, List.of());
+        }
+
+        /** Stage-1 item {@code i} over the stacked branch rows. */
+        private String combinedValue(int i) {
+            Aggregated a = measureItems.get(i);
+            if (a.formula() == null) {
+                return combine(unitIndex.get(a.expression()));
+            }
+            String sql = a.formula().sql();
+            List<FormulaCompiler.Aggregate> parts = new ArrayList<>(a.formula().aggregates());
+            parts.sort((x, y) -> y.sql().length() - x.sql().length());
+            for (FormulaCompiler.Aggregate g : parts) {
+                sql = sql.replace(g.sql(), combine(unitIndex.get(g.sql())));
+            }
+            return sql;
+        }
+
+        /** The one value a group has for aggregate {@code k}; a count is 0 in a group its branch does not have. */
+        private String combine(int k) {
+            String value = "max(" + dialect.column("u", "v" + k) + ")";
+            return units.get(k).counting() ? "coalesce(" + value + ", 0)" : value;
         }
 
         // ---- errors -------------------------------------------------------------------------------------------

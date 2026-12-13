@@ -6,7 +6,11 @@ import com.easybi.query.QueryResult;
 import com.easybi.report.ReportApi.VersionChoice;
 import com.easybi.report.ReportApi.VisualSpec;
 import java.time.OffsetDateTime;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import java.util.Optional;
 
 /** Request and response shapes of the dashboard API. */
 public final class DashboardApi {
@@ -26,9 +30,54 @@ public final class DashboardApi {
                        String titleOverride, String markdown) {
     }
 
-    public record Layout(List<Tile> tiles) {
-        public Layout {
+    /** One page (tab) of a dashboard: an id chosen by the client (unique per dashboard), a name and its tiles. */
+    public record Page(String id, String name, List<Tile> tiles) {
+        public Page {
             tiles = tiles == null ? List.of() : List.copyOf(tiles);
+        }
+    }
+
+    /**
+     * The pages of a dashboard, each with its own tiles. Layouts saved before pages existed ({@code {"tiles": [...]}})
+     * are read as one page, {@value #FIRST_PAGE_NAME}; when {@code pages} is given, {@code tiles} is ignored.
+     */
+    public record Layout(List<Page> pages) {
+        public static final String FIRST_PAGE_ID = "page-1";
+        public static final String FIRST_PAGE_NAME = "Page 1";
+
+        public Layout {
+            pages = pages == null ? List.of() : List.copyOf(pages);
+        }
+
+        @JsonCreator
+        public static Layout fromJson(@JsonProperty("pages") List<Page> pages,
+                                      @JsonProperty("tiles") List<Tile> tiles) {
+            return pages != null || tiles == null ? new Layout(pages) : ofTiles(tiles);
+        }
+
+        /** A layout of one page holding {@code tiles}. */
+        public static Layout ofTiles(List<Tile> tiles) {
+            return new Layout(List.of(new Page(FIRST_PAGE_ID, FIRST_PAGE_NAME, tiles)));
+        }
+
+        /** Every tile, page after page. */
+        @JsonIgnore
+        public List<Tile> tiles() {
+            return pages.stream().flatMap(p -> p.tiles().stream()).toList();
+        }
+
+        /** The page with this id; the first page when {@code id} is null. Empty when there is no such page. */
+        public Optional<Page> page(String id) {
+            if (id == null) {
+                return pages.stream().findFirst();
+            }
+            return pages.stream().filter(p -> id.equals(p.id())).findFirst();
+        }
+
+        /** The same layout with the tiles of one page replaced. */
+        public Layout withPageTiles(String pageId, List<Tile> tiles) {
+            return new Layout(pages.stream()
+                    .map(p -> p.id().equals(pageId) ? new Page(p.id(), p.name(), tiles) : p).toList());
         }
     }
 
@@ -46,10 +95,41 @@ public final class DashboardApi {
     }
 
     /**
-     * Runs every report tile at once. {@code filters}, when given, replace the dashboard's saved filters (the
-     * viewer's current selections). Viewers always get the published dashboard and published reports.
+     * Runs every report tile of one page at once: {@code pageId}, or the first page when it is null. {@code filters},
+     * when given, replace the dashboard's saved filters (the viewer's current selections) and apply on every page;
+     * cross-filters only come from tiles of the page run. Viewers always get the published dashboard and reports.
      */
-    public record RunRequest(List<DashboardFilter> filters, VersionChoice version) {
+    public record RunRequest(List<DashboardFilter> filters, VersionChoice version, List<CrossFilter> crossFilters,
+                             List<TileDrill> drills, String pageId) {
+        public RunRequest(List<DashboardFilter> filters, VersionChoice version, List<CrossFilter> crossFilters,
+                          List<TileDrill> drills) {
+            this(filters, version, crossFilters, drills, null);
+        }
+
+        public RunRequest(List<DashboardFilter> filters, VersionChoice version) {
+            this(filters, version, null, null, null);
+        }
+    }
+
+    /**
+     * A selection made by clicking data points on one tile (cross-filtering, not saved): its {@code filters} are
+     * AND-ed onto every other report tile, each filter only where the tile's dataset has a field of that name (the
+     * same rule as dashboard filters). The source tile itself is not filtered by it.
+     */
+    public record CrossFilter(String sourceTileId, List<QueryDefinition.Filter> filters) {
+    }
+
+    /**
+     * A drill on one tile, as {@link com.easybi.report.ReportApi.Drill}: its date dimension on {@code field} grouped
+     * by {@code timeGrain}, or its dimension on {@code field} replaced by the level {@code level} of the dataset
+     * hierarchy {@code hierarchy}; {@code filters} (the period or values drilled into) are AND-ed onto that tile only.
+     */
+    public record TileDrill(String tileId, String field, QueryDefinition.TimeGrain timeGrain,
+                            List<QueryDefinition.Filter> filters, String hierarchy, String level) {
+        public TileDrill(String tileId, String field, QueryDefinition.TimeGrain timeGrain,
+                         List<QueryDefinition.Filter> filters) {
+            this(tileId, field, timeGrain, filters, null, null);
+        }
     }
 
     public record VersionView(long id, int versionNo, String name, String description, Layout layout,

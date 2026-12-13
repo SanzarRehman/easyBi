@@ -1,0 +1,76 @@
+@let o = overview();
+@if (!o.ai.describe) {
+  <div class="eb-banner eb-banner--warning banner" role="status" data-test="ai-off">
+    <eb-icon name="sparkles" />
+    <div class="eb-banner__body">
+      <div class="eb-banner__title">The metadata AI channel is off</div>
+      <div>
+        Tables can still be scanned, reviewed and joined, but not described with AI.
+        @if (o.permissions.canConfigureAi) {
+          <a routerLink="/admin/ai-settings">Open AI settings</a>
+        } @else {
+          A platform administrator turns it on under Admin → AI settings.
+        }
+      </div>
+    </div>
+  </div>
+}
+
+@if (o.connections.length === 0) {
+  <eb-empty-state icon="plug" title="No connections yet" [message]="o.permissions.canManage ? 'Connect a database, upload a file or import from an API to start.' : 'Ask an administrator to add a connection.'">
+    @if (o.permissions.canManage) {
+      <a class="eb-btn eb-btn--primary" routerLink="/data/get"><eb-icon name="plug" [size]="14" /> Get data</a>
+    }
+  </eb-empty-state>
+} @else {
+  <ul class="cards" role="list">
+    @for (c of o.connections; track c.connection.id) {
+      <li class="eb-card card" data-test="setup-connection">
+        <div class="eb-card__header">
+          <eb-icon [name]="icon(c)" />
+          <h2>{{ c.connection.name }}</h2>
+          <span class="eb-spacer"></span>
+          <span class="eb-badge">{{ c.connection.typeDisplayName }}</span>
+          @if (c.connection.status !== 'ACTIVE') {
+            <span class="eb-badge eb-badge--warning">{{ c.connection.status === 'DISABLED' ? 'Disabled' : 'Error' }}</span>
+          }
+        </div>
+        <div class="eb-card__body">
+          @if (c.schemas.length === 0) {
+            <p class="eb-subtle" data-test="no-schemas">{{ c.connection.imported ? 'No data imported yet.' : 'Not scanned yet.' }}</p>
+          } @else {
+            <p class="eb-subtle eb-num summary">
+              {{ c.schemasReady | ebCount }} of {{ c.schemas.length | ebCount }} {{ c.schemas.length === 1 ? 'schema' : 'schemas' }} ready ·
+              {{ c.connection.tables | ebCount }} tables
+            </p>
+            <ul class="schemas" role="list">
+              @for (s of ordered(c).slice(0, perCard); track s.id) {
+                <li>
+                  <a [routerLink]="['/setup', c.connection.id, s.id]" class="schema" data-test="setup-schema">
+                    <span class="eb-mono name">{{ s.name }}</span>
+                    <span class="bar" aria-hidden="true"><span [style.width.%]="percent(s.requiredDone, s.requiredTotal)" [class.full]="s.ready"></span></span>
+                    <span class="eb-num steps">{{ s.requiredDone }}/{{ s.requiredTotal }}</span>
+                    <span class="next" [class.ready]="s.ready">
+                      @if (s.ready) {
+                        <eb-icon name="check-circle" [size]="12" />
+                      }
+                      {{ nextLabel(s) }}
+                    </span>
+                  </a>
+                </li>
+              }
+            </ul>
+            @if (c.schemas.length > perCard) {
+              <p class="eb-subtle more">and {{ c.schemas.length - perCard }} more; choose them on the next page.</p>
+            }
+          }
+        </div>
+        <div class="footer">
+          <a class="eb-btn eb-btn--sm eb-btn--primary" [routerLink]="['/setup', c.connection.id]" data-test="setup-open">
+            <eb-icon name="arrow-right" [size]="14" /> Set up
+          </a>
+        </div>
+      </li>
+    }
+  </ul>
+}

@@ -5,13 +5,20 @@ import { ApiError } from '@core/http/api-error';
 import { SchemaCache } from '@features/catalog/schema-cache.service';
 import { of, throwError } from 'rxjs';
 import { TYPES, importRun, importedTable, preview, restConnection } from '../testing/connection-fixtures';
-import { ApiImportComponent, tableNameFromPath } from './api-import.component';
+import { ApiImportComponent, tableNameFromPath, tableNameFromRequest } from './api-import.component';
 
 describe('tableNameFromPath', () => {
   it('takes the last path segment as a table name', () => {
     expect(tableNameFromPath('/v2/Orders?page=1')).toBe('orders');
     expect(tableNameFromPath('/')).toBeNull();
     expect(tableNameFromPath('')).toBeNull();
+  });
+
+  it('names tables of Google Sheets, BigQuery and Athena after the table or tab', () => {
+    expect(tableNameFromRequest({ path: '/v1/items' })).toBe('items');
+    expect(tableNameFromRequest({ dataset: 'sales', table: 'Daily Orders' })).toBe('daily_orders');
+    expect(tableNameFromRequest({ sheet: 'Budget 2026', gid: 7 })).toBe('budget_2026');
+    expect(tableNameFromRequest({ gid: 7 })).toBeNull();
   });
 });
 

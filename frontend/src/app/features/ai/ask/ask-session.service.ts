@@ -9,7 +9,7 @@ import { lastReply, turnFrom, turnsFromConversation } from './conversation-turns
 
 export const MAX_QUESTION = 1000;
 
-export type TurnBusy = 'dataset' | 'save' | 'rerun' | null;
+export type TurnBusy = 'rerun' | null;
 
 /** The answer to a clarification: which stored clarification, the option's index and its words. */
 export interface ClarificationChoice {

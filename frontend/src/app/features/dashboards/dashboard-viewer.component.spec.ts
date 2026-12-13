@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { AiPanelService } from '@core/ai/ai-panel.service';
 import { AiStatusService } from '@core/ai/ai-status.service';
 import { DashboardApi } from '@core/api/dashboard-api.service';
+import { ReportApi } from '@core/api/report-api.service';
 import { DatasetApi } from '@core/api/dataset-api.service';
 import { Dashboard, Role } from '@core/api/models';
 import { AuthService } from '@core/auth/auth.service';
@@ -17,7 +18,10 @@ import { DashboardTileComponent } from './dashboard-tile.component';
 import { DashboardViewerComponent } from './dashboard-viewer.component';
 import { TileFullscreenDialogComponent } from './dialogs/tile-fullscreen-dialog.component';
 import { VersionsDialogComponent } from './dialogs/versions-dialog.component';
-import { RUN, dashboard, dataset, fakeAi, fakeAuth, fakeDialogs } from './testing/dashboard-fixtures';
+import { RUN, dashboard, dataset, fakeAi, fakeAuth, fakeDialogs, reportsWithoutTargets } from './testing/dashboard-fixtures';
+import { ExportApi } from '@core/api/export-api.service';
+import { DeliveryMenuComponent } from '@features/delivery/delivery-menu.component';
+import { SAVE_FILE } from '@shared/export/save-file';
 
 @Component({ imports: [DashboardViewerComponent], template: `<eb-dashboard-viewer [dashboardId]="id()" />` })
 class HostComponent {
@@ -25,6 +29,7 @@ class HostComponent {
 }
 
 describe('DashboardViewerComponent', () => {
+  const exportApi = jasmine.createSpyObj<ExportApi>('ExportApi', ['reportXlsx', 'dashboardXlsx']);
   let fixture: ComponentFixture<HostComponent>;
   let api: jasmine.SpyObj<DashboardApi>;
   let datasets: jasmine.SpyObj<DatasetApi>;
@@ -49,6 +54,8 @@ describe('DashboardViewerComponent', () => {
       providers: [
         provideRouter([]),
         { provide: DashboardApi, useValue: api },
+        { provide: ExportApi, useValue: exportApi },
+        { provide: ReportApi, useValue: reportsWithoutTargets() },
         { provide: DatasetApi, useValue: datasets },
         { provide: AuthService, useValue: fakeAuth(roles) },
         { provide: DialogService, useValue: dialogs },
@@ -86,7 +93,7 @@ describe('DashboardViewerComponent', () => {
     setup(dashboard());
     await render();
     expect(api.get).toHaveBeenCalledWith(1, 'LATEST');
-    expect(api.run).toHaveBeenCalledWith(1, { filters: [jasmine.objectContaining({ id: 'f1', values: [] })], version: 'LATEST' });
+    expect(api.run).toHaveBeenCalledWith(1, { filters: [jasmine.objectContaining({ id: 'f1', values: [] })], version: 'LATEST', pageId: 'page-1' });
     expect(el.querySelector('h1')!.textContent).toContain('Ops overview');
     const tiles = el.querySelectorAll('eb-dashboard-tile');
     expect(tiles.length).toBe(4);
@@ -205,6 +212,31 @@ describe('DashboardViewerComponent', () => {
     expect(api.run).toHaveBeenCalledTimes(2);
     tile.fullscreen.emit();
     expect(dialogs.open).toHaveBeenCalledWith(TileFullscreenDialogComponent, jasmine.objectContaining({ title: 'Tasks' }), jasmine.any(Object));
+  });
+
+  it('exports a tile as CSV or Excel with the filters on screen, and offers the dashboard export menu', async () => {
+    setup(dashboard());
+    const saved: { blob: Blob; name: string }[] = [];
+    TestBed.overrideProvider(SAVE_FILE, { useValue: (blob: Blob, name: string) => saved.push({ blob, name }) });
+    exportApi.dashboardXlsx.and.returnValue(of({ fileName: 'tasks.xlsx', blob: new Blob(['x']) }));
+    await render();
+    const menu = fixture.debugElement.query(By.directive(DeliveryMenuComponent)).componentInstance as DeliveryMenuComponent;
+    expect(menu.kind()).toBe('DASHBOARD');
+    expect(menu.itemId()).toBe(1);
+    expect(menu.target()).toBe(el.querySelector('.grid') as HTMLElement);
+    expect(menu.request()).toEqual(jasmine.objectContaining({ version: jasmine.any(String) }));
+    expect(menu.filters()).toEqual([]);
+    const tile = fixture.debugElement.query(By.directive(DashboardTileComponent)).componentInstance as DashboardTileComponent;
+    tile.exportData.emit('CSV');
+    expect(saved[0].name).toBe('tasks.csv');
+    expect(await saved[0].blob.text()).toContain(',');
+    tile.exportData.emit('XLSX');
+    expect(exportApi.dashboardXlsx).toHaveBeenCalledWith(1, jasmine.objectContaining({ tileId: 't1' }));
+    expect(saved[1].name).toBe('tasks.xlsx');
+    expect(toast.success).toHaveBeenCalledWith('Excel file downloaded.');
+    exportApi.dashboardXlsx.and.returnValue(throwError(() => new Error('refused')));
+    tile.exportData.emit('XLSX');
+    expect(saved.length).toBe(2);
   });
 
   it('offers Explain with AI on report tiles only when AI explain is on', async () => {

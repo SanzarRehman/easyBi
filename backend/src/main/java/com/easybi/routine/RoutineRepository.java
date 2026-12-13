@@ -31,7 +31,7 @@ public class RoutineRepository {
                              String conditionMeasure, Operator conditionOperator, BigDecimal conditionThreshold,
                              boolean enabled, OffsetDateTime nextRunAt, OffsetDateTime lastRunAt, RunStatus lastStatus,
                              BigDecimal lastValue, int consecutiveFailures, OffsetDateTime createdAt,
-                             OffsetDateTime updatedAt) {
+                             OffsetDateTime updatedAt, boolean emailEnabled) {
 
         public ZoneId zone() {
             return ZoneId.of(timezone);
@@ -45,14 +45,19 @@ public class RoutineRepository {
     /** The fields a request sets. */
     public record Definition(String name, long reportId, Frequency frequency, LocalTime runAt, DayOfWeek dayOfWeek,
                              String timezone, String conditionMeasure, Operator conditionOperator,
-                             BigDecimal conditionThreshold, boolean enabled) {
+                             BigDecimal conditionThreshold, boolean enabled, boolean email,
+                             List<Long> recipientIds) {
+    }
+
+    /** An alert email recipient, with their condition value at the last check (change conditions). */
+    public record RecipientRow(long userId, String username, String displayName, BigDecimal lastValue) {
     }
 
     private static final String SELECT = """
             select x.id, x.owner_id, x.report_id, r.name as report_name, r.workspace_id, x.name, x.frequency, x.run_at,
                    x.day_of_week, x.timezone, x.condition_measure, x.condition_operator, x.condition_threshold,
                    x.enabled, x.next_run_at, x.last_run_at, x.last_status, x.last_value, x.consecutive_failures,
-                   x.created_at, x.updated_at
+                   x.created_at, x.updated_at, x.email_enabled
             from routine x join bi_report r on r.id = x.report_id
             """;
 
@@ -76,15 +81,17 @@ public class RoutineRepository {
     }
 
     public long insert(long ownerId, Definition d, OffsetDateTime nextRunAt) {
-        return jdbc.sql("""
+        long id = jdbc.sql("""
                         insert into routine (owner_id, report_id, name, frequency, run_at, day_of_week, timezone,
                                              condition_measure, condition_operator, condition_threshold, enabled,
-                                             next_run_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id""")
+                                             next_run_at, email_enabled)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id""")
                 .params(ownerId, d.reportId(), d.name(), d.frequency().name(), d.runAt(), name(d.dayOfWeek()),
                         d.timezone(), d.conditionMeasure(), name(d.conditionOperator()), d.conditionThreshold(),
-                        d.enabled(), nextRunAt)
+                        d.enabled(), nextRunAt, d.email())
                 .query(Long.class).single();
+        replaceRecipients(id, d.recipientIds());
+        return id;
     }
 
     /** Replaces the definition; a changed condition forgets the last value, re-enabling forgets failures. */
@@ -96,11 +103,47 @@ public class RoutineRepository {
                                                  else last_value end,
                                condition_measure = ?, condition_operator = ?, condition_threshold = ?,
                                consecutive_failures = case when ? and not enabled then 0 else consecutive_failures end,
-                               enabled = ?, next_run_at = ?, updated_at = now()
+                               enabled = ?, next_run_at = ?, email_enabled = ?, updated_at = now()
                         where id = ?""")
                 .params(d.reportId(), d.name(), d.frequency().name(), d.runAt(), name(d.dayOfWeek()), d.timezone(),
                         d.conditionMeasure(), d.reportId(), d.conditionMeasure(), name(d.conditionOperator()),
-                        d.conditionThreshold(), d.enabled(), d.enabled(), nextRunAt, id)
+                        d.conditionThreshold(), d.enabled(), d.enabled(), nextRunAt, d.email(), id)
+                .update();
+        replaceRecipients(id, d.recipientIds());
+    }
+
+    /** Replaces the alert email recipients; those kept keep their last value. */
+    private void replaceRecipients(long id, List<Long> userIds) {
+        List<Long> ids = userIds == null ? List.of() : userIds;
+        if (ids.isEmpty()) {
+            jdbc.sql("delete from routine_recipient where routine_id = ?").param(id).update();
+            return;
+        }
+        jdbc.sql("delete from routine_recipient where routine_id = :id and user_id not in (:users)")
+                .param("id", id).param("users", ids).update();
+        for (long userId : ids) {
+            jdbc.sql("insert into routine_recipient (routine_id, user_id) values (?, ?) on conflict do nothing")
+                    .params(id, userId).update();
+        }
+    }
+
+    public List<RecipientRow> recipients(long routineId) {
+        return jdbc.sql("""
+                        select u.id, u.username, u.display_name, x.last_value from routine_recipient x
+                        join app_user u on u.id = x.user_id where x.routine_id = ? order by lower(u.username)""")
+                .param(routineId)
+                .query((rs, i) -> new RecipientRow(rs.getLong("id"), rs.getString("username"),
+                        rs.getString("display_name"), rs.getBigDecimal("last_value")))
+                .list();
+    }
+
+    public void recipientValue(long routineId, long userId, BigDecimal value) {
+        jdbc.sql("update routine_recipient set last_value = ? where routine_id = ? and user_id = ?")
+                .params(value, routineId, userId).update();
+    }
+
+    public void emailOutcome(long runId, int sent, String note) {
+        jdbc.sql("update routine_run set emails_sent = ?, email_note = ? where id = ?").params(sent, note, runId)
                 .update();
     }
 
@@ -168,14 +211,16 @@ public class RoutineRepository {
     }
 
     private static final String RUN_SELECT = """
-            select id, routine_id, run_trigger, started_at, status, row_count, millis, condition_met, value, error
+            select id, routine_id, run_trigger, started_at, status, row_count, millis, condition_met, value, error,
+                   emails_sent, email_note
             from routine_run""";
 
     private static RunView run(ResultSet rs) throws SQLException {
         return new RunView(rs.getLong("id"), rs.getLong("routine_id"), Trigger.valueOf(rs.getString("run_trigger")),
                 rs.getObject("started_at", OffsetDateTime.class), RunStatus.valueOf(rs.getString("status")),
                 rs.getObject("row_count", Integer.class), rs.getObject("millis", Long.class),
-                rs.getObject("condition_met", Boolean.class), rs.getBigDecimal("value"), rs.getString("error"));
+                rs.getObject("condition_met", Boolean.class), rs.getBigDecimal("value"), rs.getString("error"),
+                rs.getObject("emails_sent", Integer.class), rs.getString("email_note"));
     }
 
     private static RoutineRow row(ResultSet rs) throws SQLException {
@@ -191,7 +236,7 @@ public class RoutineRepository {
                 rs.getObject("next_run_at", OffsetDateTime.class), rs.getObject("last_run_at", OffsetDateTime.class),
                 status == null ? null : RunStatus.valueOf(status), rs.getBigDecimal("last_value"),
                 rs.getInt("consecutive_failures"), rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("updated_at", OffsetDateTime.class));
+                rs.getObject("updated_at", OffsetDateTime.class), rs.getBoolean("email_enabled"));
     }
 
     private static String name(Enum<?> value) {

@@ -1,0 +1,239 @@
+<div class="eb-page">
+  <eb-page-header title="Create a dashboard with AI" subtitle="Describe the dashboard you need, review the planned charts, then let the AI build them.">
+    <a actions routerLink="/dashboards" class="eb-btn eb-btn--ghost"><eb-icon name="arrow-left" [size]="14" /> Dashboards</a>
+  </eb-page-header>
+
+  <ol class="steps" aria-label="Steps">
+    <li [class.is-current]="step() === 'request'" [attr.aria-current]="step() === 'request' ? 'step' : null">1. Describe</li>
+    <li [class.is-current]="step() === 'plan'" [attr.aria-current]="step() === 'plan' ? 'step' : null">2. Review the plan</li>
+    <li [class.is-current]="step() === 'build'" [attr.aria-current]="step() === 'build' ? 'step' : null">3. Build</li>
+  </ol>
+
+  @if (error()) {
+    <div class="eb-banner eb-banner--danger" role="alert" data-test="dai-error">
+      <eb-icon name="alert" />
+      <div class="eb-banner__body">{{ error() }}</div>
+    </div>
+  }
+
+  @switch (step()) {
+    @case ('request') {
+      @if (workspaces.error()) {
+        <eb-error-state [error]="workspaces.error()" title="Could not load your workspaces" (retry)="workspaces.reload()" />
+      } @else if (!workspaces.value()) {
+        <div class="eb-card"><div class="eb-card__body"><eb-skeleton [rows]="4" /></div></div>
+      } @else if (!editable().length) {
+        <eb-empty-state icon="dashboard" title="No workspace to build in" message="Building a dashboard needs edit rights (contributor or admin) in a workspace." />
+      } @else {
+        <form class="eb-card" (submit)="$event.preventDefault(); makePlan()" data-test="dai-request">
+          <div class="eb-card__body eb-stack">
+            <div class="eb-field">
+              <label for="dai-workspace" class="eb-field__label">Workspace</label>
+              <select id="dai-workspace" class="eb-select" (change)="chooseWorkspace($any($event.target).value)">
+                @for (w of editable(); track w.id) {
+                  <option [value]="w.id" [selected]="w.id === workspaceId()">{{ w.name }}</option>
+                }
+              </select>
+            </div>
+            <div class="eb-field">
+              <label for="dai-request" class="eb-field__label">What should the dashboard show?</label>
+              <textarea
+                id="dai-request"
+                class="eb-textarea"
+                rows="4"
+                [attr.maxlength]="maxRequest"
+                placeholder="e.g. A sales overview for managers: revenue and orders this year, revenue by month and by region, top customers"
+                [value]="request()"
+                (input)="request.set($any($event.target).value)"
+              ></textarea>
+              <span class="eb-field__hint">The AI plans 4 to 8 charts from the datasets and tables you can use. Nothing is saved until you build.</span>
+            </div>
+          </div>
+          <div class="eb-card__footer">
+            <button type="submit" class="eb-btn eb-btn--primary" data-test="dai-plan" [disabled]="!request().trim() || workspaceId() === null || planning()">
+              @if (planning()) {
+                <eb-spinner [size]="12" /> Planning…
+              } @else {
+                <eb-icon name="sparkles" [size]="14" /> Plan dashboard
+              }
+            </button>
+          </div>
+        </form>
+      }
+      @if (recent().length) {
+        <section class="eb-card recent" aria-labelledby="dai-recent-heading" data-test="dai-recent">
+          <div class="eb-card__header">
+            <eb-icon name="history" />
+            <h2 id="dai-recent-heading">Your builds</h2>
+          </div>
+          <ul class="recent__list">
+            @for (r of recent(); track r.id) {
+              <li class="recent__item" data-test="dai-recent-item">
+                <div class="recent__text">
+                  <span class="recent__name">{{ r.name }}</span>
+                  <span class="eb-subtle">{{ r.processed }} of {{ r.total }} charts · started {{ r.startedAt | ebAgo }}</span>
+                </div>
+                <eb-status-pill [status]="r.status" />
+                @if (r.status === 'RUNNING') {
+                  <button type="button" class="eb-btn eb-btn--sm" (click)="open(r.id)">View progress</button>
+                } @else if (r.dashboardId) {
+                  <a class="eb-btn eb-btn--sm" [routerLink]="['/dashboards', r.dashboardId]">Open dashboard</a>
+                } @else {
+                  <button type="button" class="eb-btn eb-btn--sm" (click)="open(r.id)">See details</button>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    }
+
+    @case ('plan') {
+      <form class="eb-card" (submit)="$event.preventDefault(); startBuild()" data-test="dai-plan-editor">
+        <div class="eb-card__body eb-stack">
+          @for (w of warnings(); track $index) {
+            <div class="eb-banner eb-banner--warning"><eb-icon name="info" /><div class="eb-banner__body">{{ w }}</div></div>
+          }
+          <div class="eb-field">
+            <label for="dai-name" class="eb-field__label">Dashboard name</label>
+            <input id="dai-name" class="eb-input" maxlength="200" [value]="name()" (input)="name.set($any($event.target).value)" />
+          </div>
+          <div class="eb-field">
+            <label for="dai-description" class="eb-field__label">Description</label>
+            <textarea id="dai-description" class="eb-textarea" rows="2" maxlength="2000" [value]="description()" (input)="description.set($any($event.target).value)"></textarea>
+          </div>
+
+          <h2 class="charts-title">Charts ({{ charts().length }})</h2>
+          <ol class="charts" aria-label="Planned charts">
+            @for (c of charts(); track $index; let i = $index; let first = $first; let last = $last) {
+              <li class="chart" data-test="dai-chart">
+                <span class="chart__no" aria-hidden="true">{{ i + 1 }}</span>
+                <div class="chart__fields">
+                  <label [for]="'dai-q-' + i" class="eb-visually-hidden">Question for chart {{ i + 1 }}</label>
+                  <input [id]="'dai-q-' + i" class="eb-input" maxlength="1000" placeholder="A question about your data" [value]="c.question" (input)="setQuestion(i, $any($event.target).value)" />
+                  <label [for]="'dai-v-' + i" class="eb-visually-hidden">Visual for chart {{ i + 1 }}</label>
+                  <select [id]="'dai-v-' + i" class="eb-select" (change)="setVisual(i, $any($event.target).value)">
+                    @for (v of visualTypes; track v) {
+                      <option [value]="v" [selected]="v === c.visual">{{ visualLabels[v] }}</option>
+                    }
+                  </select>
+                  <label [for]="'dai-s-' + i" class="eb-visually-hidden">Size of chart {{ i + 1 }}</label>
+                  <select [id]="'dai-s-' + i" class="eb-select" (change)="setSize(i, $any($event.target).value)">
+                    @for (s of sizes; track s) {
+                      <option [value]="s" [selected]="s === c.size">{{ sizeLabels[s] }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="chart__tools">
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--icon eb-btn--ghost" [disabled]="first" (click)="move(i, -1)" [attr.aria-label]="'Move chart ' + (i + 1) + ' up'"><eb-icon name="chevron-up" [size]="14" /></button>
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--icon eb-btn--ghost" [disabled]="last" (click)="move(i, 1)" [attr.aria-label]="'Move chart ' + (i + 1) + ' down'"><eb-icon name="chevron-down" [size]="14" /></button>
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--icon eb-btn--danger-ghost" (click)="remove(i)" [attr.aria-label]="'Remove chart ' + (i + 1)"><eb-icon name="trash" [size]="14" /></button>
+                </div>
+              </li>
+            }
+          </ol>
+          @if (!charts().length) {
+            <p class="eb-subtle">Add at least one chart to build the dashboard.</p>
+          }
+          <div>
+            <button type="button" class="eb-btn eb-btn--sm" data-test="dai-add" [disabled]="charts().length >= maxCharts()" (click)="addChart()">
+              <eb-icon name="plus" [size]="14" /> Add a chart
+            </button>
+          </div>
+        </div>
+        <div class="eb-card__footer">
+          <button type="button" class="eb-btn eb-btn--ghost" data-test="dai-back" (click)="backToRequest()"><eb-icon name="arrow-left" [size]="14" /> Back</button>
+          <span class="eb-spacer"></span>
+          <button type="submit" class="eb-btn eb-btn--primary" data-test="dai-build" [disabled]="!canBuild()">
+            @if (starting()) {
+              <eb-spinner [size]="12" /> Starting…
+            } @else {
+              <eb-icon name="sparkles" [size]="14" /> Build dashboard
+            }
+          </button>
+        </div>
+      </form>
+    }
+
+    @case ('build') {
+      @if (build(); as b) {
+        <section class="eb-card" aria-labelledby="dai-build-heading" data-test="dai-progress">
+          <div class="eb-card__header">
+            <eb-icon name="dashboard" />
+            <h2 id="dai-build-heading">{{ b.name }}</h2>
+            <span class="eb-spacer"></span>
+            <eb-status-pill [status]="b.status" />
+          </div>
+          <div class="eb-card__body eb-stack">
+            <div
+              class="bar"
+              role="progressbar"
+              aria-label="Build progress"
+              [attr.aria-valuenow]="b.processed"
+              aria-valuemin="0"
+              [attr.aria-valuemax]="b.total"
+              [attr.aria-valuetext]="b.processed + ' of ' + b.total + ' charts'"
+            >
+              <span class="bar__fill" [style.width.%]="percent()"></span>
+            </div>
+            <p class="eb-subtle eb-num" aria-live="polite">
+              {{ b.processed }} of {{ b.total }} charts processed · {{ done(b) }} on the dashboard · {{ b.tokensUsed | ebCount }} tokens
+              @if (b.tokenBudget) {
+                of {{ b.tokenBudget | ebCount }}
+              }
+            </p>
+            @if (stopReason(b); as reason) {
+              <p class="eb-subtle" data-test="dai-stop">{{ reason }}</p>
+            }
+
+            <ol class="progress" aria-label="Charts">
+              @for (c of b.charts; track c.ordinal) {
+                <li class="progress__item" data-test="dai-build-chart">
+                  <eb-status-pill [status]="c.status" />
+                  <div class="progress__text">
+                    <div class="progress__question">{{ c.title || c.question }}</div>
+                    @if (c.reason) {
+                      <div class="eb-subtle progress__reason">{{ c.reason }}</div>
+                    }
+                    @if (c.reportId) {
+                      <a class="eb-subtle" [routerLink]="['/reports', c.reportId]">{{ c.reportName }}</a>
+                      @if (c.datasetOutcome === 'CREATED') {
+                        <span class="eb-subtle"> · new dataset {{ c.datasetName }}</span>
+                      } @else if (c.datasetOutcome === 'REUSED') {
+                        <span class="eb-subtle"> · shared dataset {{ c.datasetName }}</span>
+                      } @else if (c.datasetOutcome === 'EXTENDED') {
+                        <span class="eb-subtle" data-test="dai-extended"> · added to the shared dataset {{ c.datasetName }}</span>
+                      } @else if (c.datasetOutcome === 'EXISTING') {
+                        <span class="eb-subtle"> · dataset {{ c.datasetName }}</span>
+                      }
+                    }
+                  </div>
+                  @if (canRetry(c)) {
+                    <button type="button" class="eb-btn eb-btn--sm" data-test="dai-retry" [disabled]="retrying() !== null" (click)="retry(c)">
+                      <eb-icon name="refresh" [size]="13" /> {{ retrying() === c.ordinal ? 'Retrying…' : 'Retry' }}
+                    </button>
+                  }
+                </li>
+              }
+            </ol>
+          </div>
+          <div class="eb-card__footer">
+            @if (running()) {
+              <button type="button" class="eb-btn eb-btn--danger-ghost" data-test="dai-cancel" [disabled]="cancelling()" (click)="cancel()">
+                {{ cancelling() ? 'Cancelling…' : 'Cancel build' }}
+              </button>
+            } @else {
+              <button type="button" class="eb-btn eb-btn--ghost" data-test="dai-again" (click)="startOver()">Build another</button>
+            }
+            <span class="eb-spacer"></span>
+            @if (b.dashboardId) {
+              <a class="eb-btn eb-btn--primary" data-test="dai-open" [routerLink]="['/dashboards', b.dashboardId]"><eb-icon name="dashboard" [size]="14" /> Open dashboard</a>
+            }
+          </div>
+        </section>
+      } @else {
+        <div class="eb-card"><div class="eb-card__body"><eb-skeleton [rows]="5" /></div></div>
+      }
+    }
+  }
+</div>

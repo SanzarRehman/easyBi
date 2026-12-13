@@ -1,0 +1,130 @@
+.pickers {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--eb-space-2);
+  flex-wrap: wrap;
+}
+
+.picker {
+  min-width: 200px;
+  margin: 0;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-6);
+  flex-wrap: wrap;
+  padding: var(--eb-space-4) var(--eb-space-5);
+  margin-bottom: var(--eb-space-5);
+  background: var(--eb-brand-gradient-soft);
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-2);
+    flex-wrap: wrap;
+    margin: 0;
+    font-size: var(--eb-fs-lg);
+  }
+
+  p {
+    margin: 2px 0 0;
+  }
+
+  &__main {
+    flex: 1;
+    min-width: 260px;
+  }
+
+  &__side {
+    display: flex;
+    align-items: center;
+    gap: var(--eb-space-5);
+  }
+}
+
+.sep {
+  color: var(--eb-text-3);
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-3);
+  margin-top: var(--eb-space-3);
+  font-size: var(--eb-fs-sm);
+
+  &__bar {
+    flex: 0 1 360px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--eb-surface-3);
+    overflow: hidden;
+
+    span {
+      display: block;
+      height: 100%;
+      background: var(--eb-accent);
+      transition: width var(--eb-duration) var(--eb-ease);
+
+      &.full {
+        background: var(--eb-success);
+      }
+    }
+  }
+}
+
+.score {
+  display: grid;
+  justify-items: center;
+
+  &__value {
+    font-size: var(--eb-fs-2xl);
+    font-weight: var(--eb-fw-bold);
+    line-height: 1;
+  }
+
+  &__label {
+    color: var(--eb-text-3);
+    font-size: var(--eb-fs-xs);
+  }
+}
+
+.next {
+  display: grid;
+  gap: 2px;
+}
+
+.empty {
+  margin: 0 0 var(--eb-space-4);
+}
+
+.flow {
+  display: grid;
+  gap: var(--eb-space-3);
+  max-width: 980px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    position: relative;
+  }
+
+  // The line joining the step markers.
+  > li:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 15px;
+    top: 34px;
+    bottom: calc(-1 * var(--eb-space-3));
+    width: 2px;
+    background: var(--eb-border);
+  }
+}
+
+.footnote {
+  margin-top: var(--eb-space-5);
+  font-size: var(--eb-fs-sm);
+}

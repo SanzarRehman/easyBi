@@ -53,6 +53,13 @@ The API key is never logged, never returned by any endpoint and never put in a U
 | `easybi.ai.ask.repair-rounds` | `EASYBI_AI_ASK_REPAIR_ROUNDS` | `2` | Times the model may fix an answer EasyBi could not use. |
 | `easybi.ai.ask.selection-tables` | `EASYBI_AI_ASK_SELECTION_TABLES` | `40` | Tables in the compact list of the first step (name and a one-line description; at most 80). |
 | `easybi.ai.ask.max-chosen-tables` | `EASYBI_AI_ASK_MAX_CHOSEN_TABLES` | `8` | Tables the model may pick from that list. |
+| `easybi.ai.dashboard.min-charts` | `EASYBI_AI_DASHBOARD_MIN_CHARTS` | `4` | Charts a dashboard plan has at least (the planner is asked for this many; fewer go back to the model). |
+| `easybi.ai.dashboard.max-charts` | `EASYBI_AI_DASHBOARD_MAX_CHARTS` | `8` | Charts a plan and a build may have at most (1 to 12). |
+| `easybi.ai.dashboard.token-budget` | `EASYBI_AI_DASHBOARD_TOKEN_BUDGET` | `400000` | Tokens (prompt and answer, every model call) one dashboard build may use; `0` for no limit. Checked before each chart. |
+| `easybi.ai.dashboard.max-seconds` | `EASYBI_AI_DASHBOARD_MAX_SECONDS` | `900` | Wall-clock time one build may take (30 to 3600); checked before each chart. |
+| `easybi.ai.dashboard.rate-limit-wait-seconds` | `EASYBI_AI_DASHBOARD_RATE_LIMIT_WAIT_SECONDS` | `90` | How long a chart waits for the user's AI rate limit before it fails. |
+| `easybi.ai.dashboard.max-context-tables` | `EASYBI_AI_DASHBOARD_MAX_CONTEXT_TABLES` | `12` | Catalog tables named to the planner (name and one line; builders only). |
+| `easybi.ai.dashboard.max-context-datasets` | `EASYBI_AI_DASHBOARD_MAX_CONTEXT_DATASETS` | `6` | Datasets named to the planner (name, description, up to 20 field labels). |
 
 Provider presets (any of them can be overridden by the properties above):
 
@@ -268,6 +275,101 @@ How the proposal is made (the model never writes SQL and never gives joins):
 If the table pick cannot be read (no JSON, or no `tableIds`), Ask falls back to the earlier behaviour: the best
 `max-candidate-tables` tables by search, offered with their foreign keys, and a warning says so. Each step is one AI
 request audited as `AI_REQUEST` (the pick with `step: tableSelection`).
+
+### Saving an answer in one step
+
+`POST /api/ai/ask/save` (201) saves an Ask answer as a report, creating its proposed dataset first when it has one,
+in one transaction (if the report cannot be saved, the dataset is not kept either):
+
+```json
+{"workspaceId": 3, "proposedDataset": { ...as returned by Ask... }, "datasetName": "Orders by status",
+ "conversationId": 12, "reportName": "Revenue by status", "description": null,
+ "visual": {"type": "BAR", "options": {...}}, "query": { ...as returned by Ask... }, "note": null}
+```
+
+- Send exactly one of `datasetId` (the answer uses an existing dataset) and `proposedDataset`; `datasetName`
+  replaces the proposal's name (blank keeps it). `query.datasetId` is ignored; the saved report points at the
+  dataset. `note` defaults to "Created from an AI answer".
+- Rights are those of saving the two one after the other: workspace CONTRIBUTOR or ADMIN (else 403, and 404 for
+  non-members), and for a proposed dataset a role that may build datasets (else 403). The dataset goes through
+  `DatasetService.create` (resolver, as the caller) and is saved as a **draft**, so the publish guard applies when it
+  is published; the report goes through `ReportService.create` (query validation). A name already taken is 409.
+- **Reuse:** a dataset created this way is remembered (table `ai_saved_dataset`) with the scope it was saved in and
+  the saving user: `conversation:<id>` when `conversationId` is given, `panel` for the side panel, `build:<id>` for a
+  dashboard build. A later proposal in the same scope by the same user reuses a remembered dataset when it is still
+  readable and in the workspace, has the same join tree (base table, and each join's parent table, table, join type
+  and columns, aliases aside), has every proposed field under the same name from the same table and column with the
+  same role, and the query still validates on it. Otherwise a new dataset is created.
+- Answer: `{"reportId", "reportName", "datasetId", "datasetName", "dataset": "EXISTING" | "CREATED" | "REUSED"}`.
+  Audited as `AI_ANSWER_SAVED` (report id; workspace, dataset id, outcome and scope), besides the usual
+  `DATASET_CREATED` and `REPORT_CREATED`.
+
+### Dashboards from one request
+
+A user describes a dashboard ("Finance overview for closed work orders by state and month"); EasyBI plans it, the
+user reviews the plan, and a background job builds it. Endpoints (workspace CONTRIBUTOR or ADMIN, as creating reports
+and dashboards; viewers get 403):
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/ai/dashboards/plan` `{workspaceId, request}` | One AI call (interactive channel, rate-limited like Ask, repair rounds as Ask). Returns `{title, description, charts: [{question, visual, size}], warnings, repairRounds}`. Nothing is saved. |
+| `POST /api/ai/dashboards/builds` `{workspaceId, name, description, request, charts}` | Starts the build of the reviewed plan (202). One build per user at a time (409). |
+| `GET /api/ai/dashboards/builds/{id}` | The build and its charts, for polling. Only the user who started it (else 404). |
+| `POST /api/ai/dashboards/builds/{id}/cancel` | Stops the build before its next chart (409 when it is not running). |
+| `POST /api/ai/dashboards/builds/{id}/charts/{ordinal}/retry` | Builds one chart that failed, was skipped or cancelled again (202) and adds it below the dashboard (a new version), or creates the dashboard if there is none. |
+
+**Plan.** The prompt (`dashboard-plan-3`, recorded as `promptVersion` on the `AI_REQUEST` audit event) asks for a
+title, a one-sentence description and `min-charts` to `max-charts` charts, each a short, self-contained business
+question for Ask, a visual (KPI for headline numbers, LINE or AREA for trends, BAR or COLUMN for comparisons,
+STACKED_BAR, PIE or DONUT for shares, TABLE for lists, MATRIX for a cross-tab by two groupings; and only when the
+request asks for them, GAUGE for one number against a target or maximum, FUNNEL for process stages, TREEMAP for parts
+of a whole, WATERFALL for changes adding up to a total, HEATMAP for a measure by two groupings, MAP for a measure by
+country or by latitude and longitude) and a size (SMALL, MEDIUM, LARGE). Everyday names are understood ("KPI card",
+"doughnut", "pivot table", "cross-tab", "dial", "tree map", "heat map", "choropleth", "world map", "bubble map" and so
+on). Its answer schema:
+
+```json
+{"title": "string", "description": "string",
+ "charts": [{"question": "string",
+             "visual": "TABLE|BAR|COLUMN|LINE|AREA|PIE|DONUT|KPI|STACKED_BAR|SCATTER|COMBO|MATRIX|GAUGE|FUNNEL|TREEMAP|WATERFALL|HEATMAP|MAP",
+             "size": "SMALL|MEDIUM|LARGE"}]}
+```
+
+It is grounded with what Ask retrieves for the request, kept small, in data blocks: `datasets` (the matching
+datasets the caller may read: name, description, up to 20 visible field labels), `tables` (catalog tables by
+keyword and embedding retrieval: `schema.table` and one line; only for callers who may build datasets) and
+`metrics` (approved glossary METRIC terms named in the request or defined over a retrieved table: name and
+definition). Checks: a title; blank and repeated questions are dropped; fewer than `min-charts` usable charts go back
+to the model; more than `max-charts` are cut (warning); an unknown visual becomes BAR and an unknown size MEDIUM
+(warning).
+
+**Build.** Each chart is one Ask question, asked as the user with the same retrieval, agent (or single pass, as
+`easybi.ai.agent.enabled` says), security, examples and repair rounds as the interactive Ask. Before each chart the
+job checks cancel, the token budget and the time limit, then waits for the user's AI rate limit (up to
+`rate-limit-wait-seconds`). The answer is saved with the one-step save in the scope `build:<id>`, with free names
+("Name (2)" when taken). Once the first chart's dataset is saved, later questions usually find it, because Ask
+offers existing datasets first; a proposal of the same dataset is reused. The report's visual is the planned one when
+the query fits it (KPI: one measure and no dimension; PIE/DONUT: one of each; bar-like and line charts: one or two
+dimensions; SCATTER: two measures; COMBO: one dimension; MATRIX: one to six dimensions and one to ten measures;
+GAUGE: no dimension and one to three measures; FUNNEL and WATERFALL: one dimension and one measure; TREEMAP: one or
+two dimensions and one measure; HEATMAP: two dimensions and one measure; MAP: one to three dimensions and one
+measure), else the answer's, else TABLE; options are the web app's version 1 shape with the title on (wells are derived from
+the query). Tables and matrices are laid out full width below the charts.
+
+Chart outcomes: `DONE` (with report and dataset), `FAILED` with the reason (Ask had no answer, needs a choice
+between join paths, the provider failed, the answer could not be saved, the rate limit), `SKIPPED` (budget, time limit
+or a provider configuration error stopped the build; `stopReason` TOKEN_BUDGET, TIME_LIMIT or PROVIDER_ERROR) and
+`CANCELLED`. The dashboard is created with the charts that worked; build status `SUCCEEDED` (every chart), `PARTIAL`,
+`FAILED` (no chart worked, no dashboard) or `CANCELLED` (charts finished before the cancel are kept on the dashboard).
+A restart marks running builds `FAILED`. Tables `ai_dashboard_build` and `ai_dashboard_build_chart` (Flyway V37) keep
+builds, with the tokens and time each chart used. Audit events: `AI_DASHBOARD_BUILD_STARTED`, `_FINISHED` (status,
+charts built, dashboard, stop reason, tokens), `_CANCELLED` and `_RETRY`, plus every `AI_REQUEST`, `REPORT_CREATED`,
+`DATASET_CREATED` and `DASHBOARD_CREATED`.
+
+**Layout** (12-column grid): KPI tiles first, up to four to a row sharing it equally (12, 6, 4 or 3 wide, 3 rows
+high); then the charts in two columns (6 wide, 6 high) in plan order, a LARGE chart on a full row (7 high) and a chart
+left alone in its row widened to the full row; tables last, each a full row, 8 high. A retried chart goes below the
+existing tiles.
 
 ### Ask prompt and query schema (`ask-2`)
 
@@ -497,7 +599,9 @@ only, never expressions:
   notice"); a `NULL` start never matches. `childEndColumn` is required for `BETWEEN` and refused otherwise.
 - Both sides must be numbers, or dates and timestamps (`400` otherwise). At most 5 conditions per join.
 - Range joins are `INNER` or `LEFT`, always `MANUAL`. Their cardinality defaults to `MANY_TO_ONE`, but EasyBI treats
-  it as unknown: a SUM, AVG or COUNT on either side of a range or CROSS join gets the fan-out warning.
+  it as unknown: a SUM, AVG or COUNT on either side of a range or CROSS join gets the fan-out warning (unless the
+  join is there only for another measure: see
+  [Measures from several one-to-many tables](#measures-from-several-one-to-many-tables-multi-fact)).
 
 Every column a join compares (key columns, range columns, both ends of `BETWEEN`) goes through the column policy
 check: a hidden or masked one makes queries that need the join fail with `403 JOIN_KEY_RESTRICTED`. Range and CROSS
@@ -626,7 +730,7 @@ format. Every part added after the first version is optional, so older definitio
 - `sort`, `having` and `topN` name result columns, or plain fields.
 
 **Limits:** at most 50 dimensions and measures, 100 filters, 10 sort keys, 50 ad hoc calculated fields, 20 HAVING
-conditions, top N of at most 1,000, and a row limit from 1 to 10,000 (500 by default).
+conditions, top N of at most 1,000, 12 total groupings, and a row limit from 1 to 10,000 (500 by default).
 
 ### Measure modifiers
 
@@ -686,6 +790,79 @@ function over the grouped result, so row security has already been applied to ev
   - The dimension column becomes text.
   - Sums and counts add up, MIN and MAX keep their meaning, and other measures are NULL (with a warning).
   - Others always sorts last.
+
+### Totals and subtotals (matrix and table totals)
+
+`totals` asks for the measures at coarser groupings besides the rows, for the subtotals and grand totals of a
+matrix or a table's total row:
+
+```json
+"totals": {"groupings": [[], ["order_date__year"], ["region"], ["region", "order_date__year"]]}
+```
+
+- Each grouping lists dimensions of the query, by result column name (`order_date__year`) or field name; `[]` is
+  the grand total. At most 12 groupings; an unknown name or too many is a 400 (`NOT_A_DIMENSION` or
+  `TOO_MANY_TOTALS`, path `totals.groupings[i]`). Repeated groupings run once, and the grouping of every dimension
+  is the rows themselves.
+- Every grouping is **the same query at a coarser level**, run through the same secured path as the rows (filters,
+  extra and cross-filters, drills, row and column security, query history and audit; one `QUERY_EXECUTED` each). The
+  database aggregates each level itself, so totals of averages, distinct counts, ratios and calculated aggregates
+  are right: the web app never sums rows.
+- Modifiers at a coarser level: a percent of total keeps only the partitions still grouped by (the grand total is
+  1); a running total along a dimension that is folded away is the plain total; ranks, moving averages and period
+  comparisons without their dimension are null.
+- HAVING, top N and sort are not applied to totals. When the query has HAVING or top N, the result warns that totals
+  include the groups they leave out.
+- The result gets `totals: [{groupedBy: [result column names], rows, truncated}]`. Rows have the main result's
+  layout (one cell per column), with null for the dimensions not grouped by and for measures without a value at
+  that level. A grouping that fails leaves a warning instead of failing the rows. Without `totals` nothing changes:
+  every other visual runs one query.
+- `visual.type` is one of TABLE, BAR, COLUMN, LINE, AREA, PIE, DONUT, KPI, STACKED_BAR, SCATTER, COMBO, MATRIX,
+  GAUGE, FUNNEL, TREEMAP, WATERFALL, HEATMAP and MAP (`ReportApi.VisualType`; the newer ones and reference lines,
+  trend lines and forecasts are drawn by the web app from the same query result, see `frontend/README.md`; nothing
+  new is computed on the server).
+- `visual.type` `MATRIX` is a pivot table. The web app always sends its groupings (`matrixGroupings` in
+  `shared/charts/matrix/matrix-totals.ts`, the same rule as `Subtotals.matrixGroupings`): the grand total and the
+  column totals (when on), the row totals across the columns, then each row level's subtotals with and without the
+  columns. A MATRIX report saved without `totals` (by the AI or the API) gets these defaults when it runs, with every
+  dimension but the last as rows and the last as columns. A TABLE with "Total row" on sends `[[]]`.
+
+### Measures from several one-to-many tables (multi-fact)
+
+A dataset can join two tables one-to-many to the same parent, for example `receivable` and `payable` below
+`work_order`. Joined in one statement, every receivable row of a work order would repeat once per payable row and
+the other way round, so both sums would be too high (the "chasm trap"). The same happens to a measure on the parent
+next to a measure on a child.
+
+- When a measure would be repeated **because another measure's table is joined** (and the dimensions' tables do not
+  repeat it), the query is compiled as one
+  aggregate per group of measures (a branch). Each branch joins only the tables its measures, the dimensions and the
+  filters need, with every table's row policy and column rules applied as usual.
+- The branches are stacked with `UNION ALL` and grouped by the dimensions. NULL dimension values match, and a value
+  that only one branch has still shows, with NULL for the other measures (0 for counts).
+- HAVING, top N and Others, modifiers (including the look-back of period comparisons), sort and limit all run on the
+  combined rows. A calculated aggregate formula that mixes branches, such as `SUM([receivable]) - SUM([payable])`,
+  is computed from its parts after they are combined.
+- Each measure gets the value a query of its own would give, without repeated rows. So an inner-joined table that
+  only another measure uses does not restrict it.
+- An aggregate is checked against the tables of its own branch: if a dimension or a filter that must be joined still
+  repeats it, it keeps the fan-out warning.
+- Filters:
+  - A filter on the dimensions' tables, or on a table a branch can join without repeating its rows, is applied
+    in that branch as usual.
+  - A filter on a table that would repeat a branch's rows (a column of another fact, or of a child of the measure's
+    table) restricts that branch through `EXISTS`, with the table's row policy applied. Payables are then summed
+    over the work orders that have a matching receivable, each payable once: the rows the join would keep, without
+    the repeats. Several filters on the same table are one `EXISTS`, so they must hold for the same row, as in a
+    join.
+  - `EXISTS` drops the rows that have no match. On an outer-joined table, a filter that keeps empty values (`NEQ`,
+    `NOT_IN`, `IS_NULL`, a masked column, any calculated field) would keep them in a join, so that table is joined
+    instead. The same goes for a filter that reads two tables the branch does not join. The measures such a join
+    repeats keep the fan-out warning.
+- Nothing changes for a query with one measure table, or whose measures only a dimension or a filter repeats (for
+  example a parent measure grouped or filtered by a child column, with no measure on the child): the SQL is the same
+  as before, with the fan-out warning.
+- A query that uses a FULL join stays one statement and gets a warning saying so.
 
 ### Calculated fields in a query
 
@@ -802,6 +979,71 @@ Every query, formula and dataset-formula error is a problem response with a mach
   - It is only for `PLATFORM_ADMIN`, `DATA_ADMIN` and `BI_DEVELOPER` (403 for anyone else).
   - Each call is audited as `QUERY_EXPLAINED`.
   - It runs nothing.
+
+### Drill, row details and cross-filters
+
+Interactions on reports and dashboards (Power BI style) reuse the report and dashboard run endpoints, so access
+checks, row and column security and query history work as for any run. Nothing here is saved.
+
+- **Drill on a date hierarchy.** `POST /api/reports/{id}/run` takes an optional
+  `"drill": {"field": "order_date", "timeGrain": "DAY"}`. The report's dimension on `field` must already have a time
+  grain; it is grouped by `timeGrain` instead, and sort, modifier (`along`, `partitionBy`) and top N references to
+  the old result column (`order_date__month`) follow to the new one (`order_date__day`). The period drilled into is
+  sent as ordinary `filters`, `GTE` its first day and `LT` the first day after it (right for dates and timestamps).
+  A field that is not a time-grained dimension of the report is a 400.
+- **Row details.** `POST /api/reports/{id}/details` with `{filters?, version?, limit?}` returns the rows behind a data
+  point: the distinct combinations of every dataset field the caller may see (at most 50; hidden fields are left
+  out, masked ones are shown masked), filtered by the report's own filters AND `filters` (the point's values and the
+  filters active where it was clicked; filters on fields the dataset lacks are skipped). `limit` defaults to, and is
+  capped at, 500; `truncated` says when more rows exist. Identical rows are returned once (the query engine has no
+  ungrouped mode, and a query with dimensions only gives distinct rows). Anyone who may run the report may call it,
+  so workspace viewers can use it on published reports even when the dataset is still a draft.
+- **Dashboard cross-filters and per-tile drills.** `POST /api/dashboards/{id}/run` also takes
+  `crossFilters: [{sourceTileId, filters: [Filter]}]` (selections made by clicking data points) and
+  `drills: [{tileId, field, timeGrain, filters}]`. A cross-filter's filters are AND-ed onto every report tile except
+  its source tile, each filter only where the tile's dataset has a field of that name (the rule dashboard filters
+  follow; other tiles skip it silently). A drill applies to its tile only, as the report `drill` above plus its
+  filters; a tile that cannot drill fails alone with a 400 tile error. At most 30 cross-filters and 30 drills with
+  20 conditions each; field names and operators are checked like dashboard filters (400 otherwise).
+
+### Hierarchies, drill-through and dashboard pages
+
+Migration `V41__hierarchies_and_dashboard_pages.sql` adds `bi_dataset.hierarchies` (jsonb, default `[]`) and the SQL
+function `bi_layout_tiles(layout)`, which lists the tiles of a dashboard layout of either shape (used by "dashboards
+using this report", tile counts and the graph projection). Stored layouts are not rewritten.
+
+- **Hierarchies on datasets.** `POST/PUT /api/datasets[/{id}]` and `/validate` take
+  `"hierarchies": [{"name": "Product", "levels": ["category", "subcategory", "product"]}]` (coarsest first). Rules
+  (400 otherwise): at most 20; a name of at most 60 characters, unique ignoring case; 2 to 6 levels, each a field or
+  calculated field of the dataset with role DIMENSION, none twice. Leaving `hierarchies` out of an update keeps the
+  stored ones; when an edit removes or changes a level's field, the hierarchy is dropped with a warning ("Hierarchy
+  'X' was removed: ..."). The dataset detail and the validation answer return `hierarchies`.
+- **Drill along a hierarchy.** The report `drill` (and a dashboard `drills[]` entry) is either
+  `{"field", "timeGrain"}` (date drill, above) or `{"field", "hierarchy", "level"}`: the report's dimension on `field`
+  (without a time grain) is grouped by `level` instead, which must be another level of the same hierarchy that the
+  query does not already group by; sort, modifier, top N and totals references follow. Any level may be the target,
+  so the client can drill several steps at once and back up. The values drilled into are ordinary `filters` (EQ, or
+  IS_NULL), checked and secured like any filter; a level hidden from the caller fails like any hidden field (403).
+  Exactly one of `timeGrain` and `hierarchy` + `level` is needed (400 "A drill needs a field and a time grain, or a
+  field, a hierarchy and a level"); an unknown hierarchy or a field that is not one of its levels is a 400.
+- **Drill-through targets.** A report becomes a target with the visual option
+  `"drillThrough": {"fields": ["customer_id", "status"], "keepAllFilters": true}` (1 to 10 distinct fields of its
+  dataset or calculated fields; `keepAllFilters` defaults to true; checked on save, 400 otherwise).
+  `GET /api/reports/{id}/drillthrough-targets?dashboardId=&version=` lists the targets a point of report `id` can
+  open: target reports of the same workspace (at most 100 looked at, sorted by name) whose latest or published
+  version the caller may read (unreadable ones are never listed), and whose drill-through fields exist, usable by
+  the caller (not hidden; calculated fields of kind ROW), in both the source's and the target's dataset (matched by
+  name). Each entry: `{reportId, name, description, datasetId, visualType, fields, keepAllFilters}`. With
+  `dashboardId` the source is checked through the dashboard (the report must be one of its tiles; 404 otherwise),
+  so share-only users of a dashboard still only see targets they may open themselves. The target is then opened
+  with ordinary run filters, which the server checks as always; public embeds have no drill-through.
+- **Dashboard pages.** `layout` is now `{"pages": [{"id", "name", "tiles": [...]}]}`. A layout saved before pages
+  (`{"tiles": [...]}`) is read everywhere as one page `{"id": "page-1", "name": "Page 1"}` (API, stored versions,
+  bundles, share and embed runs); a request may still send `{"tiles"}`. Rules (400 otherwise): 1 to 20 pages, ids
+  of `[A-Za-z0-9_-]`, 1 to 60 characters and unique, names 1 to 100 characters; tile ids unique across pages, at
+  most 100 tiles in all. `POST /api/dashboards/{id}/run` (and the share and public embed runs) take `pageId`
+  (default the first page; an unknown one is a 400) and run that page's tiles only. Dashboard filters apply to every
+  page; cross-filters and drills name tiles of the page run. Dashboards built with AI are saved as one page.
 
 ## Business glossary
 
@@ -1035,6 +1277,8 @@ records it in the caller's recents (the last 200 are kept).
 - `DAILY_BRIEFING`: at most one per user and day, listing that day's updates.
 - `KNOWLEDGE_CHANGE`: a metadata scan added, changed or removed tables in a schema in scope (stewards and
   admins only; see [Changes and preparing](#changes-and-preparing)).
+- `DELIVERY_FAILED`: a subscription or an alert email did not reach everyone (who was skipped and why), or a
+  subscription was paused after repeated failures (see [Export and email delivery](#export-and-email-delivery)).
 
 The same finding never makes a second item. With the assistant on, the body is a short AI narrative
 (`aiGenerated: true`); if it is off or fails, EasyBi writes the facts itself.
@@ -1061,6 +1305,236 @@ The same finding never makes a second item. With the assistant on, the body is a
 Due routines are claimed with `FOR UPDATE SKIP LOCKED`, so several instances never run the same routine twice.
 The manual feed refresh limit is kept in memory per instance.
 
+## Sharing and embedding
+
+Added by migration `V38__item_shares_and_embed_tokens.sql` (packages `share` and `embed`). Three ways to give
+access to one dashboard or report without making someone a workspace member, and one way to show it on another site.
+
+### Sharing one item with a person
+
+There are no groups in EasyBI's identity model, so items are shared with **users** only.
+
+- **VIEW** acts as a workspace viewer for that one item: it opens and runs the published version, nothing else.
+- **EDIT** acts as a contributor on that one item (save new versions, see versions, restore). It is offered only to
+  members of the item's workspace: a share-only user cannot read the workspace's datasets, so for them an EDIT share
+  counts as VIEW (and a member who leaves the workspace falls back to VIEW).
+- A share never grants workspace administration: publishing, unpublishing, deleting and duplicating stay with the
+  workspace roles. Shares end with the item (cascade) and stop working while the workspace is archived.
+- A share-only user can open and run only that item. They do not see the workspace, its datasets or other items
+  (`404`, as for anyone else), and the Library lists the item under **Shared with me**.
+- A dashboard share runs the dashboard's tiles **only through the dashboard endpoints** (`GET/POST
+  /api/dashboards/{id}[/run]`). The tile's report itself (`/api/reports/{id}`, `/run`, `/details`) stays `404`.
+- Row and column security always apply **as the viewer**: hidden columns are never sent, masked ones stay masked.
+- Item contributors (by workspace role or EDIT share) and workspace administrators manage shares. Every change is
+  audited (`ITEM_SHARED`, `ITEM_UNSHARED`).
+
+### Organisation links
+
+An item may have one active link at a time. The token (`ebl_` + 32 random bytes, base64url) is returned **once**,
+when the link is created; only its SHA-256 hash is stored. The app puts it in the URL fragment (`/share#<token>`),
+so it never reaches a server log or a `Referer`. Any signed-in user who opens it gets a VIEW share tied to the link
+(`SHARE_LINK_OPENED`, never the token). Revoking the link deletes those shares; people shared with directly keep
+theirs.
+
+### Embedding
+
+- **SECURE** embeds (`/embed/dashboards/{id}`, `/embed/reports/{id}` in the app) show the published version to the
+  signed-in viewer through the usual APIs, with their own security. They can be framed by EasyBI itself and the
+  sites in `easybi.embed.allowed-origins`.
+  - The session cookie is `SameSite=Strict`, so the sign-in reaches the frame only when the embedding page is on
+    the **same site** (for example `intranet.example.com` framing `bi.example.com`). On another site the embed shows
+    "your browser did not share your sign-in" and an **Open in EasyBI** link. This is deliberate: relaxing the
+    cookie to `SameSite=None` would expose every endpoint to cross-site requests.
+- **PUBLIC** embeds ("publish to web") use an embed token (`ebe_` + 32 random bytes, base64url) in the iframe URL
+  (`/embed/dashboards/{id}?token=...`). The page sends it to the API in the `X-Embed-Token` header, and nginx does
+  not log `/embed`. Anonymous viewers see **the published version with the data access of the token's creator**:
+  - Only a workspace administrator of the item (or a platform administrator) may create one, only for a published
+    item. Each token opens exactly one item.
+  - Expiry is required: `expiresInDays` from 1 to `easybi.embed.max-expiry-days` (default
+    `easybi.embed.default-expiry-days`). It can be revoked at any time.
+  - Checked on every request: the creator must still be enabled and still a workspace administrator of the item
+    (or a platform administrator); the item must still be published. Otherwise, and for an unknown, malformed,
+    revoked or expired token or another item's id, the answer is the same `404`.
+  - Read only: detail and run, with filters, cross-filters, date and hierarchy drill, and dashboard pages
+    (`pageId`). The detail answers carry `hierarchies` ({datasetId, name, levels}), each cut before its first level
+    the creator cannot see. No drill-through to other reports. No "Show details" (row-level details),
+    no SQL and no row-filter text in the answers. Report filters are limited to 50 and to fields the creator can
+    see.
+  - Rate limited per token (`easybi.embed.public-rate-limit-per-minute`, `429`; kept in memory, one instance).
+  - Audited: `EMBED_TOKEN_CREATED`, `EMBED_TOKEN_REVOKED` (with the use count), and each dashboard run as actor
+    `embed-token:<id>`. Each request adds to the token's `useCount` and `lastUsedAt`.
+  - `easybi.embed.public-enabled=false` refuses creation (`403`) and stops every existing token at once.
+  - Optional `allowedOrigins` restrict which sites may frame it (the page's and the API's `frame-ancestors`); none
+    means any site.
+
+### Framing (Content-Security-Policy)
+
+The app refuses to be framed everywhere (`X-Frame-Options: DENY`, `frame-ancestors 'none'` on API answers, and
+`frame-ancestors 'self'` on the app shell in `deploy/nginx.conf`). Only `/embed/...` is frameable: nginx asks the
+backend (`auth_request` to `GET /api/embed/frame-policy` with `X-Original-URI`) and sets the page's
+`frame-ancestors` from the answer's `X-Embed-Frame-Ancestors` header:
+
+| Page | `frame-ancestors` |
+|---|---|
+| `/embed/{dashboards\|reports}/{id}` without a token | `'self'` plus `easybi.embed.allowed-origins` |
+| the same with a valid token for that item | the token's allowed origins, or `*` when it has none |
+| an invalid token, or any other path | `'none'` |
+
+The policy check never counts a use. The public API answers carry their own `Content-Security-Policy: default-src
+'none'; frame-ancestors ...`, `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+
+### Endpoints
+
+| Method and path | Body / parameters | Answer |
+|---|---|---|
+| `GET /api/shares/with-me` | | items shared with the caller (≤500), newest first |
+| `GET /api/shares/{type}/{id}` | type `dashboards` or `reports` | `{"itemType", "itemId", "people": [...], "link"}`; contributors of the item |
+| `PUT /api/shares/{type}/{id}/users/{userId}` | `{"level": "VIEW\|EDIT"}` | `204`; `400` for yourself or EDIT for a non-member, `404` for an unknown or disabled user |
+| `DELETE /api/shares/{type}/{id}/users/{userId}` | | `204`; `404` if there is no share |
+| `POST /api/shares/{type}/{id}/link` | | `201` `{"id", "token", "createdAt"}` (the token only here); `409` if a link is active |
+| `DELETE /api/shares/{type}/{id}/link` | | `204`; `404` if there is none |
+| `POST /api/shares/redeem` | `{"token"}` | `{"itemType", "itemId"}`; `404` for a bad or revoked token |
+| `GET /api/embed/config` | | `{"publicEnabled", "allowedOrigins", "defaultExpiryDays", "maxExpiryDays"}` |
+| `GET /api/embed/tokens` | `type` and `id` (workspace administrators), or neither (platform administrators: every token) | token views (never the token) |
+| `POST /api/embed/tokens` | `{"itemType", "itemId", "label"?, "expiresInDays"?, "allowedOrigins"?}` | `201` `{"view", "token"}` (the token only here); `409` if the item is not published |
+| `DELETE /api/embed/tokens/{id}` | | `204` (idempotent); platform or the item's workspace administrators, else `404` |
+| `GET /api/embed/public/dashboards/{id}` | header `X-Embed-Token`; no session | layout, filters, tile reports, filterable fields |
+| `POST /api/embed/public/dashboards/{id}/run` | dashboard run request (always the published version) | dashboard run |
+| `GET /api/embed/public/reports/{id}` | header `X-Embed-Token` | report, fields |
+| `POST /api/embed/public/reports/{id}/run` | `{"filters"?, "drill"?}` | query result |
+| `GET /api/embed/frame-policy` | header `X-Original-URI` (nginx only) | `204` with `X-Embed-Frame-Ancestors` |
+
+The public endpoints run in their own stateless security chain: no session is created or read there, and an embed
+token opens no other endpoint (`401`).
+
+## Export and email delivery
+
+Reports and dashboards can be downloaded as Excel, and sent by email on a schedule (subscriptions) or when a
+routine's condition holds (alert emails). Everything is computed **as the person who receives it**: their row
+policies, hidden and masked columns. Exports and emails carry no data the person could not see on screen.
+
+### Excel export
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| POST | `/api/reports/{id}/export.xlsx` | the report run request (`filters`, `version`, `drill`) | the workbook |
+| POST | `/api/dashboards/{id}/export.xlsx` | the dashboard run request (`filters`, `version`, `crossFilters`, `drills`) plus optional `tileId` | the workbook |
+
+- The workbook starts with an **About** sheet: the report or dashboard, version, export time, who exported it, every
+  filter, selection and drill applied, and one line per sheet (rows, "capped", or why it was not exported).
+- A report gives one data sheet; a dashboard one sheet per report tile (text tiles are skipped), in layout order.
+  Sheet names are the tile titles made safe for Excel (at most 31 characters, no `[]:*?/\`) and unique ("Orders",
+  "Orders (2)"). `tileId` exports that tile only (404 for a text tile or an unknown id).
+- Cells are typed: numbers as numbers (`#,##0` or `#,##0.00##`), dates and timestamps as Excel dates, booleans as
+  booleans, masked values as text. The header row is styled, frozen and filterable; columns are sized to the data.
+- Security is exactly as running: a report that uses a field hidden from the caller answers 403 (on a dashboard the
+  tile's sheet says it could not be exported, and no value is written). Readers who cannot open the item get 404.
+- Rows are capped by `easybi.export.max-rows` (the report's own limit applies if smaller). When more rows exist,
+  the sheet ends with "Only the first N rows are included; more rows exist. Add filters to export the rest."
+- Streaming (Apache POI SXSSF), so large exports keep memory low. `Cache-Control: no-store`.
+- Every export is audited (`REPORT_EXPORTED`, `DASHBOARD_EXPORTED` with rows, sheets and whether it was capped).
+
+PDF, PNG and print are made in the browser from what is on screen (see the frontend README).
+
+### Email (SMTP) settings
+
+Email is off until an SMTP host is set. The environment gives the defaults (`EASYBI_MAIL_*`); a platform
+administrator can override them under **Admin → Email settings**, stored in one row of `mail_setting` with the
+password encrypted with `EASYBI_SECRET_KEY` (AES-GCM).
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/api/mail/status` | everyone | `{ enabled }`, so screens can say email is off |
+| GET | `/api/admin/mail/settings` | PLATFORM_ADMIN | each field (saved value, environment value, source), password state, what applies now |
+| PUT | `/api/admin/mail/settings` | PLATFORM_ADMIN | replace the saved settings; blank fields use the environment |
+| POST | `/api/admin/mail/settings/reset` | PLATFORM_ADMIN | forget the saved settings |
+| POST | `/api/admin/mail/settings/test` | PLATFORM_ADMIN | send one email to the administrator's own address; `{ ok, to, millis, message }` |
+| PUT | `/api/admin/users/{id}/email` | PLATFORM_ADMIN | set (or with `null` clear) the address EasyBI emails a user at |
+
+- The password is never returned (`passwordSet`, `source` UI / ENVIRONMENT / NONE). A blank password keeps the
+  saved one; `passwordAction` `CLEAR` uses none, `ENVIRONMENT` goes back to the environment's.
+- A saved password is only sent to the host and port it was entered for: changing either needs it typed again
+  (400), so an administrator cannot send a password they cannot read to a server of their choosing.
+- TLS is `NONE`, `STARTTLS` (default; port 587) or `SSL` (port 465). Timeouts are 15 seconds.
+- A user's address is `app_user.email` when set, else the identity provider's `email` claim. Addresses are never
+  shown in API answers (`hasEmail` only).
+- Saves, resets, tests and address changes are audited (field names only, never the password).
+
+### Subscriptions
+
+A subscription emails a report or dashboard on a schedule: `HOURLY` (at a minute), `DAILY`, `WEEKLY` (a day) or
+`MONTHLY` (a day 1–31; the last day in shorter months), at a time in an IANA time zone.
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/subscriptions` | the caller's own subscriptions and those they receive (`owned`) |
+| GET | `/api/subscriptions/{id}` | owner or recipient, else 404 |
+| POST | `/api/subscriptions` | `{ name, itemType: REPORT/DASHBOARD, itemId, schedule, recipientIds, attachExcel, enabled }` |
+| PUT | `/api/subscriptions/{id}` | owner only; the item cannot change |
+| POST | `/api/subscriptions/{id}/pause`, `/resume` | owner only |
+| DELETE | `/api/subscriptions/{id}` | owner only |
+| DELETE | `/api/subscriptions/{id}/recipients/me` | a recipient leaves |
+| POST | `/api/subscriptions/{id}/send` | owner: send now (paused or not); returns the run |
+| GET | `/api/subscriptions/{id}/runs?limit=` | owner: the last runs (1–100), with one line per recipient |
+
+- Recipients are EasyBI users only, and each must be able to open the item (400 names who cannot). Anyone may
+  subscribe themselves; adding other people needs edit rights on the item's workspace (owner, editor, workspace
+  admin; 403 otherwise). Default recipients: the caller.
+- **Each recipient's email is made with their own security**: their own run of the item, never the owner's data.
+  The HTML body has the name, KPI values, up to 20 rows per table, the filters and a link to the item
+  (`easybi.public-url`); with `attachExcel` the same workbook as an export, made as the recipient.
+- A recipient who is disabled, has no address, or can no longer open the item is skipped. A run is `SUCCESS`
+  (everyone), `PARTIAL` or `FAILED`; anything but SUCCESS gives the owner a `DELIVERY_FAILED` feed item listing who
+  was skipped and why. After `easybi.subscriptions.max-consecutive-failures` failed runs in a row the subscription
+  is paused and the owner is told. With email off, runs fail with "Email is off".
+- Due subscriptions are claimed with `FOR UPDATE SKIP LOCKED`; 100 runs are kept per subscription. Created,
+  updated, paused, resumed, deleted, unsubscribed and sent are audited.
+
+### Alert emails (routines)
+
+A routine with a condition can also email the alert: `email: true` and `recipientIds` on the routine (default:
+the owner; adding others needs edit rights on the report's workspace; at most `easybi.routines.max-recipients`).
+On every run, each recipient's condition is checked **on their own result** of the report, with their own last
+value for change conditions, and only those for whom it holds are emailed, with their own value. Nobody learns
+anything from another person's data. Recipients who cannot read the report (or have no address) are skipped and
+the owner gets a `DELIVERY_FAILED` feed item. The run records `emailsSent` and an `emailNote`
+("2 emailed, 1 not alerted (condition not met on their data), 1 skipped: ana: cannot read the report"). Email
+without a condition is refused (400).
+
+### Properties
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `easybi.embed.public-enabled` | `EASYBI_EMBED_PUBLIC_ENABLED` | `true` | Public embeds on or off (off stops existing tokens too). |
+| `easybi.embed.allowed-origins` | `EASYBI_EMBED_ALLOWED_ORIGINS` | (none) | Sites, besides EasyBI, that may frame SECURE embeds (`https://host[:port]`, `https://*.example.com`; space or comma separated, at most 20). |
+| `easybi.embed.public-rate-limit-per-minute` | `EASYBI_EMBED_RATE_LIMIT_PER_MINUTE` | `120` | Requests per token per minute. |
+| `easybi.embed.default-expiry-days` | `EASYBI_EMBED_DEFAULT_EXPIRY_DAYS` | `30` | Expiry when none is given. |
+| `easybi.embed.max-expiry-days` | `EASYBI_EMBED_MAX_EXPIRY_DAYS` | `365` | Longest allowed expiry. |
+| `easybi.export.max-rows` | `EASYBI_EXPORT_MAX_ROWS` | `100000` | Most rows per sheet in an Excel export (1 to 1,000,000). |
+| `easybi.mail.host` | `EASYBI_MAIL_HOST` | blank | SMTP host; blank = email off (unless set in the app). |
+| `easybi.mail.port` | `EASYBI_MAIL_PORT` | blank (587, or 465 for SSL) | SMTP port. |
+| `easybi.mail.username` | `EASYBI_MAIL_USERNAME` | blank | SMTP login; blank = no login. |
+| `easybi.mail.password` | `EASYBI_MAIL_PASSWORD` | blank | SMTP password. Never logged or returned. |
+| `easybi.mail.from` | `EASYBI_MAIL_FROM` | the username if it is an address, else `noreply@easybi.local` | Sender address (shown as "EasyBI"). |
+| `easybi.mail.tls` | `EASYBI_MAIL_TLS` | `STARTTLS` | `NONE`, `STARTTLS` or `SSL`. |
+| `easybi.public-url` | `EASYBI_PUBLIC_URL` | `EASYBI_APP_URL` | Base of links in emails; no link when blank. |
+| `easybi.subscriptions.max-per-user` | `EASYBI_SUBSCRIPTIONS_MAX_PER_USER` | `20` | More subscriptions answer `409`. |
+| `easybi.subscriptions.max-recipients` | `EASYBI_SUBSCRIPTIONS_MAX_RECIPIENTS` | `50` | Most recipients per subscription. |
+| `easybi.subscriptions.max-consecutive-failures` | `EASYBI_SUBSCRIPTIONS_MAX_FAILURES` | `5` | Failed runs in a row before a subscription is paused. |
+| `easybi.subscriptions.poll-millis` | `EASYBI_SUBSCRIPTIONS_POLL_MILLIS` | `60000` | How often due subscriptions are looked for. |
+| `easybi.subscriptions.initial-delay-millis` | `EASYBI_SUBSCRIPTIONS_INITIAL_DELAY_MILLIS` | `60000` | Delay before the first look after startup. |
+| `easybi.routines.max-recipients` | `EASYBI_ROUTINES_MAX_RECIPIENTS` | `20` | Most alert email recipients per routine. |
+
+### Development setup
+
+The root `docker-compose.yml` has a **Mailpit** container that catches every email locally (nothing leaves the
+laptop): SMTP on `127.0.0.1:51025`, inbox at http://localhost:58025. The `dev` profile points EasyBI at it
+(`localhost:51025`, no TLS, from `easybi@easybi.local`). Start it with `docker compose up -d mailpit`. Users need an
+address before they get anything: set one under Admin → Users → Email, or use OIDC accounts with an email claim.
+On the server there is no mail container; set `EASYBI_MAIL_*` in `deploy/.env` or use Admin → Email settings.
+
+Tests use GreenMail (an in-process SMTP server) and parse the workbooks with Apache POI.
+
 ## Data sources (connections)
 
 Every data source is a **connection** (`/api/connections`, platform and data administrators only). Its `key`
@@ -1074,6 +1548,12 @@ its catalog is kept as it was). Without `easybi.source.url` the application star
 | `POSTGRESQL` | DATABASE | LIVE_QUERY | Live queries on a small read-only pool |
 | `MYSQL` (also MariaDB, `serverFlavor`) | DATABASE | LIVE_QUERY | Live queries, MySQL Connector/J |
 | `SQLSERVER` (also Azure SQL) | DATABASE | LIVE_QUERY | Live queries, Microsoft JDBC driver |
+| `ORACLE` | DATABASE | LIVE_QUERY | Live queries, Oracle JDBC thin driver (`ojdbc11`) |
+| `REDSHIFT` | DATABASE | LIVE_QUERY | Live queries, Amazon Redshift JDBC driver |
+| `SNOWFLAKE` | DATABASE | LIVE_QUERY | Live queries, Snowflake JDBC driver |
+| `BIGQUERY` | DATABASE | IMPORT, REFRESH_SCHEDULE | Read over the BigQuery REST API, loaded into the managed data store |
+| `ATHENA` | DATABASE | IMPORT, REFRESH_SCHEDULE | Read with the AWS SDK (Athena API), loaded into the managed data store |
+| `GOOGLE_SHEETS` | ONLINE | IMPORT, REFRESH_SCHEDULE | One tab per table, loaded into the managed data store |
 | `CSV` | FILE | IMPORT | Uploaded, loaded into the managed data store |
 | `EXCEL` (.xlsx) | FILE | IMPORT | Uploaded, loaded into the managed data store |
 | `REST_API` (JSON) | ONLINE | IMPORT, REFRESH_SCHEDULE | Fetched, loaded into the managed data store |
@@ -1091,8 +1571,27 @@ max}`; `kind` is `text`, `textarea`, `number`, `password`, `select`, `boolean`, 
   `VERIFY_CA`, `VERIFY_IDENTITY`), `allowPublicKeyRetrieval`. `LOAD DATA LOCAL` and multi-statements are off.
 - **SQLSERVER**: `host`, `port` (1433), `database`, `username`, `password`, `encrypt` (`true`/`false`/`strict`),
   `trustServerCertificate`. Sessions use `applicationIntent=ReadOnly`.
+- **ORACLE**: `host`, `port` (1521), `connectBy` (`SERVICE_NAME` + `serviceName`, or `SID` + `sid`), `username`,
+  `password`, `protocol` (`TCP`, or `TCPS` when the JVM trusts the server certificate). See "More database engines".
+- **REDSHIFT**: `host` (the cluster or workgroup endpoint), `port` (5439), `database` (`dev`), `username`,
+  `password`, `sslMode` (`verify-ca` default, `verify-full`, `disable`).
+- **SNOWFLAKE**: `account` (`myorg-myaccount`; a pasted `….snowflakecomputing.com` host is accepted), `warehouse`,
+  `database`, `schema` (without `includeSchemas`, only this schema is scanned), `role`, `username`, `authType`
+  (`PASSWORD` + `password`, or `KEY_PAIR` + `privateKey` PKCS#8 PEM and optional `privateKeyPassphrase`; all
+  secrets).
 - Every database also has `includeSchemas`, `excludeSchemas` (SQL LIKE patterns), `maxConnections` (4, 1–32) and
   `statementTimeoutSeconds` (120, 1–3600).
+- **BIGQUERY** connection: `projectId` (runs and pays for queries), `location` (`US`, `EU`, `europe-west2` …),
+  `serviceAccountKey` (the JSON key file, secret), `maxGbBilled` (10), `timeoutSeconds` (300). Tables: `dataset`,
+  `table` (table or view), `project` (the data's project, default the connection's), `maxRows` (1,000,000).
+- **ATHENA** connection: `region`, `workgroup` (`primary`), `outputLocation` (`s3://bucket/prefix/`, optional when
+  the workgroup sets one), `catalog` (`AwsDataCatalog`), `credentials` (`ACCESS_KEY` + `accessKeyId` and
+  `secretAccessKey` (secret), or `DEFAULT_CHAIN`, see below), `timeoutSeconds` (300). Tables: `database`, `table`,
+  `maxRows` (1,000,000).
+- **GOOGLE_SHEETS** connection: `spreadsheetUrl` (a `https://docs.google.com/spreadsheets/d/<id>/…` URL or the
+  bare id; a `gid` in it picks the default tab), `access` (`LINK` for sheets shared with "anyone with the link", or
+  `SERVICE_ACCOUNT` + `serviceAccountKey`, secret), `timeoutSeconds` (60). Tables: `sheet` (tab name), `gid` (tab
+  id), `hasHeader`.
 - **CSV** tables: `delimiter` (`auto`, `,`, `;`, tab, `|`), `hasHeader`, `encoding` (UTF-8, UTF-16,
   ISO-8859-1, windows-1252, windows-1251; a BOM wins), `quoteChar`, `decimalSeparator` (`.`/`,`), `dateFormats`
   (Java patterns tried in order), `skipRows`, `invalidValues` (`FAIL` or `NULL`).
@@ -1128,7 +1627,44 @@ of the managed data store (CSV, Excel, API imports and database copies) may be m
 
 Tests: PostgreSQL, MySQL 8.4 and MariaDB 11 run in Testcontainers on every `verify`. The SQL Server image is
 x86-64 only, so `SqlServerConnectorIT` runs only with `-Deasybi.it.sqlserver=true` (on x86-64 CI); the SQL it
-generates is unit-tested (`DialectSqlTest`) on every build.
+generates is unit-tested (`DialectSqlTest`) on every build. Oracle, Redshift and Snowflake are unit-tested only
+(see "More database engines").
+
+### More database engines (Oracle, Redshift, Snowflake, BigQuery, Athena)
+
+**None of these five engines has been tested against a real server by EasyBI yet.** Their SQL is unit-tested with
+exact strings (`NewDialectsSqlTest`, plus Oracle and multi-fact cases in `AnalyticCompilerTest` and
+`MultiFactCompilerTest`), their settings in `NewConnectorsTest`, the BigQuery reader against a local HTTP stub and
+the Athena reader with a fake client. Try each one on a test account before relying on it.
+
+| Engine | Mode | Driver (licence) | Catalog | Notes |
+|---|---|---|---|---|
+| Oracle 12.2+ | Live | `com.oracle.database.jdbc:ojdbc11` 23.26 (Oracle Free Use Terms and Conditions, redistributable) | `ALL_USERS` (not Oracle-maintained), `ALL_TABLES`, `ALL_VIEWS`, `ALL_TAB_COLUMNS`, `ALL_COL_COMMENTS`, `ALL_CONSTRAINTS`, `ALL_INDEXES`; view lineage from `ALL_DEPENDENCIES` | No `AS` before table aliases, `FETCH FIRST n ROWS ONLY`, `TRUNC(x, 'IW'/'MM'/'Q'/'YYYY')` grains, `||`, booleans as `1`/`0`, grouping by a formula through `CROSS APPLY (… FROM dual)`. Sessions run `SET TRANSACTION READ ONLY`. Check constraints and column defaults are not read. Optional `OracleConnectorIT` runs only with `-Dit.oracle=true` against a server you provide (`it.oracle.host`, `.port`, `.service`, `.user`, `.password`, `.schema`, `.table`, `.dateColumn`); no image is pulled. |
+| Amazon Redshift | Live | `com.amazon.redshift:redshift-jdbc42` 2.3 (Apache-2.0; its optional AWS SDK dependencies are not included, so IAM sign-in is not available, only user and password) | `pg_namespace`, `svv_tables`, `svv_columns`, `pg_views`, `svv_table_info` (row estimate, size), `information_schema` keys | PostgreSQL-like SQL with `DATEADD`/`DATEDIFF`, `LEN`, `ILIKE`. Keys are informational in Redshift (not enforced); for a foreign key on several columns the referenced columns are listed by name, so their pairing may be wrong (single-column keys are exact). No view lineage. Read-only by the account's grants (no read-only transaction mode). |
+| Snowflake | Live | `net.snowflake:snowflake-jdbc` 4.4 (Apache-2.0; a self-contained jar of about 99 MB, which grows the backend image by as much) | `INFORMATION_SCHEMA` schemata, tables, views and columns; keys from `SHOW PRIMARY/UNIQUE/IMPORTED KEYS IN DATABASE` (left out when the role may not run them) | Result format JSON (no Arrow), `QUERY_TAG=easybi`, `STATEMENT_TIMEOUT_IN_SECONDS` from the query timeout. Key pair: `SNOWFLAKE_JWT` with the PEM key (passed base64 encoded, `private_key_base64`). No view lineage. Read-only by the role's grants. Unquoted schema names are upper case. |
+| Google BigQuery | Import | none: the REST API v2 is called directly, with a service-account token signed by EasyBI (RS256) | The imported tables, like other imports | A table is read with `tabledata.list` (no query, no cost); a view (or materialized/external table) with one `jobs.query` of `select * from \`project\`.\`dataset\`.\`table\` limit n` that EasyBI writes, capped by `maximumBytesBilled` = `maxGbBilled`, labelled `source=easybi`. No SQL typed by a person is sent. Timestamps are stored as UTC, nested and repeated fields as JSON text. The service account needs `roles/bigquery.dataViewer` on the data and `roles/bigquery.jobUser` on `projectId` (views only). |
+| Amazon Athena | Import | `software.amazon.awssdk:athena` + `url-connection-client` 2.60 (Apache-2.0; the Netty and Apache HTTP clients are excluded). The Athena JDBC 3 driver is not on Maven Central. | The imported tables | One `SELECT * FROM "database"."table" LIMIT n` (Trino SQL) per load, started in the workgroup, polled, read page by page; stopped when the timeout passes. Athena writes the result to S3, the only thing a read creates (and what it bills). The access key needs `athena:StartQueryExecution`, `GetQueryExecution`, `GetQueryResults`, `StopQueryExecution`, `GetWorkGroup`, Glue read access (`glue:GetTable`, `GetDatabase`, `GetPartitions`), `s3:GetObject`/`ListBucket` on the data and `s3:PutObject`/`GetObject` on the result location. |
+
+Why BigQuery and Athena are imported: EasyBI's live query path runs SQL over JDBC with a pooled connection, and
+neither engine has a JDBC driver on Maven Central under a licence the image can ship. Their tables are copied into
+the managed data store (on demand or on a schedule, like API tables) and then queried with full row and column
+security; their dialects (`BigQueryDialect`, `TrinoDialect`) write the SELECTs that read them and are ready for a
+live mode later.
+
+**AWS identity (security decision):** `credentials: DEFAULT_CHAIN` would let any connection administrator query
+Athena with the server's own AWS identity (instance profile, environment variables). It is refused unless
+`easybi.connectors.athena.allow-default-credentials=true`; use an access key of a user that may only read the
+data.
+
+**Google Sheets:** sheets shared with "anyone with the link" are read from the CSV export
+(`https://docs.google.com/spreadsheets/d/<id>/export?format=csv&gid=<gid>`); private sheets need a service account
+the sheet is shared with (Sheets API v4, scope `spreadsheets.readonly`, values unformatted, dates as shown). The
+first row is the header unless `hasHeader` is false (blank names become `column_<n>`, repeats `name_2`); empty
+rows are skipped. Only `docs.google.com`, `sheets.googleapis.com`, `bigquery.googleapis.com` and
+`oauth2.googleapis.com` are called (fixed in code, never taken from a setting or from the key file's `token_uri`);
+redirects are followed only to those hosts or to `https://*.googleusercontent.com` (where the export is served),
+without the `Authorization` header on another host. Answers are capped at `easybi.connectors.api.max-response-mb`.
+Tested against a local HTTP stub (`SheetsReaderTest`), not against Google.
 
 ### Imported sources and the managed data store
 
@@ -1153,17 +1689,19 @@ optionally `POST .../files/{uploadId}/preview {options}` → `POST .../files/{up
 options, columns: [{sourceName, name, type, format, skip}]}` → `202` run. Column types: `INTEGER`, `NUMBER`,
 `DATE`, `TIMESTAMP`, `BOOLEAN`, `TEXT`. Uploading again under the same `tableName` replaces the table.
 
-APIs: `POST /{id}/api-preview {request}` and `POST /{id}/api-import {tableName, request, columns, schedule}`.
+APIs: `POST /{id}/api-preview {request}` and `POST /{id}/api-import {tableName, request, columns, schedule}`; the
+same two endpoints import Google Sheets, BigQuery and Athena tables (`request` holds the type's `tableFields`; a
+preview reads at most 1,000 rows). Their tables' `sourceKind` is `REST_API`, `GOOGLE_SHEETS`, `BIGQUERY` or `ATHENA`.
 Refresh schedules (`GET`/`PUT /{id}/tables/{table}/schedule` with `{frequency: MANUAL|HOURLY|DAILY|WEEKLY, time:
-"HH:mm", day: "MONDAY"}`, in `easybi.timezone`) apply to API tables. Due refreshes are claimed with
+"HH:mm", day: "MONDAY"}`, in `easybi.timezone`) apply to these tables. Due refreshes are claimed with
 `FOR UPDATE SKIP LOCKED`, every load is recorded (`GET /{id}/runs`, `GET /{id}/runs/{runId}`), and a failed
 refresh adds a `DATA_REFRESH_FAILED` item to the table owner's feed. `POST /{id}/tables/{table}/refresh` reloads
 an API table now; `DELETE /{id}/tables/{table}[?force=true]` drops it (409 while datasets use it).
 
 ### Import mode (copies of live database tables)
 
-An administrator (`PLATFORM_ADMIN`, `DATA_ADMIN`) can copy chosen tables of a live PostgreSQL, MySQL/MariaDB or SQL
-Server connection into the managed data store, to join them with CSV, Excel and API data or to take load off the
+An administrator (`PLATFORM_ADMIN`, `DATA_ADMIN`) can copy chosen tables of a live PostgreSQL, MySQL/MariaDB, SQL
+Server, Oracle, Redshift or Snowflake connection into the managed data store, to join them with CSV, Excel and API data or to take load off the
 source. The copies belong to a **companion connection** of type `DATABASE_COPY` that EasyBI creates on the first
 copy (name `<connection name> (copy)`, its own key, schema `conn_<key>`); it is not offered under Get data
 (`POST /api/connections` with that type answers `400`). Its tables are catalogued and queried like other imports.
@@ -1237,6 +1775,7 @@ style egress rules in the network for strict environments.
 | `easybi.connectors.copy.max-total-mb` | `EASYBI_COPY_MAX_TOTAL_MB` | `1024` | Space all database copies together may use in the managed store. |
 | `easybi.connectors.copy.fetch-size` | `EASYBI_COPY_FETCH_SIZE` | `1000` | Rows read from the source per round trip (MySQL streams row by row). |
 | `easybi.connectors.copy.statement-timeout-seconds` | `EASYBI_COPY_STATEMENT_TIMEOUT` | `600` | Timeout of one source read. |
+| `easybi.connectors.athena.allow-default-credentials` | `EASYBI_ATHENA_ALLOW_DEFAULT_CREDENTIALS` | `false` | Lets Athena connections use the server's own AWS credentials chain. |
 
 ### Development setup
 
@@ -1612,6 +2151,50 @@ Users rate the answers in their own conversations; stewards turn right answers, 
   query) with the instruction to answer a close variant the same way. `used_count` and `last_used_at` count how
   often each was shown. An example whose dataset was deleted is `stale` and never shown.
 
+## Set up data (guided flow)
+
+`/api/setup` feeds the "Set up data" page (`/setup`): for each connection and schema, how far it is from connected
+to ready for questions. It only reads what already exists (connections, scans, the catalog, AI descriptions, the
+relationship registry, Ask's join clarifications and preferred paths, the glossary, the AI channel settings and
+running jobs); the actions it leads to keep their own endpoints and role checks. For PLATFORM_ADMIN, DATA_ADMIN and
+DATA_STEWARD (others `403`). Counts are grouped per schema in SQL, so a connection with thousands of tables costs a
+handful of queries; the counts follow the knowledge readiness ("described" includes AI drafts, "reviewed" only
+database comments and approved AI text).
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/setup/connections` | `{connections: [{connection, lastScan, schemas, schemasReady}], ai: {describe, ask}, permissions: {canManage, canConfigureAi}}`. Each schema is `{id, name, tables, described, reviewed, inScope, requiredDone, requiredTotal, ready, next}`. |
+| `GET /api/setup/status?connection={id}&schema={id}` | The flow for one connection; without `schema`, the first schema in the graph scope that has tables. `404` for an unknown connection or a schema of another connection. |
+
+`status` returns `{connection, schemas, schema, lastScan, describeJob, otherDescribeJobRunning, joinCheck, detail,
+ai, permissions, steps, next, requiredDone, requiredTotal, ready}`:
+- `connection`: `{id, key, name, type, typeDisplayName, category, imported, status, lastTestedAt, lastTestOk,
+  lastError, tables}`; `lastError` only for administrators.
+- `describeJob`: the schema's latest AI description job `{id, status, totalTables, processed, described, failed,
+  startedAt, finishedAt, lastError}`; `joinCheck`: its latest join check. Poll while a step is `IN_PROGRESS`.
+- `detail`: `{aiUse, score, tables, columns, foreignKeys, profiled, described, reviewed, tableDrafts, missing,
+  columnsDescribed, columnsReviewed, columnDrafts, joinsVerified, joinsPending, tablesWithRows, linkedTables,
+  ambiguitiesOpen, ambiguitiesResolved, preferredPaths, termsApproved, termsInReview, metrics}`. Ambiguities are
+  the table pairs where Ask had to ask which way to join (its latest 500 clarifications); open ones have no
+  preferred path. Terms are those mapped to a table or column of the schema, or with a rule on one of its tables.
+- `permissions.canManage` (PLATFORM_ADMIN, DATA_ADMIN): may test, scan and prepare. `canConfigureAi`
+  (PLATFORM_ADMIN): may open Admin → AI settings.
+- `steps`: `[{id, state, message, optional}]` in order, `state` one of `DONE`, `IN_PROGRESS`, `ATTENTION`,
+  `NOT_STARTED`, `UNAVAILABLE`:
+
+| Step | Done when | Otherwise |
+|---|---|---|
+| `CONNECT` | The last test passed, the connection is an import, or a scan has read it. | `ATTENTION` when disabled, in error or the last test failed; `NOT_STARTED` when never tested. |
+| `SCAN` | The catalog holds the schema's tables. | `IN_PROGRESS` while a scan runs; `ATTENTION` when the last scan failed or the schema has no tables; `NOT_STARTED` before the first scan or import. |
+| `DESCRIBE` | Every table has a description. | `IN_PROGRESS` while its description job runs; `UNAVAILABLE` when the metadata AI channel is off; `NOT_STARTED` when none has; `ATTENTION` when some lack one. |
+| `REVIEW` | No table or column description is an unreviewed draft. | `NOT_STARTED` with nothing described; `ATTENTION` while drafts wait. |
+| `RELATIONSHIPS` | No suggested join waits, no ambiguity is open, and some join is verified (or the schema has one table). | `UNAVAILABLE` outside the graph scope (then it does not count); `IN_PROGRESS` during a join check; `ATTENTION` with pending joins or open ambiguities; `NOT_STARTED` without verified joins. |
+| `TERMS` (optional) | An approved term or metric is on the schema. | `ATTENTION` while one waits for review; `NOT_STARTED` otherwise. |
+| `READY` | Every required step that applies is done. | `NOT_STARTED`. |
+
+`next` is the step to work on: the first required step not done, else `TERMS` when it needs attention, else
+`READY`. `requiredDone` of `requiredTotal` counts the required steps (Connect to Relationships).
+
 ## Metadata import and export
 
 Business metadata moves in and out as files: the glossary (XLSX or CSV), catalog annotations (XLSX), relationships
@@ -1812,11 +2395,14 @@ A JSON document (`easybi-bundle.json`), written without empty values:
                                                 "endInclusive"}]}],
                "fields": [{"name", "tableAlias", "column", "label", "description", "role", "aggregation", "format"}],
                "calculatedFields": [{"name", "label", "description", "expression", "role", "aggregation",
-                                     "format"}]}],
+                                     "format"}],
+               "hierarchies": [{"name", "levels": ["<field>"]}]}],
  "reports": [{"key", "workspace", "name", "description", "dataset": "<dataset key>", "visual": {…},
               "query": {… without datasetId}, "published": true}],
  "dashboards": [{"key", "workspace", "name", "description",
-                 "tiles": [{"id", "type", "report": "<report key>", "x", "y", "w", "h", "titleOverride", "markdown"}],
+                 "pages": [{"id", "name",
+                            "tiles": [{"id", "type", "report": "<report key>", "x", "y", "w", "h", "titleOverride",
+                                       "markdown"}]}],
                  "filters": [{"id", "label", "field", "operator", "values", "appliesTo": ["<dataset key>"]}],
                  "published": true}],
  "access": {"attributes": [{"name", "description", "sourceType", "claimPath", "valuePrefix"}],

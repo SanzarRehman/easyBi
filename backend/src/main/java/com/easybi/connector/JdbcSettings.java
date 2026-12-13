@@ -27,6 +27,15 @@ public final class JdbcSettings {
         return database;
     }
 
+    /** A name sent in the URL or as a driver property (service name, SID, warehouse, role, account). */
+    public static String name(Object value, String label) {
+        String name = value == null ? "" : String.valueOf(value);
+        if (!DATABASE.matcher(name).matches()) {
+            throw ConnectorFields.bad("'" + label + "' may only contain letters, digits, _, $, . and -");
+        }
+        return name;
+    }
+
     public static int port(Object value, int fallback) {
         return value instanceof Number n ? n.intValue() : fallback;
     }

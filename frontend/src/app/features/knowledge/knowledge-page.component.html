@@ -10,6 +10,9 @@
         }
       </select>
     </div>
+    <a actions class="eb-btn" routerLink="/setup" [queryParams]="schemaId() ? { schema: schemaId() } : {}" data-test="knowledge-setup">
+      <eb-icon name="rocket" [size]="14" /> Set up
+    </a>
     <eb-metadata-io-menu actions artifact="KNOWLEDGE" />
   </eb-page-header>
 

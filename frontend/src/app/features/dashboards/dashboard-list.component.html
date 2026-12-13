@@ -1,5 +1,11 @@
 <div class="eb-page">
   <eb-page-header title="Dashboards" subtitle="Report tiles, text and shared filters on one page.">
+    <!-- One root element per block, so each is projected into the header's actions slot. -->
+    @if (creatable().length && ai.canAsk()) {
+      <a actions class="eb-btn" routerLink="/dashboards/ai" [queryParams]="context.current() ? { workspaceId: context.current() } : {}" data-test="dash-create-ai">
+        <eb-icon name="sparkles" [size]="14" /> Create with AI
+      </a>
+    }
     @if (creatable().length) {
       <button actions type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New dashboard</button>
     }
@@ -13,6 +19,29 @@
       <input id="dash-search" class="eb-input" type="search" placeholder="Search dashboards" [value]="search()" (input)="search.set($any($event.target).value)" />
     </div>
   </div>
+
+  @if (builds.running().length) {
+    <section class="eb-card building" aria-labelledby="dash-building-title" data-test="dash-building">
+      <div class="eb-card__body">
+        <h2 id="dash-building-title" class="building__title"><eb-icon name="sparkles" [size]="14" /> Building with AI</h2>
+        <ul class="building__list">
+          @for (b of builds.running(); track b.id) {
+            <li class="building__item" data-test="dash-building-item">
+              <div class="building__main">
+                <span class="building__name">{{ b.name }}</span>
+                <span class="eb-subtle">{{ b.processed }} of {{ b.total }} charts · started {{ b.startedAt | ebAgo }}</span>
+              </div>
+              <div class="building__bar" role="progressbar" [attr.aria-valuenow]="progress(b.processed, b.total)" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'Progress of ' + b.name">
+                <span [style.width.%]="progress(b.processed, b.total)"></span>
+              </div>
+              <a class="eb-btn eb-btn--sm" routerLink="/dashboards/ai" [queryParams]="{ build: b.id }">View progress</a>
+            </li>
+          }
+        </ul>
+        <p class="eb-subtle building__hint">The dashboard appears in the list below as a draft when the build finishes. You can leave this page; the build keeps running.</p>
+      </div>
+    </section>
+  }
 
   <div class="eb-card eb-card--flush">
     <div class="eb-card__body">

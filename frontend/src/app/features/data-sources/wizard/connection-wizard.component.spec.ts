@@ -132,8 +132,10 @@ describe('ConnectionWizardComponent', () => {
       expect(q('#conn-host-error')).not.toBeNull();
     });
 
-    it('saves a live database, then offers a scan with a link to its progress', async () => {
+    it('saves a live database, then opens the setup flow for it', async () => {
       await render({ type: 'POSTGRESQL' });
+      expect(el.textContent).toContain('Save, then set it up');
+      expect(q('[aria-current="step"]')!.textContent).toContain('Connect');
       fillPostgres();
       type('#conn-key', 'sales');
       await submit();
@@ -141,23 +143,9 @@ describe('ConnectionWizardComponent', () => {
         jasmine.objectContaining({ name: 'Sales DW', key: 'sales', type: 'POSTGRESQL', secrets: { password: 'pw' } }),
         { silent: true },
       );
-      expect(q('[aria-current="step"]')!.textContent).toContain('Load data');
-      expect(q('#wizard-load-heading')!.textContent).toContain('“Sales DW” is connected');
-      button('Scan tables now').click();
-      fixture.detectChanges();
-      expect(api.scan).toHaveBeenCalledWith(70, null, { silent: true });
-      expect(el.textContent).toContain('Scan #88 started');
-      expect(q<HTMLAnchorElement>('a[href="/scans?connectionId=70"]')).not.toBeNull();
-    });
-
-    it('a scan that does not start says why', async () => {
-      await render({ type: 'POSTGRESQL' });
-      fillPostgres();
-      await submit();
-      api.scan.and.returnValue(throwError(() => new ApiError(409, 'A scan is already running')));
-      button('Scan tables now').click();
-      fixture.detectChanges();
-      expect(q('[role="alert"]')!.textContent).toContain('A scan is already running');
+      expect(toast.success).toHaveBeenCalledWith(jasmine.stringContaining('“Sales DW” is connected'));
+      expect(navigate).toHaveBeenCalledWith(['/setup', 70]);
+      expect(api.scan).not.toHaveBeenCalled();
     });
 
     it('CSV goes on to the upload step, REST API to the request step', async () => {

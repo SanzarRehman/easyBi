@@ -16,9 +16,9 @@ export const CATEGORY_LABELS: Readonly<Record<ConnectorCategory, string>> = {
 };
 
 export const CATEGORY_HINTS: Readonly<Record<ConnectorCategory, string>> = {
-  DATABASE: 'Query live: reports always read the latest data.',
+  DATABASE: 'Query live: reports always read the latest data. BigQuery and Athena tables are copied in and refreshed on a schedule.',
   FILE: 'Upload a file; EasyBI keeps a copy of its rows in the managed data store.',
-  ONLINE: 'Fetch JSON from an HTTP API, on demand or on a schedule.',
+  ONLINE: 'Fetch JSON from an HTTP API or read a Google Sheet, on demand or on a schedule.',
 };
 
 export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';

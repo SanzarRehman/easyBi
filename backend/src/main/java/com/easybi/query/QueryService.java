@@ -172,15 +172,23 @@ public class QueryService {
      */
     public QueryResult execute(AppUser user, Dataset dataset, QueryDefinition definition, Origin origin,
                                PlanCache cache) {
+        return execute(user, dataset, definition, origin, cache, QueryCompiler.MAX_LIMIT);
+    }
+
+    /** As {@link #execute(AppUser, Dataset, QueryDefinition, Origin, PlanCache)}, allowing up to {@code maxLimit} rows. */
+    public QueryResult execute(AppUser user, Dataset dataset, QueryDefinition definition, Origin origin,
+                               PlanCache cache, int maxLimit) {
         QueryDefinition q = definition.withDatasetId(dataset.id());
         String hash = hash(q);
         Instant start = Instant.now();
         Compiled compiled;
         SourceHandle source;
+        List<Subtotals.Plan> totalPlans;
         try {
             source = sources.forDataset(dataset);
             compiled = QueryCompiler.compile(dataset, plans(user, dataset, cache), q, LocalDate.now(clock),
-                    source.dialect());
+                    source.dialect(), maxLimit);
+            totalPlans = Subtotals.plan(q, compiled.columns());
         } catch (ApiException e) {
             boolean denied = e.status() == HttpStatus.FORBIDDEN;
             finish(user, dataset, origin, hash, denied ? Status.DENIED : Status.FAILED, null, start, e.getMessage());
@@ -206,9 +214,44 @@ public class QueryService {
         long millis = finish(user, dataset, origin, hash, compiled.sql() == null ? Status.NO_ROWS : Status.SUCCESS,
                 rows.size(), start, null);
         boolean showSql = user.hasRole(Role.PLATFORM_ADMIN) || user.hasRole(Role.DATA_ADMIN);
-        return new QueryResult(dataset.id(), compiled.columns(), List.copyOf(rows), rows.size(), truncated,
-                compiled.warnings(), compiled.security(), showSql ? compiled.sql() : null, millis,
+        QueryResult result = new QueryResult(dataset.id(), compiled.columns(), List.copyOf(rows), rows.size(),
+                truncated, compiled.warnings(), compiled.security(), showSql ? compiled.sql() : null, millis,
                 OffsetDateTime.now(clock));
+        return q.totals() == null || q.totals().groupings().isEmpty() ? result
+                : withTotals(user, dataset, q, totalPlans, result, compiled.sql() == null, origin, cache);
+    }
+
+    /**
+     * Adds the totals the definition asks for: each grouping is the same query at a coarser level, run through
+     * {@link #execute} (so it has the same filters, row and column security, history and audit). A grouping that
+     * fails leaves a warning instead of failing the rows.
+     */
+    private QueryResult withTotals(AppUser user, Dataset dataset, QueryDefinition q, List<Subtotals.Plan> plans,
+                                   QueryResult main, boolean noRows, Origin origin, PlanCache cache) {
+        List<String> warnings = new ArrayList<>(main.warnings());
+        List<QueryResult.TotalRows> totals = new ArrayList<>();
+        for (Subtotals.Plan plan : plans) {
+            if (noRows || plan.empty()) {
+                totals.add(new QueryResult.TotalRows(plan.groupedBy(), List.of(), false));
+            } else if (plan.usesRows()) {
+                totals.add(new QueryResult.TotalRows(plan.groupedBy(), main.rows(), main.truncated()));
+            } else {
+                try {
+                    QueryResult r = execute(user, dataset, plan.query(), origin, cache);
+                    List<List<Object>> rows = r.rows().stream().map(row -> Subtotals.layout(row, plan.columnMap()))
+                            .toList();
+                    totals.add(new QueryResult.TotalRows(plan.groupedBy(), rows, r.truncated()));
+                } catch (ApiException e) {
+                    warnings.add("Totals by " + (plan.groupedBy().isEmpty() ? "everything"
+                            : String.join(", ", plan.groupedBy())) + " could not be computed: " + e.getMessage());
+                }
+            }
+        }
+        String note = Subtotals.warning(q);
+        if (note != null && !plans.isEmpty()) {
+            warnings.add(note);
+        }
+        return main.withWarnings(List.copyOf(warnings)).withTotals(List.copyOf(totals));
     }
 
     /**
@@ -261,8 +304,10 @@ public class QueryService {
         if (definition == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "A report needs a query");
         }
-        return QueryCompiler.compile(dataset, QueryCompiler.openPlans(dataset), definition.withDatasetId(dataset.id()), LocalDate.now(clock))
-                .columns();
+        List<QueryCompiler.ResultColumn> columns = QueryCompiler.compile(dataset, QueryCompiler.openPlans(dataset),
+                definition.withDatasetId(dataset.id()), LocalDate.now(clock)).columns();
+        Subtotals.plan(definition, columns);
+        return columns;
     }
 
     private Map<String, TableAccessPlan> plans(AppUser user, Dataset dataset, PlanCache cache) {

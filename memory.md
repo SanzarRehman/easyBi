@@ -80,7 +80,7 @@ over the BRD.
 ## Stack and layout
 - `backend/` holds Spring Boot 4.2 on Java 25 (Maven wrapper), with:
   - Spring Security 7, Jackson 3 (`tools.jackson`), JdbcClient and Flyway: V1–V13 and V20–V35 on `main`
-    (V28–V35 came from `feature/knowledge-prep`). V14–V19 are unused gaps; never reuse them.
+    (V28–V35 came from `feature/knowledge-prep`); V37, V38, V39, V41, V42 on the second-source work branch (local) (V36 and V40 unused so far). V14–V19 are unused gaps; never reuse them.
   - **Java text blocks drop leading spaces**, so `"... where x" + """\n and y"""` glues words together ("ewhere");
     start a concatenated SQL text block with `" " + """`. It caused a 500 twice.
   - Tests: Testcontainers 2 and JaCoCo (target 90% lines). `*IT` classes run under Failsafe.
@@ -314,6 +314,100 @@ over the BRD.
       Nothing in the dev data is reviewed yet (only AI drafts, no preferred paths, no examples), so this measures
       drafts; preferred join paths (phase 3) are the steward's answer to the q49/q62 clarifications.
     - Embedding job (bge-m3) indexed 1,596 of 1,651 objects; 55 had nothing to embed.
+  - **Second dev source (branch the second-source work branch (local), 2026-12-12, not pushed):** the owner's own business database
+    (a local copy; owner approved sending it to the hosted model) replaced `bpa_final_1` in local dev: 134 tables,
+    168 foreign keys. Its gold sets (44 questions, plus 20 complex) and the data stay outside the public repo
+    (`~/EasyBi-local/eval`, loaded with EASYBI_AI_EVAL_GOLD_SET_DIR). gpt-6.1-terra, agent, examples off,
+    result-checked:
+    - AI drafts only: 38/44 and 14/20, about 20k and 37k tokens per question.
+    - After a steward pass (18 joins approved, 3 rejected, one preferred path, 9 tables' descriptions saying which
+      table is the source of truth and what codes mean) plus the fixes below: 41/44 and 18/20, same tokens.
+    - Fixes on the branch: the metadata channel can go back to SHARED (key guard false positive); Ask joins a table
+      to itself along a verified self relationship (prompt `ask-5`/`agent-5`; a manager's name); a preferred path
+      also rules on longer paths through both tables (it applied only to that exact pair before).
+    - **Binding metrics (`MetricCheck`):** when a question names an approved METRIC term with a rule, a proposed
+      dataset must read the rule's table and measure its columns with its aggregate, with its row condition as a
+      filter or inside a formula (columns are compared, not formula text). The first miss goes back to the model
+      with the definitions; a second is accepted with a warning. A metric's table is always offered to the proposal
+      step. Six business metrics are defined (receivables, collected, outstanding, payables, monthly costs,
+      reassigned work orders). On the 15 questions naming them: 12 passed before and still pass, 2 were sent back
+      and then passed, i31 and i49 now pass; c01, c20, i50 still miss.
+    - A lone `sort` (or filter, measure ...) object is read as a list of one (was a repair round, about 10k tokens).
+    - **Engine gap (c01):** two one-to-many facts joined to one parent (receivables and payables per work order)
+      repeat each other's rows, so sums are overstated. The compiler only warns (fan-out). Fix: aggregate each
+      fact branch on its own, then join (as Power BI and Looker do).
+    - i50 depends on what "client company" means (the work order's `customer` text or the `clients` table, which
+      links only through payment history): a question for the owner. c20's check was too strict and now accepts
+      both readings.
+    - Still missed besides those: an unrequested "active" filter (i25).
+    - The full backend suite has not run on this branch yet.
+  - **Power BI-style flow (branch the second-source work branch (local), 2026-12-13, owner: "fill the gaps ... behaviour like power bi
+    ... make the flow fixed and professional"):** built by four agents in worktrees, merged and verified together.
+    - **Multi-fact queries** (`query/MultiFact.java`): measures from tables in different one-to-many branches are
+      aggregated per branch (each with its row security), combined with `UNION ALL` + group by on the dimensions,
+      then modifiers, HAVING, top N run on the combined rows. Filters on another branch's table become `EXISTS`
+      with its row policy; cases where that would change the meaning keep the join and the fan-out warning.
+      Single-fact SQL is unchanged. Checked against SQL on the business source (overstated sums fixed).
+    - **Set up data** (`/setup`, `setup/` package, `GET /api/setup/connections|status`): seven steps per connection
+      and schema (connect, scan, describe, review, relationships, terms, ready) with states, counts and one next
+      action; scan, prepare and join check run in place. Opens after a database connection is saved; links from
+      Connections, Knowledge and a Home callout.
+    - **One-step save** (`POST /api/ai/ask/save`): proposed dataset + report in one transaction; reuses a dataset
+      saved from the same conversation (`ai_saved_dataset`, Flyway V37).
+    - **Dashboards built with AI** (`/dashboards/ai`, `/api/ai/dashboards/plan|builds`): plan (one AI call, 4–8
+      charts), user edits the plan, build job runs Ask per chart, saves, lays out (KPIs on top, two columns,
+      tables full width); partial results, retry, cancel, token/time budget (`easybi.ai.dashboard.*`). Real run on
+      the business source: 6/6 charts, about 142k tokens, KPIs match SQL.
+    - **One shared dataset per build (2026-12-13, owner: "yes do it"):** a build's charts share a dataset, like a
+      Power BI semantic model, so cross-filters reach every tile. The datasets earlier charts used are offered to
+      Ask first (`askInBackground(..., shared)`, with a prompt line naming their base table), and a proposal with
+      the same base table and LEFT equality joins is merged into the build's dataset (`ai/ask/DatasetMerge`, only
+      additions; taken names become `name_2` and the chart's query is renamed; outcome EXTENDED). The dataset is
+      named "<dashboard> data". Proposals from another base table still create a second dataset. Existing
+      (curated) datasets are used as they are, never changed. Build list: `GET /api/ai/dashboards/builds`; the
+      Dashboards page shows running builds, and a toast links the finished dashboard. Not yet tried on a live build.
+    - **Interactions:** click a point to cross-filter the other tiles (chip, Ctrl/Cmd-click adds, Esc clears),
+      date drill (year, quarter, month, day; drill mode, next level, up), right-click "Show details" (distinct
+      rows, at most 500, security applied). APIs: dashboard run `crossFilters`/`drills`, report run `drill`,
+      `POST /api/reports/{id}/details`. Filters on a field hidden from the caller are skipped, not a 403.
+    - Tests (laptop): backend `./mvnw clean verify` 478 unit + 296 integration (1 skipped), 92.8% lines; frontend
+      1,572 unit tests, 97.4% lines; `ng build` OK. Playwright 57 of 62 pass (data-sources spec updated for the
+      setup flow); 3 fail only because they need hand-made state of the old dev database (security attributes
+      `region`/`branch`, the "Open tasks check" routine, a dataset on `act_ru_task` for lineage), 2 skipped.
+    - **E2E needs the Flowable dev source**: local dev now runs on the business source, so Playwright ran against a separate
+      platform database (`easybi_e2e` on 55532, `EASYBI_DB_URL` override, standard dev source, then a full scan
+      and graph rebuild). Neo4j is shared: rebuild the graph after switching back.
+    - Ollama (bge-m3) was removed on the owner's request (2026-12-13); the metadata AI channel is OFF, so Ask is
+      keyword-only locally and AI descriptions are off until the channel is set again (SHARED uses 9Router).
+  - **Power BI / Quick parity (branch the second-source work branch (local), 2026-12-13, owner: "build according to the plan", the
+    10-gap list):** built by agents in worktrees, merged and tested together. Details in the backend/frontend READMEs.
+    1. **Sharing** (`share/`, V38): one dashboard or report with a user (VIEW, or EDIT for workspace members only;
+       no groups exist), organisation links (token shown once, hash stored), "Shared with me" in Library. A
+       share-only user reaches nothing else; a dashboard share runs its tiles only through the dashboard.
+    2. **Export** (`export/`): Excel of a report or dashboard (one sheet per tile, About sheet, security as running,
+       `easybi.export.max-rows`); tile CSV/Excel; PDF, PNG and print made in the browser (`html-to-image`, own PDF
+       writer). A dashboard export from the viewer takes the page on screen; through the API without `pageId`, all pages.
+    3. **Email** (`mail/`, `subscription/`, V39): SMTP under Admin → Email settings (password encrypted, env
+       `EASYBI_MAIL_*`), subscriptions (hourly/daily/weekly/monthly; each recipient gets their own data; optional
+       Excel), routine alert emails checked per recipient. Mailpit in the dev compose (SMTP 51025, UI 58025). Off on
+       the server until SMTP is set. Subscriptions run the dashboard's first page only.
+    4. **Matrix + conditional formatting**: `MATRIX` visual; totals/subtotals computed by the database
+       (`QueryDefinition.totals`, `query/Subtotals.java`), also for the table total row; colour scales, rules, data
+       bars, icons, KPI target colours.
+    5. **Hierarchy drill + drill-through** (V41): dataset `hierarchies`, drill along them in reports/tiles/embeds;
+       report option `drillThrough` and `GET /api/reports/{id}/drillthrough-targets`.
+    6. **Dashboard pages** (V41): `layout {pages}` (old `{tiles}` read as "Page 1"), `RunRequest.pageId`.
+    7. **Visuals**: GAUGE, FUNNEL, TREEMAP, WATERFALL, HEATMAP, MAP (Natural Earth GeoJSON bundled, loaded lazily).
+    8. **Connectors** (V42): Oracle, Redshift, Snowflake live; BigQuery, Athena, Google Sheets imported. **None
+       live-tested** (unit tests, fakes, local stubs only). The Snowflake driver adds about 95 MB to the image.
+       Athena with the server's own AWS credentials needs `EASYBI_ATHENA_ALLOW_DEFAULT_CREDENTIALS=true`.
+    9. **Embedding** (`embed/`): SECURE (signed in, same site only because the cookie is SameSite=Strict) and
+       PUBLIC tokens (workspace admin, published items, required expiry, runs as the creator, re-checked each
+       request, read-only); only `/embed/...` is frameable (nginx `auth_request` to `/api/embed/frame-policy`).
+    10. **Reference lines, trend line, forecast** (Holt-Winters in `shared/charts/forecast.ts`).
+    - Tests (laptop, targeted, never the full backend suite): backend 602 unit tests and every IT of the touched
+      areas (about 140, all pass); frontend 1,862 unit tests pass; `ng build` OK. Not done: Playwright (a
+      `delivery.spec.ts` is written but never run), no browser look at the new charts, maps, PDF output or embeds.
   - Improve the AI suggested-question heuristic; it should avoid ID columns.
   - Security review of waves 6 and 7 (2026-12-11): the five most serious findings are fixed and merged
     (custom SQL as superuser plus the `U&` and control-character bypasses, graph tooltip

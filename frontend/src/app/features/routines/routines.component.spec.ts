@@ -2,6 +2,9 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RoutineView } from '@core/api/models';
 import { RoutineApi } from '@core/api/routine-api.service';
+import { MailApi } from '@core/api/mail-api.service';
+import { SubscriptionApi } from '@core/api/subscription-api.service';
+import { AuthService } from '@core/auth/auth.service';
 import { FeedUnread } from '@core/feed/feed-unread.service';
 import { ApiError } from '@core/http/api-error';
 import { ToastService } from '@core/notify/toast.service';
@@ -44,6 +47,9 @@ describe('RoutinesComponent', () => {
         { provide: ToastService, useValue: toast },
         { provide: FeedUnread, useValue: unread },
         { provide: DialogService, useValue: dialogs },
+        { provide: SubscriptionApi, useValue: { list: () => of([]) } },
+        { provide: MailApi, useValue: { status: () => of({ enabled: true }) } },
+        { provide: AuthService, useValue: { user: () => null } },
       ],
     });
     router = TestBed.inject(Router);
@@ -143,6 +149,8 @@ describe('RoutinesComponent', () => {
       schedule: { frequency: 'DAILY', time: '09:00', dayOfWeek: null, timezone: 'Asia/Dhaka' },
       condition: { measure: 'row_count', operator: 'GT', threshold: 40 },
       enabled: false,
+      email: false,
+      recipientIds: null,
     });
     expect(toast.success).toHaveBeenCalledWith('“Open tasks check” is paused.');
     expect(el.querySelector('[data-test="routine-card"]')!.classList).toContain('paused');
@@ -249,5 +257,26 @@ describe('RoutinesComponent', () => {
     api.delete.and.returnValue(throwError(() => new ApiError(404, 'gone')));
     await component().remove(routine());
     expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows alert email recipients on the card', async () => {
+    setup([routine({ email: true, recipients: [{ userId: 1, username: 'a', displayName: null, hasEmail: true }, { userId: 2, username: 'b', displayName: null, hasEmail: true }] })]);
+    await render();
+    expect(el.querySelector('[data-test="routine-email-fact"]')!.textContent).toContain('2 people');
+  });
+
+  it('has a My subscriptions tab, opened with ?tab=subscriptions', async () => {
+    setup();
+    fixture = TestBed.createComponent(RoutinesComponent);
+    fixture.componentRef.setInput('tab', 'subscriptions');
+    await settle();
+    el = fixture.nativeElement;
+    expect(el.querySelector('eb-my-subscriptions')).toBeTruthy();
+    expect(button('New routine')).toBeUndefined();
+    expect(el.textContent).toContain('No subscriptions yet');
+    component().selectTab('routines');
+    expect(router.navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { tab: null } }));
+    component().selectTab('subscriptions');
+    expect(router.navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { tab: 'subscriptions' } }));
   });
 });

@@ -6,6 +6,7 @@ import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.DataKind;
 import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
+import com.easybi.dataset.DatasetModel.Hierarchy;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
 import com.easybi.dataset.DatasetModel.RangeCondition;
@@ -24,13 +25,21 @@ public final class DatasetApi {
      * Create or replace a dataset. {@code tables} are listed parents first; the first one is the base table and has
      * no parent. {@code fields} may be omitted (null) to expose every column with suggested names, roles and
      * aggregations. {@code workspaceId} is only read on create. {@code calculatedFields} are formulas over the
-     * fields; on update, null keeps the dataset's current ones and an empty list removes them.
+     * fields; on update, null keeps the dataset's current ones and an empty list removes them. {@code hierarchies}
+     * are drill paths of 2 to 6 dimension fields (see {@link Hierarchies}); on update, null keeps the current ones
+     * (those whose fields are gone are dropped with a warning) and an empty list removes them.
      */
     public record DatasetRequest(Long workspaceId, String name, String description, List<TableRequest> tables,
-                                 List<FieldRequest> fields, List<CalculatedFieldRequest> calculatedFields) {
+                                 List<FieldRequest> fields, List<CalculatedFieldRequest> calculatedFields,
+                                 List<Hierarchy> hierarchies) {
+        public DatasetRequest(Long workspaceId, String name, String description, List<TableRequest> tables,
+                              List<FieldRequest> fields, List<CalculatedFieldRequest> calculatedFields) {
+            this(workspaceId, name, description, tables, fields, calculatedFields, null);
+        }
+
         public DatasetRequest(Long workspaceId, String name, String description, List<TableRequest> tables,
                               List<FieldRequest> fields) {
-            this(workspaceId, name, description, tables, fields, null);
+            this(workspaceId, name, description, tables, fields, null, null);
         }
     }
 
@@ -105,12 +114,13 @@ public final class DatasetApi {
                                 List<String> warnings, String createdBy, OffsetDateTime createdAt, String updatedBy,
                                 OffsetDateTime updatedAt, String publishedBy, OffsetDateTime publishedAt,
                                 List<UnverifiedJoin> unverifiedJoins, List<CalculatedFieldView> calculatedFields,
-                                String key) {
+                                String key, List<Hierarchy> hierarchies) {
     }
 
     /** Result of validating a request without saving it. */
     public record Validation(List<TableView> tables, List<FieldView> fields, List<String> warnings,
-                             List<UnverifiedJoin> unverifiedJoins, List<CalculatedFieldView> calculatedFields) {
+                             List<UnverifiedJoin> unverifiedJoins, List<CalculatedFieldView> calculatedFields,
+                             List<Hierarchy> hierarchies) {
     }
 
     /**

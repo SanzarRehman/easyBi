@@ -120,6 +120,63 @@ public class AiGateway {
     }
 
     /**
+     * For background jobs that act for a user (building a dashboard): like {@link #admit}, but answers false instead
+     * of failing when the caller's per-minute allowance is used up, so the job can wait. Not audited when refused.
+     */
+    public boolean tryAdmit(AppUser user, Feature feature) {
+        AiChannel channel = channel(feature);
+        if (!channel.enabled()) {
+            throw AiException.notConfigured();
+        }
+        return channel.limiter().tryAcquire(user.id());
+    }
+
+    /**
+     * Counts the tokens of every model call this thread makes until the meter is closed (reported by the provider,
+     * else estimated at four characters a token). For budgets across several Ask questions, such as a dashboard
+     * build. Meters do not nest: a new one replaces the thread's current one.
+     */
+    public static Meter meter() {
+        Meter meter = new Meter();
+        METER.set(meter);
+        return meter;
+    }
+
+    private static final ThreadLocal<Meter> METER = new ThreadLocal<>();
+
+    /** Tokens and model calls counted on one thread; see {@link #meter()}. */
+    public static final class Meter implements AutoCloseable {
+        private long tokens;
+        private int calls;
+
+        public long tokens() {
+            return tokens;
+        }
+
+        public int calls() {
+            return calls;
+        }
+
+        void add(AiPrompt prompt, AiCompletion completion) {
+            calls++;
+            Integer total = completion.usage().totalTokens();
+            if (total == null && completion.usage().inputTokens() != null) {
+                total = completion.usage().inputTokens()
+                        + (completion.usage().outputTokens() == null ? 0 : completion.usage().outputTokens());
+            }
+            tokens += total != null ? total
+                    : (chars(prompt) + (completion.text() == null ? 0 : completion.text().length())) / 4;
+        }
+
+        @Override
+        public void close() {
+            if (METER.get() == this) {
+                METER.remove();
+            }
+        }
+    }
+
+    /**
      * Calls the model. {@code context} adds non-sensitive identifiers to the audit event (table or dataset ids).
      * The completion's {@code json} is the first JSON object in the answer, or null.
      */
@@ -150,6 +207,10 @@ public class AiGateway {
         try {
             AiCompletion completion = channel.provider().complete(prompt);
             completion = completion.withJson(AiJson.firstObject(completion.text(), json).orElse(null));
+            Meter meter = METER.get();
+            if (meter != null) {
+                meter.add(prompt, completion);
+            }
             details.put("millis", Duration.between(start, Instant.now()).toMillis());
             putIfPresent(details, "promptTokens", completion.usage().inputTokens());
             putIfPresent(details, "completionTokens", completion.usage().outputTokens());

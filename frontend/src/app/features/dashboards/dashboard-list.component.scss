@@ -45,3 +45,56 @@
 td .eb-badge + .eb-badge {
   margin-left: var(--eb-space-1);
 }
+
+.building {
+  margin-bottom: var(--eb-space-4);
+  background: var(--eb-accent-subtle);
+}
+.building__title {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+  margin: 0 0 var(--eb-space-2);
+  font-size: var(--eb-fs-md);
+}
+.building__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-2);
+}
+.building__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 220px) auto;
+  align-items: center;
+  gap: var(--eb-space-3);
+}
+.building__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.building__name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.building__bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--eb-border);
+  overflow: hidden;
+  > span {
+    display: block;
+    height: 100%;
+    background: var(--eb-accent);
+    transition: width var(--eb-duration-slow, 0.3s) var(--eb-ease, ease);
+  }
+}
+.building__hint {
+  margin: var(--eb-space-2) 0 0;
+  font-size: var(--eb-fs-sm);
+}

@@ -13,6 +13,7 @@ import { FEATURES } from '@core/features';
 import { SEVERITY_LABELS, SEVERITY_TONES, TYPE_ICONS as FEED_ICONS } from '@features/feed/feed-items';
 import { FavoriteService } from '@features/library/favorite.service';
 import { LibraryCardComponent } from '@features/library/library-card.component';
+import { SetupCalloutComponent } from '@features/setup/setup-callout.component';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { StatTileComponent } from '@shared/components/stat-tile/stat-tile.component';
 import { EmptyStateComponent } from '@shared/components/states/empty-state.component';
@@ -56,6 +57,7 @@ export function defaultSpace(spaces: readonly WorkspaceView[], current: number |
     ErrorStateComponent,
     EmptyStateComponent,
     LibraryCardComponent,
+    SetupCalloutComponent,
     SpaceBadgeComponent,
     AgoPipe,
     DateTimePipe,
@@ -134,6 +136,14 @@ export class HomeComponent {
     const space = this.space();
     if (!q || space === null) return;
     void this.router.navigate(['/ask'], { queryParams: { q, send: 1, workspaceId: space } });
+  }
+
+  /** "Build a dashboard": plans a whole dashboard from the composer's text, in the composer's space. */
+  buildDashboard(): void {
+    const space = this.space();
+    if (space === null) return;
+    const request = this.question().trim();
+    void this.router.navigate(['/dashboards/ai'], { queryParams: request ? { workspaceId: space, request } : { workspaceId: space } });
   }
 
   /** A suggestion carries its own space and dataset. */

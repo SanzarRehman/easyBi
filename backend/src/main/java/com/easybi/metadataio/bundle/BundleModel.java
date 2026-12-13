@@ -7,6 +7,7 @@ import com.easybi.dataset.DatasetModel.Aggregation;
 import com.easybi.dataset.DatasetModel.Cardinality;
 import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
+import com.easybi.dataset.DatasetModel.Hierarchy;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
 import com.easybi.dataset.DatasetModel.RangeCondition;
@@ -84,9 +85,17 @@ public final class BundleModel {
     public record Member(String username, MemberRole role) {
     }
 
-    /** {@code calculatedFields}: absent keeps a dataset's current ones on import; an empty list removes them. */
+    /**
+     * {@code calculatedFields} and {@code hierarchies}: absent keeps a dataset's current ones on import; an empty list
+     * removes them.
+     */
     public record Dataset(String key, String workspace, String name, String description, Status status,
-                          List<DatasetTable> tables, List<Field> fields, List<CalculatedField> calculatedFields) {
+                          List<DatasetTable> tables, List<Field> fields, List<CalculatedField> calculatedFields,
+                          List<Hierarchy> hierarchies) {
+        public Dataset(String key, String workspace, String name, String description, Status status,
+                       List<DatasetTable> tables, List<Field> fields, List<CalculatedField> calculatedFields) {
+            this(key, workspace, name, description, status, tables, fields, calculatedFields, null);
+        }
     }
 
     /**
@@ -116,8 +125,20 @@ public final class BundleModel {
                          VisualSpec visual, QueryDefinition query, Boolean published) {
     }
 
+    /**
+     * {@code pages} hold the tiles; bundles written before dashboards had pages carry {@code tiles} instead, read as
+     * one page.
+     */
     public record Dashboard(String key, String workspace, String name, String description, List<Tile> tiles,
-                            List<Filter> filters, Boolean published) {
+                            List<Filter> filters, Boolean published, List<Page> pages) {
+        public Dashboard(String key, String workspace, String name, String description, List<Tile> tiles,
+                         List<Filter> filters, Boolean published) {
+            this(key, workspace, name, description, tiles, filters, published, null);
+        }
+    }
+
+    /** A dashboard page (tab) and its tiles. */
+    public record Page(String id, String name, List<Tile> tiles) {
     }
 
     /** A grid tile; REPORT tiles name their report by key. */

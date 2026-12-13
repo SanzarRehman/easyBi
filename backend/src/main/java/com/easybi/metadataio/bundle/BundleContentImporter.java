@@ -143,7 +143,7 @@ class BundleContentImporter {
         ContentKeys.check(d.key(), "A dataset key");
         long workspaceId = keys.require(Kind.WORKSPACE, d.workspace());
         DatasetRequest request = new DatasetRequest(workspaceId, d.name(), d.description(), tables(d), fields(d),
-                calculated(d));
+                calculated(d), d.hierarchies());
         Optional<Long> existing = keys.id(Kind.DATASET, d.key());
         long id;
         Outcome outcome;
@@ -158,7 +158,7 @@ class BundleContentImporter {
                 throw new ApiException(HttpStatus.CONFLICT,
                         "Dataset " + d.key() + " belongs to another workspace here");
             }
-            var wanted = resolver.resolve(request, current.calculatedFields());
+            var wanted = resolver.resolve(request, current.calculatedFields(), current.hierarchies());
             List<String> changes = new ArrayList<>();
             diff(changes, "name", current.name(), d.name() == null ? null : d.name().strip());
             diff(changes, "description", blank(current.description()), blank(d.description()));
@@ -166,6 +166,7 @@ class BundleContentImporter {
             diff(changes, "fields", fieldShape(current.fields()), fieldShape(wanted.fields()));
             diff(changes, "calculatedFields", calculatedShape(current.calculatedFields()),
                     calculatedShape(wanted.calculatedFields()));
+            diff(changes, "hierarchies", tree(current.hierarchies()), tree(wanted.hierarchies()));
             if (!changes.isEmpty()) {
                 datasets.update(user, id, request);
             }
@@ -294,11 +295,20 @@ class BundleContentImporter {
     private Outcome dashboard(AppUser user, Dashboard d) {
         ContentKeys.check(d.key(), "A dashboard key");
         long workspaceId = keys.require(Kind.WORKSPACE, d.workspace());
-        List<com.easybi.dashboard.DashboardApi.Tile> tiles = new ArrayList<>();
-        for (BundleModel.Tile t : nonNull(d.tiles())) {
-            Long reportId = t.report() == null ? null : keys.require(Kind.REPORT, t.report());
-            tiles.add(new com.easybi.dashboard.DashboardApi.Tile(t.id(), t.type(), reportId, t.x(), t.y(), t.w(),
-                    t.h(), t.titleOverride(), t.markdown()));
+        List<BundleModel.Page> bundlePages = d.pages() != null ? d.pages()
+                : List.of(new BundleModel.Page(Layout.FIRST_PAGE_ID, Layout.FIRST_PAGE_NAME, d.tiles()));
+        List<com.easybi.dashboard.DashboardApi.Page> pages = new ArrayList<>();
+        for (BundleModel.Page page : bundlePages) {
+            if (page == null) {
+                continue;
+            }
+            List<com.easybi.dashboard.DashboardApi.Tile> tiles = new ArrayList<>();
+            for (BundleModel.Tile t : nonNull(page.tiles())) {
+                Long reportId = t.report() == null ? null : keys.require(Kind.REPORT, t.report());
+                tiles.add(new com.easybi.dashboard.DashboardApi.Tile(t.id(), t.type(), reportId, t.x(), t.y(), t.w(),
+                        t.h(), t.titleOverride(), t.markdown()));
+            }
+            pages.add(new com.easybi.dashboard.DashboardApi.Page(page.id(), page.name(), tiles));
         }
         List<DashboardFilter> filters = new ArrayList<>();
         for (BundleModel.Filter f : nonNull(d.filters())) {
@@ -306,7 +316,7 @@ class BundleContentImporter {
                     : f.appliesTo().stream().map(k -> keys.require(Kind.DATASET, k)).toList();
             filters.add(new DashboardFilter(f.id(), f.label(), f.field(), f.operator(), f.values(), appliesTo));
         }
-        DashboardRequest request = new DashboardRequest(workspaceId, d.name(), d.description(), new Layout(tiles),
+        DashboardRequest request = new DashboardRequest(workspaceId, d.name(), d.description(), new Layout(pages),
                 filters, NOTE);
         Optional<Long> existing = keys.id(Kind.DASHBOARD, d.key());
         long id;

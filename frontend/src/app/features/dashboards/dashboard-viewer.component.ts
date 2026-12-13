@@ -1,8 +1,21 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, numberAttribute, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, numberAttribute, signal, untracked, viewChild } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { DashboardApi } from '@core/api/dashboard-api.service';
-import { Dashboard, DashboardFilter, DashboardRun, DashboardTile, Dataset, QueryFilter, TileResult, VersionSelector } from '@core/api/models';
+import { ExportApi } from '@core/api/export-api.service';
+import {
+  Dashboard,
+  DashboardFilter,
+  DashboardRun,
+  DashboardRunRequest,
+  DashboardTile,
+  DashboardTileDrill,
+  Dataset,
+  DrillThroughTarget,
+  QueryFilter,
+  TileResult,
+  VersionSelector,
+} from '@core/api/models';
 import { AuthService } from '@core/auth/auth.service';
 import { AiPanelService, AskContext } from '@core/ai/ai-panel.service';
 import { AiStatusService } from '@core/ai/ai-status.service';
@@ -10,7 +23,20 @@ import { ApiError } from '@core/http/api-error';
 import { BreadcrumbService } from '@core/layout/breadcrumb.service';
 import { ToastService } from '@core/notify/toast.service';
 import { AiSlotComponent } from '@shared/ai/ai-slot.component';
+import { PointClick } from '@shared/charts/chart.component';
+import { ChartPoint, PointKey, pointFilters } from '@shared/charts/chart-points';
+import { DetailsDialogComponent, DetailsDialogData } from '@shared/charts/details-dialog.component';
+import { DrillState, drillDown, drillPointValue, drillRequest, drillUp, drilledVisual, expandLevel, initialDrill } from '@shared/query/drill';
+import { DRILL_THROUGH_PARAM, DRILL_THROUGH_VALUE, drillThroughFilters, encodeUrlFilters } from '@shared/query/drill-through';
+import { DrillThroughNavService } from '@shared/query/drill-through-nav.service';
+import { DrillThroughTargetsService } from '@shared/query/drill-through-targets.service';
+import { datasetHierarchies } from '@shared/query/hierarchy-drill';
 import { LineageLinkComponent } from '@features/graph/lineage/lineage-link.component';
+import { DeliveryMenuComponent } from '@features/delivery/delivery-menu.component';
+import { fileName, filterLine } from '@features/delivery/delivery-text';
+import { csvFileName, resultToCsv } from '@features/reports/report-draft';
+import { normalizeOptions } from '@shared/charts/visual-options';
+import { SAVE_FILE } from '@shared/export/save-file';
 import { DialogService } from '@shared/components/dialog/dialog.service';
 import { IconComponent } from '@shared/components/icon/icon.component';
 import { EmptyStateComponent } from '@shared/components/states/empty-state.component';
@@ -34,19 +60,44 @@ import {
   withQueryFilter,
 } from './dashboard-common';
 import { DashboardTileComponent } from './dashboard-tile.component';
+import {
+  TileSelection,
+  clearSelection,
+  filtersFromOtherTiles,
+  selectPoint,
+  selectedKeys,
+  selectionLabel,
+  toCrossFilters,
+  unfilteredBy,
+} from './cross-filter';
 import { DatasetMetaService } from './dataset-meta.service';
 import { TileFullscreenDialogComponent } from './dialogs/tile-fullscreen-dialog.component';
 import { VersionsDialogComponent, VersionsDialogData } from './dialogs/versions-dialog.component';
 import { stackOrder } from './grid-layout';
+import { layoutPages, pageOf } from './dashboard-pages';
+import { PageTabsComponent } from './page-tabs.component';
+import { ShareButtonComponent } from '@features/share/share-button.component';
 
 /** Debounce between a filter change and the re-run. */
 export const FILTER_DEBOUNCE_MS = 400;
 
 interface RunRequest {
   id: number;
-  version: VersionSelector;
-  filters: DashboardFilter[];
+  request: DashboardRunRequest;
   delay: number;
+}
+
+interface SelectionChip {
+  tileId: string;
+  label: string;
+  tileTitle: string;
+}
+
+/** What "Back" from a drill-through restores. */
+interface ViewerState {
+  filters: DashboardFilter[];
+  selections: TileSelection[];
+  drills: Record<string, DrillState>;
 }
 
 interface FilterView {
@@ -60,10 +111,19 @@ interface FilterView {
  * Dashboard viewer: runs every report tile at once (POST /api/dashboards/{id}/run) with the filter bar's values,
  * renders the 12-column grid (stacked on narrow screens), and offers publish / versions / duplicate / delete to
  * those allowed. Contributors can switch between the published version and the latest draft.
+ *
+ * Interactions (not saved): clicking a data point cross-filters the other tiles (a chip per selection; Esc clears
+ * all), tiles with a date hierarchy drill down and up per tile, and "Show details" lists the rows behind a point.
+ * All of it goes through the same run request (`crossFilters`, `drills`), so security applies as for any run.
+ *
+ * Pages show as tabs (`?page=` in the URL); only the page shown runs (`pageId`), dashboard filters apply to every
+ * page, cross-filters and drills stay on their page. "Drill through → <report>" opens a target report with the
+ * clicked values; "Back" there returns here with the filters, selections and drills as they were.
  */
 @Component({
   selector: 'eb-dashboard-viewer',
   imports: [
+    ShareButtonComponent,
     RouterLink,
     LineageLinkComponent,
     IconComponent,
@@ -73,12 +133,15 @@ interface FilterView {
     SpinnerComponent,
     FilterEditorComponent,
     DashboardTileComponent,
+    PageTabsComponent,
     AiSlotComponent,
+    DeliveryMenuComponent,
     AgoPipe,
     DateTimePipe,
   ],
-  providers: [DatasetMetaService],
+  providers: [DatasetMetaService, DrillThroughTargetsService],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'onEscape($event)' },
   templateUrl: './dashboard-viewer.component.html',
   styleUrl: './dashboard-viewer.component.scss',
 })
@@ -90,8 +153,17 @@ export class DashboardViewerComponent {
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   private readonly breadcrumbs = inject(BreadcrumbService);
+  private readonly exports = inject(ExportApi);
+  private readonly saveFile = inject(SAVE_FILE);
+  /** The tiles grid, pictured by PDF and PNG exports. */
+  private readonly grid = viewChild<ElementRef<HTMLElement>>('grid');
+  protected readonly exportTarget = computed(() => this.grid()?.nativeElement ?? null);
+  private readonly drillThroughNav = inject(DrillThroughNavService);
+  private readonly drillThroughTargets = inject(DrillThroughTargetsService);
 
   readonly dashboardId = input.required<number, unknown>({ transform: numberAttribute });
+  /** The page shown (query parameter); the first page when absent or unknown. */
+  readonly page = input<string | undefined>();
 
   protected readonly mode = signal<VersionSelector>('LATEST');
   protected readonly dashboard = rxResource({
@@ -129,8 +201,12 @@ export class DashboardViewerComponent {
   protected readonly running = signal(false);
   protected readonly runError = signal<unknown>(null);
   protected readonly refreshingTile = signal<string | null>(null);
+  /** A tile whose result cannot change with the pending run (the source of a new selection): no loading state. */
+  protected readonly steadyTile = signal<string | null>(null);
   protected readonly results = computed(() => new Map((this.run()?.tiles ?? []).map((t) => [t.tileId, t])));
-  protected readonly tiles = computed(() => stackOrder(this.dashboard.value()?.version.layout.tiles ?? []));
+  protected readonly pages = computed(() => layoutPages(this.dashboard.value()?.version.layout));
+  protected readonly currentPage = computed(() => pageOf(this.pages(), this.page()));
+  protected readonly tiles = computed(() => stackOrder(this.currentPage().tiles));
   protected readonly reportsById = computed(() => new Map((this.dashboard.value()?.reports ?? []).map((r) => [r.reportId, r])));
   protected readonly busy = signal<string | null>(null);
 
@@ -140,6 +216,58 @@ export class DashboardViewerComponent {
     const d = this.dashboard.value();
     return d ? { workspaceId: d.workspaceId, myRole: d.myRole } : null;
   });
+
+  /** Cross-filter selections, one per source tile. */
+  protected readonly selections = signal<TileSelection[]>([]);
+  /** Drill states of the tiles that were drilled (the others are at their report's own level). */
+  protected readonly drills = signal<Record<string, DrillState>>({});
+  /** Each tile's date hierarchy at the report's own level (null: its visual cannot drill). */
+  private readonly drillBase = computed(() => {
+    const reports = this.reportsById();
+    const hierarchies = new Map(this.datasets().map((ds) => [ds.id, datasetHierarchies(ds)] as const));
+    return new Map(this.tiles().map((t) => {
+      const r = reports.get(t.reportId ?? -1);
+      return [t.id, r?.available && r.visual ? initialDrill(r.visual.type, r.query, hierarchies.get(r.datasetId ?? -1) ?? []) : null] as const;
+    }));
+  });
+  protected readonly selectedByTile = computed(() => {
+    const list = this.selections();
+    return new Map<string, PointKey[]>(this.tiles().map((t) => [t.id, selectedKeys(list, t.id)]));
+  });
+  protected readonly chips = computed<SelectionChip[]>(() => {
+    const byId = new Map(this.tiles().map((t) => [t.id, t]));
+    return this.selections().map((s) => {
+      const tile = byId.get(s.tileId);
+      return { tileId: s.tileId, label: selectionLabel(s), tileTitle: tile ? this.title(tile) : s.tileId };
+    });
+  });
+  /** Visible field names per dataset, to tell which tiles a selection cannot reach. */
+  private readonly fieldsByDataset = computed(
+    () => new Map(this.datasets().map((ds) => [ds.id, new Set(ds.fields.filter((f) => f.access !== 'HIDDEN').map((f) => f.name))])),
+  );
+  protected readonly hints = computed(() => {
+    const list = this.selections();
+    const reports = this.reportsById();
+    const fields = this.fieldsByDataset();
+    return new Map(
+      this.tiles().map((t) => {
+        const datasetId = reports.get(t.reportId ?? -1)?.datasetId;
+        const missing = unfilteredBy(list, t.id, datasetId != null ? (fields.get(datasetId) ?? null) : null);
+        return [t.id, missing.length ? `Not filtered by ${missing.join('; ')}` : null] as const;
+      }),
+    );
+  });
+
+  /** The filters and selections in effect, in words (the header of PDF and PNG exports). */
+  protected readonly filterLines = computed(() => [
+    ...this.filterViews()
+      .filter((v) => v.query.values.length || v.query.operator === 'IS_NULL' || v.query.operator === 'IS_NOT_NULL')
+      .map((v) => filterLine(v.field.label || v.filter.field, v.query.operator, v.query.values, v.field.dataType)),
+    ...this.chips().map((c) => `Selection on ${c.tileTitle}: ${c.label}`),
+  ]);
+
+  /** What an Excel export of the whole dashboard sends: the same request as the run on screen. */
+  protected readonly exportRequest = computed(() => this.currentRequest());
 
   private readonly runs = new Subject<RunRequest>();
 
@@ -151,7 +279,7 @@ export class DashboardViewerComponent {
           timer(req.delay).pipe(
             tap(() => this.running.set(true)),
             switchMap(() =>
-              this.api.run(req.id, { filters: req.filters, version: req.version }).pipe(
+              this.api.run(req.id, req.request).pipe(
                 map((run) => ({ run, error: null as unknown })),
                 catchError((error: unknown) => of({ run: null, error })),
               ),
@@ -163,6 +291,7 @@ export class DashboardViewerComponent {
       .subscribe(({ run, error }) => {
         this.running.set(false);
         this.refreshingTile.set(null);
+        this.steadyTile.set(null);
         this.runError.set(error);
         if (run) this.run.set(run);
       });
@@ -175,10 +304,34 @@ export class DashboardViewerComponent {
           { label: 'Dashboards', url: '/dashboards' },
           { label: d.version.name, url: null },
         ]);
-        this.filters.set(d.version.filters.map((f) => ({ ...f, values: [...f.values] })));
+        const restored = this.drillThroughNav.restore<ViewerState>(`dashboard:${d.id}`);
+        this.filters.set(restored?.filters ?? d.version.filters.map((f) => ({ ...f, values: [...f.values] })));
+        this.selections.set(restored?.selections ?? []);
+        this.drills.set(restored?.drills ?? {});
         this.meta.load(tileDatasetIds(d.reports)).subscribe((list) => this.datasets.set(list));
         this.execute(0);
       });
+    });
+
+    // Another page: its own selections and drills start empty (the dashboard filters stay) and only it runs.
+    let shownPage: string | null = null;
+    effect(() => {
+      const id = this.currentPage().id;
+      untracked(() => {
+        const changed = shownPage !== null && shownPage !== id;
+        shownPage = id;
+        if (!changed || !this.dashboard.value()) return;
+        this.selections.set([]);
+        this.drills.set({});
+        this.run.set(null);
+        this.execute(0);
+      });
+    });
+
+    effect(() => {
+      const d = this.dashboard.value();
+      const ids = this.tiles().flatMap((t) => (t.reportId !== null && t.type === 'REPORT' ? [t.reportId] : []));
+      untracked(() => d && this.drillThroughTargets.load(ids, d.id, this.runVersion()));
     });
   }
 
@@ -189,7 +342,154 @@ export class DashboardViewerComponent {
   private execute(delay: number): void {
     const d = this.dashboard.value();
     if (!d) return;
-    this.runs.next({ id: d.id, version: this.runVersion(), filters: runnableFilters(this.filters(), this.fieldUnion()), delay });
+    this.runs.next({ id: d.id, request: this.currentRequest(), delay });
+  }
+
+  /** The run request for what is on screen: filters, selections and drills (exports use it too). */
+  protected currentRequest(): DashboardRunRequest {
+    const request: DashboardRunRequest = { filters: runnableFilters(this.filters(), this.fieldUnion()), version: this.runVersion(), pageId: this.currentPage().id };
+    const crossFilters = toCrossFilters(this.selections());
+    if (crossFilters.length) request.crossFilters = crossFilters;
+    const drills = Object.entries(this.drills())
+      .map(([tileId, state]) => {
+        const r = drillRequest(state);
+        return r ? ({ tileId, ...r } satisfies DashboardTileDrill) : null;
+      })
+      .filter((x): x is DashboardTileDrill => x !== null);
+    if (drills.length) request.drills = drills;
+    return request;
+  }
+
+  /** A tile's data: CSV of the rows on screen, or Excel from the server with the same filters and selections. */
+  exportTile(tile: DashboardTile, format: 'CSV' | 'XLSX'): void {
+    const d = this.dashboard.value();
+    if (!d) return;
+    const title = this.title(tile);
+    if (format === 'CSV') {
+      const result = this.result(tile)?.result;
+      if (!result) return;
+      const options = normalizeOptions(this.reportsById().get(tile.reportId ?? -1)?.visual?.options);
+      this.saveFile(new Blob(['\ufeff' + resultToCsv(result, options)], { type: 'text/csv;charset=utf-8' }), csvFileName(title));
+      return;
+    }
+    this.exports.dashboardXlsx(d.id, { ...this.currentRequest(), tileId: tile.id }).subscribe({
+      next: (file) => {
+        this.saveFile(file.blob, file.fileName || fileName(title, 'xlsx'));
+        this.toast.success('Excel file downloaded.');
+      },
+      error: () => undefined, // the HTTP interceptor shows the error
+    });
+  }
+
+  /** The tile's date hierarchy as shown (drilled, or at its report's own level). */
+  protected drillOf(tile: DashboardTile): DrillState | null {
+    return this.drills()[tile.id] ?? this.drillBase().get(tile.id) ?? null;
+  }
+
+  protected loadingOf(tile: DashboardTile): boolean {
+    return this.running() && (this.refreshingTile() === null || this.refreshingTile() === tile.id) && this.steadyTile() !== tile.id;
+  }
+
+  // ---- cross-filtering ----------------------------------------------------------------------------------------
+
+  /** A click on a data point of `tile`: select it (Ctrl/Cmd adds), filtering every other tile. */
+  select(tile: DashboardTile, click: PointClick): void {
+    this.selections.update((list) => selectPoint(list, tile.id, click.point, click.additive));
+    this.steadyTile.set(tile.id);
+    this.execute(0);
+  }
+
+  clearSelection(tileId: string): void {
+    if (!this.selections().some((s) => s.tileId === tileId)) return;
+    this.selections.update((list) => clearSelection(list, tileId));
+    this.execute(0);
+  }
+
+  clearSelections(): void {
+    if (!this.selections().length) return;
+    this.selections.set([]);
+    this.execute(0);
+  }
+
+  /** Esc clears every selection, unless it belongs to a dialog, menu or field that handles it. */
+  protected onEscape(event: Event): void {
+    if (!this.selections().length || event.defaultPrevented) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.('.cdk-overlay-container, .point-menu, input, select, textarea')) return;
+    this.clearSelections();
+  }
+
+  // ---- drill --------------------------------------------------------------------------------------------------
+
+  drillDown(tile: DashboardTile, point: ChartPoint): void {
+    const state = this.drillOf(tile);
+    if (!state) return;
+    const value = drillPointValue(state, point);
+    const next = value === null ? null : drillDown(state, value);
+    if (next) this.setDrill(tile, next);
+  }
+
+  expand(tile: DashboardTile): void {
+    const state = this.drillOf(tile);
+    const next = state ? expandLevel(state) : null;
+    if (next) this.setDrill(tile, next);
+  }
+
+  drillUp(tile: DashboardTile): void {
+    const state = this.drillOf(tile);
+    if (state && state.levels.length > 1) this.setDrill(tile, drillUp(state));
+  }
+
+  /** A tile's level changed: its result columns change too, so its own selection is dropped. */
+  private setDrill(tile: DashboardTile, state: DrillState): void {
+    this.drills.update((all) => ({ ...all, [tile.id]: state }));
+    this.selections.update((list) => clearSelection(list, tile.id));
+    this.refreshingTile.set(tile.id);
+    this.execute(0);
+  }
+
+  // ---- details ------------------------------------------------------------------------------------------------
+
+  /** Every filter that shapes the tile: the dashboard's (for its dataset), other tiles' selections, its drill. */
+  private tileFilters(tile: DashboardTile, datasetId: number): QueryFilter[] {
+    const dashboardFilters = runnableFilters(this.filters(), this.fieldUnion())
+      .filter((f) => (f.values.length > 0 || f.operator === 'IS_NULL' || f.operator === 'IS_NOT_NULL') && (!f.appliesTo?.length || f.appliesTo.includes(datasetId)))
+      .map(toQueryFilter);
+    return [...dashboardFilters, ...filtersFromOtherTiles(this.selections(), tile.id), ...(drillRequest(this.drillOf(tile))?.filters ?? [])];
+  }
+
+  /** "Show details": the rows behind a point, with every filter that shapes the tile (dashboard, other tiles, drill). */
+  details(tile: DashboardTile, point: ChartPoint): void {
+    const report = this.reportsById().get(tile.reportId ?? -1);
+    if (!report?.datasetId || tile.reportId === null) return;
+    const filters: QueryFilter[] = [...this.tileFilters(tile, report.datasetId), ...pointFilters(point.values)];
+    const data: DetailsDialogData = { title: this.title(tile), pointLabel: point.label, reportId: tile.reportId, version: this.runVersion(), filters };
+    this.dialogs.open(DetailsDialogComponent, data, { width: '1000px', maxWidth: '94vw' });
+  }
+
+  // ---- pages and drill-through ---------------------------------------------------------------------------------
+
+  /** Shows another page (kept in the URL, without a history entry per tab). */
+  selectPage(id: string): void {
+    if (id === this.currentPage().id) return;
+    void this.router.navigate([], { queryParams: { page: id }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  protected targetsOf(tile: DashboardTile): readonly DrillThroughTarget[] {
+    return this.drillThroughTargets.of(tile.reportId, this.dashboard.value()?.id ?? null, this.runVersion());
+  }
+
+  /** Opens the target report filtered to the clicked point (plus this tile's filters when it keeps them). */
+  drillThrough(tile: DashboardTile, event: { target: DrillThroughTarget; point: ChartPoint }): void {
+    const d = this.dashboard.value();
+    const report = this.reportsById().get(tile.reportId ?? -1);
+    if (!d || !report?.datasetId) return;
+    const filters = drillThroughFilters(event.target, event.point, this.tileFilters(tile, report.datasetId));
+    const state: ViewerState = { filters: this.filters(), selections: this.selections(), drills: this.drills() };
+    this.drillThroughNav.push({ key: `dashboard:${d.id}`, url: this.router.url, label: d.version.name, state });
+    void this.router.navigate(['/reports', event.target.reportId], {
+      queryParams: { filters: encodeUrlFilters(filters), [DRILL_THROUGH_PARAM]: DRILL_THROUGH_VALUE },
+    });
   }
 
   protected isNotFound(error: unknown): boolean {
@@ -238,7 +538,8 @@ export class DashboardViewerComponent {
   /** Opens the AI side panel with insights about one tile's report (dashboard filters are not applied). */
   explain(tile: DashboardTile): void {
     if (tile.reportId === null) return;
-    const note = this.filters().some((f) => f.values.length) ? 'The explanation covers the saved report, without the dashboard filters.' : null;
+    const filtered = this.filters().some((f) => f.values.length) || this.selections().length > 0 || !!drillRequest(this.drillOf(tile));
+    const note = filtered ? 'The explanation covers the saved report, without the dashboard filters, selections or drill.' : null;
     this.aiPanel.openExplain({ kind: 'report', reportId: tile.reportId, title: this.title(tile), note }, this);
   }
 
@@ -247,7 +548,7 @@ export class DashboardViewerComponent {
     if (!report?.visual) return;
     this.dialogs.open(
       TileFullscreenDialogComponent,
-      { title: this.title(tile), visual: report.visual, result: this.result(tile)?.result ?? null },
+      { title: this.title(tile), visual: drilledVisual(report.visual, this.drillOf(tile)), result: this.result(tile)?.result ?? null },
       { width: '92vw', maxWidth: '1600px', autoFocus: 'dialog' },
     );
   }

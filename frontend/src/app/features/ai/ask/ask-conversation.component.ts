@@ -123,15 +123,11 @@ export class AskConversationComponent {
   }
 
   save(turn: AskTurn): void {
-    void this.actions.saveAsReport(turn);
+    void this.actions.save(turn);
   }
 
   addToDashboard(turn: AskTurn): void {
     const add = this.context().addToDashboard;
     if (add) void this.actions.addToDashboard(turn, add);
-  }
-
-  createDataset(turn: AskTurn): void {
-    void this.actions.createDataset(turn);
   }
 }

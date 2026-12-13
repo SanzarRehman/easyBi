@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ToastKind, ToastService } from '@core/notify/toast.service';
 import { IconComponent } from '../icon/icon.component';
 import { IconName } from '../icon/icons';
@@ -13,7 +14,7 @@ const ICON: Record<ToastKind, IconName> = {
 /** Renders ToastService messages bottom-right. Errors are announced assertively, the rest politely. */
 @Component({
   selector: 'eb-toast-host',
-  imports: [IconComponent],
+  imports: [IconComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<div class="host" aria-live="polite" aria-relevant="additions">
     @for (toast of toasts.toasts(); track toast.id) {
@@ -24,6 +25,9 @@ const ICON: Record<ToastKind, IconName> = {
             <strong>{{ toast.title }}</strong>
           }
           <span>{{ toast.message }}</span>
+          @if (toast.link; as link) {
+            <a class="link" [routerLink]="link.url" [queryParams]="link.queryParams ?? null" (click)="toasts.dismiss(toast.id)">{{ link.label }}</a>
+          }
         </div>
         <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" (click)="toasts.dismiss(toast.id)" aria-label="Dismiss notification">
           <eb-icon name="x" [size]="14" />
@@ -70,6 +74,11 @@ const ICON: Record<ToastKind, IconName> = {
       flex-direction: column;
       padding: 3px 0;
       overflow-wrap: anywhere;
+    }
+    .link {
+      align-self: flex-start;
+      margin-top: 2px;
+      font-weight: 600;
     }
     @keyframes in {
       from {

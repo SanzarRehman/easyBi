@@ -65,6 +65,23 @@ describe('ImportedTablesComponent', () => {
     expect(orders.querySelector('a[href^="/catalog/tables"]')).toBeNull();
   }));
 
+  it('tables read from Google Sheets, BigQuery or Athena are refreshed from their source', fakeAsync(() => {
+    api.tables.and.returnValue(
+      of([
+        importedTable({ id: 4, tableName: 'budget', sourceKind: 'GOOGLE_SHEETS', sourceName: 'Google Sheets tab Budget', schedule: daily, catalogTableId: null }),
+        importedTable({ id: 5, tableName: 'events', sourceKind: 'BIGQUERY', sourceName: null, schedule: daily, catalogTableId: null }),
+        importedTable({ id: 6, tableName: 'items', sourceKind: 'REST_API', sourceName: '/items', schedule: daily, catalogTableId: null }),
+      ]),
+    );
+    render();
+    expect(card('budget').querySelector('[data-test="refresh-table"]')).not.toBeNull();
+    expect(card('budget').querySelector('a[href*="/upload"]')).toBeNull();
+    expect(card('budget').textContent).toContain('From Google Sheets tab Budget');
+    expect(card('events').textContent).toContain('From the source');
+    expect(card('items').textContent).toContain('From /items');
+    expect(card('items').querySelector('[data-test="refresh-table"]')).not.toBeNull();
+  }));
+
   it('refreshes an API table and reloads when the run finishes', fakeAsync(() => {
     api.refreshTable.and.returnValue(of(importRun({ connectionId: 9, tableName: 'orders' })));
     api.run.and.returnValue(of(importRun({ connectionId: 9, tableName: 'orders', status: 'SUCCEEDED', rowsLoaded: 5, millis: 10 })));

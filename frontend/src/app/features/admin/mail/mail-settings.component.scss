@@ -1,0 +1,34 @@
+.mail-page {
+  max-width: 960px;
+}
+
+.eb-banner {
+  margin-bottom: var(--eb-space-4);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--eb-space-4);
+}
+
+.src {
+  margin-left: 4px;
+  font-size: 10px;
+}
+
+.pw-row,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-2);
+}
+
+.spacer {
+  flex: 1;
+}
+
+form .eb-banner {
+  margin: 0;
+}

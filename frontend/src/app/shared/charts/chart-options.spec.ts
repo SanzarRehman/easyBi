@@ -239,7 +239,7 @@ describe('chart option builders', () => {
 
   it('builds the KPI and table view models', () => {
     const o = opts({ numberFormat: { style: 'compact', decimals: null, currency: 'USD' } });
-    expect(kpiModel(result([amount], [[1_500_000]]), o)).toEqual({ label: 'Sum of Amount', value: '1.5M', raw: 1_500_000, masked: false });
+    expect(kpiModel(result([amount], [[1_500_000]]), o)).toEqual({ label: 'Sum of Amount', value: '1.5M', raw: 1_500_000, masked: false, color: null });
     expect(kpiModel(result([amount], []), o)!.value).toBe('—');
     expect(kpiModel(result([region], [['x']]), o)).toBeNull();
     const t = tableModel(result([month, amount], [['2026-01-01', 1234]]), defaultOptions());

@@ -11,7 +11,6 @@ import com.easybi.connector.ImportConnector.SourceKind;
 import com.easybi.connector.LiveDatabaseConnector;
 import com.easybi.connector.dialect.MySqlDialect;
 import com.easybi.connector.dialect.SqlDialect;
-import com.easybi.connector.dialect.SqlServerDialect;
 import com.easybi.dataset.DatasetModel.DataKind;
 import com.easybi.datastore.ManagedStore;
 import com.easybi.identity.AppUser;
@@ -258,10 +257,7 @@ public class CopyService {
     static String select(SqlDialect dialect, Source source, List<ColumnSpec> columns, long limit) {
         String list = columns.stream().map(c -> dialect.quote(c.sourceName())).collect(Collectors.joining(", "));
         String from = dialect.table(source.schema(), source.name());
-        if (dialect instanceof SqlServerDialect) {
-            return "select top (" + limit + ") " + list + " from " + from;
-        }
-        return "select " + list + " from " + from + " limit " + limit;
+        return dialect.limitRows("select " + list + " from " + from, limit);
     }
 
     /** A value as COPY text (null for SQL NULL). */

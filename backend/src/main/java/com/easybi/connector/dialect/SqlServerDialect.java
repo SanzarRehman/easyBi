@@ -97,6 +97,20 @@ public final class SqlServerDialect implements SqlDialect {
     }
 
     @Override
+    public String limitRows(String select, long rows) {
+        if (!select.startsWith("select ")) {
+            throw new IllegalArgumentException("Not a select statement");
+        }
+        return "select top (" + rows + ") " + select.substring("select ".length());
+    }
+
+    @Override
+    public String readOnlyTransaction() {
+        // SQL Server has no read-only transactions; it relies on its read-only login.
+        return null;
+    }
+
+    @Override
     public boolean supportsNullsLast() {
         return false;
     }

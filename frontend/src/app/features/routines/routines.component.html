@@ -1,9 +1,18 @@
 <div class="eb-page routines-page">
   <eb-page-header title="Routines" subtitle="Scheduled checks on your reports. Each run posts to your feed; add a condition to hear only when it matters.">
     <ng-container actions>
-      <button type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New routine</button>
+      @if (activeTab() === 'routines') {
+        <button type="button" class="eb-btn eb-btn--primary" (click)="create()"><eb-icon name="plus" [size]="14" /> New routine</button>
+      }
     </ng-container>
   </eb-page-header>
+  <eb-tabs class="tabs" [tabs]="tabs" [selected]="activeTab()" (selectedChange)="selectTab($event)" label="Routines and subscriptions" idPrefix="routines" />
+
+  @if (activeTab() === 'subscriptions') {
+    <div role="tabpanel" id="routines-panel-subscriptions" aria-labelledby="routines-tab-subscriptions">
+      <eb-my-subscriptions />
+    </div>
+  } @else {
 
   @if (routines.error()) {
     <eb-error-state [error]="routines.error()" title="Could not load your routines" (retry)="routines.reload()" />
@@ -57,6 +66,12 @@
                 <dt>Condition</dt>
                 <dd><eb-icon name="bell" [size]="14" /> {{ condition(r.condition) }}</dd>
               </div>
+              @if (r.email) {
+                <div data-test="routine-email-fact">
+                  <dt>Alert email</dt>
+                  <dd><eb-icon name="mail" [size]="14" /> {{ r.recipients?.length ?? 0 }} {{ (r.recipients?.length ?? 0) === 1 ? 'person' : 'people' }}</dd>
+                </div>
+              }
               <div>
                 <dt>Next run</dt>
                 <dd>
@@ -105,5 +120,6 @@
         </li>
       }
     </ul>
+  }
   }
 </div>

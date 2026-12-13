@@ -106,6 +106,9 @@
                   }
                   Test
                 </button>
+                <a class="eb-btn eb-btn--sm" [routerLink]="['/setup', c.id]" [attr.aria-describedby]="'conn-' + c.id" data-test="row-setup">
+                  <eb-icon name="rocket" [size]="14" /> Set up
+                </a>
                 <button
                   type="button"
                   class="eb-btn eb-btn--sm eb-btn--ghost eb-btn--icon"

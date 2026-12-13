@@ -105,6 +105,7 @@ describe('ConnectionDetailComponent', () => {
     actions.scan.and.returnValue(of(4));
     actions.setEnabled.and.returnValue(of(connection({ status: 'DISABLED' })));
     render();
+    expect(q('[data-test="detail-setup"]')!.getAttribute('href')).toBe('/setup/7');
     q<HTMLButtonElement>('[data-test="detail-test"]')!.click();
     fixture.detectChanges();
     expect(q('[data-test="status"]')!.textContent).toContain('Error');

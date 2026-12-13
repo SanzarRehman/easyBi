@@ -98,6 +98,7 @@ describe('ConnectionListComponent', () => {
     expect(actions.test).toHaveBeenCalledWith(jasmine.objectContaining({ id: 7 }));
     expect(row('sales_dw').textContent).toContain('Failed');
     expect(row('sales_dw').querySelector<HTMLButtonElement>('[data-test="row-test"]')!.disabled).toBeFalse();
+    expect(row('sales_dw').querySelector('[data-test="row-setup"]')!.getAttribute('href')).toBe('/setup/7');
   }));
 
   it('the menu offers the actions that fit the connection', fakeAsync(() => {

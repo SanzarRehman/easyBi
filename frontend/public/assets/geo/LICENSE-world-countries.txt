@@ -1,0 +1,9 @@
+world-countries.json: country outlines for EasyBI's MAP visual.
+
+Source: Natural Earth (https://www.naturalearthdata.com), "Admin 0 - Countries" at 1:110m, plus the
+countries missing at that scale (small states such as Singapore, Malta, Bahrain, Hong Kong) from the 1:50m
+data set. Natural Earth data is in the public domain: no permission is needed to use, modify or distribute it.
+"Made with Natural Earth."
+
+Simplified for EasyBI: properties reduced to name, iso2, iso3 and alternative English names (alt);
+coordinates rounded to 2 decimals (3 for the small states).

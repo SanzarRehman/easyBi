@@ -26,7 +26,9 @@ public class ColumnProfiler {
 
     private static final Set<String> NO_EQUALITY = Set.of("json", "xml", "bytea", "blob", "tinyblob", "mediumblob",
             "longblob", "binary", "varbinary", "image", "geometry", "geography", "hierarchyid", "sql_variant",
-            "tsvector", "tsquery", "point", "line", "lseg", "box", "path", "polygon", "circle", "ntext");
+            "tsvector", "tsquery", "point", "line", "lseg", "box", "path", "polygon", "circle", "ntext",
+            // Oracle large objects and Snowflake semi-structured values cannot be compared or grouped.
+            "clob", "nclob", "long", "bfile", "variant", "object", "array");
 
     private final ProfileProperties properties;
 

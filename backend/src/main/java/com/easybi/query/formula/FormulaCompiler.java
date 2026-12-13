@@ -80,13 +80,23 @@ public final class FormulaCompiler {
     /**
      * A compiled formula. {@code tables} are the dataset tables it reads; {@code additiveTables} those read inside
      * SUM, AVG or COUNT (for fan-out warnings); {@code countsRows} whether it has {@code COUNT()};
-     * {@code references} the fields it names directly.
+     * {@code references} the fields it names directly; {@code aggregates} every aggregate call in it (its SQL
+     * appears verbatim in {@code sql}), so a query can compute them apart and combine them with the rest of the
+     * formula.
      */
     public record Result(String sql, DataKind type, Shape shape, Set<String> tables, Set<String> additiveTables,
-                         boolean countsRows, List<String> references) {
+                         boolean countsRows, List<String> references, List<Aggregate> aggregates) {
         public boolean aggregate() {
             return shape == Shape.AGGREGATE;
         }
+    }
+
+    /**
+     * One aggregate call of a formula: its SQL, type and the tables it reads; {@code additive} for SUM, AVG and
+     * COUNT; {@code counting} for COUNT and COUNT_DISTINCT; {@code countsRows} for {@code COUNT()}.
+     */
+    public record Aggregate(String sql, DataKind type, Set<String> tables, boolean additive, boolean counting,
+                            boolean countsRows) {
     }
 
     private record Frag(String sql, DataKind type, Shape shape, boolean condition, Set<String> tables,
@@ -98,6 +108,7 @@ public final class FormulaCompiler {
     private final LocalDate today;
     private final Deque<String> expanding = new ArrayDeque<>();
     private final Set<String> references = new LinkedHashSet<>();
+    private final List<Aggregate> aggregates = new ArrayList<>();
     private int nodes;
     private int depth;
 
@@ -117,7 +128,7 @@ public final class FormulaCompiler {
                     + "aggregate such as COUNT()");
         }
         return new Result(compiler.value(f), f.type() == null ? DataKind.TEXT : f.type(), f.shape(), f.tables(),
-                f.additive(), f.countsRows(), List.copyOf(compiler.references));
+                f.additive(), f.countsRows(), List.copyOf(compiler.references), List.copyOf(compiler.aggregates));
     }
 
     // ---- nodes --------------------------------------------------------------------------------------------------
@@ -387,8 +398,9 @@ public final class FormulaCompiler {
             case "LEFT", "RIGHT" -> {
                 Frag x = typed(a.get(0), DataKind.TEXT, c.name());
                 Frag count = typed(a.get(1), DataKind.NUMBER, c.name());
-                yield frag(c.name().toLowerCase(Locale.ROOT) + "(" + value(x) + ", " + d.castToInteger(value(count))
-                        + ")", DataKind.TEXT, false, c, x, count);
+                String chars = d.castToInteger(value(count));
+                yield frag(c.name().equals("LEFT") ? d.left(value(x), chars) : d.right(value(x), chars), DataKind.TEXT,
+                        false, c, x, count);
             }
             case "YEAR", "QUARTER", "MONTH", "DAY" -> {
                 Frag x = temporal(a.getFirst(), c.name());
@@ -423,6 +435,7 @@ public final class FormulaCompiler {
     private Frag aggregate(Call c) {
         String name = c.name();
         if (c.args().isEmpty()) {
+            aggregates.add(new Aggregate("count(*)", DataKind.NUMBER, Set.of(), true, true, true));
             return new Frag("count(*)", DataKind.NUMBER, Shape.AGGREGATE, false, Set.of(), Set.of(), true);
         }
         Expr arg = c.args().getFirst();
@@ -448,6 +461,7 @@ public final class FormulaCompiler {
         };
         DataKind type = name.equals("MIN") || name.equals("MAX") ? x.type() : DataKind.NUMBER;
         boolean additive = name.equals("SUM") || name.equals("AVG") || name.equals("COUNT");
+        aggregates.add(new Aggregate(sql, type, Set.copyOf(x.tables()), additive, counting, false));
         return new Frag(sql, type, Shape.AGGREGATE, false, x.tables(), additive ? x.tables() : Set.of(), false);
     }
 

@@ -12,15 +12,52 @@
       </span>
     }
     <ng-content select="[tile-controls]" />
+    @if (live() && drill() && !unavailable()) {
+      <div class="drill" role="group" [attr.aria-label]="'Drill ' + title()" data-test="drill-toolbar">
+        <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [disabled]="!canUp()" (click)="drillUp.emit()" aria-label="Drill up" title="Drill up" data-test="drill-up">
+          <eb-icon name="arrow-up" [size]="14" />
+        </button>
+        <button
+          type="button"
+          class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon"
+          [class.on]="drillMode()"
+          [attr.aria-pressed]="drillMode()"
+          [disabled]="!canDown() && !drillMode()"
+          (click)="toggleDrillMode()"
+          aria-label="Drill mode: click a point to drill into it"
+          title="Drill mode: click a point to drill into it"
+          data-test="drill-mode"
+        >
+          <eb-icon name="drill-mode" [size]="14" />
+        </button>
+        <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [disabled]="!canDown()" (click)="expand.emit()" aria-label="Go to the next level" title="Go to the next level" data-test="drill-expand">
+          <eb-icon name="chevrons-down" [size]="14" />
+        </button>
+      </div>
+    }
     @if (!editing() && tile().type === 'REPORT' && !unavailable()) {
       <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [cdkMenuTriggerFor]="menu" [attr.aria-label]="'Actions for ' + title()">
         <eb-icon name="more" [size]="16" />
       </button>
       <ng-template #menu>
         <div class="eb-menu" cdkMenu>
-          <a class="eb-menu__item" cdkMenuItem [routerLink]="['/reports', tile().reportId]"><eb-icon name="external" /> Open report</a>
+          @if (!embedded()) {
+            <a class="eb-menu__item" cdkMenuItem [routerLink]="['/reports', tile().reportId]"><eb-icon name="external" /> Open report</a>
+          }
           <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="refresh.emit()"><eb-icon name="refresh" /> Refresh</button>
           <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="fullscreen.emit()"><eb-icon name="maximize" /> Full screen</button>
+          @if (hasPoints()) {
+            <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="openPoints()" data-test="tile-points"><eb-icon name="list" /> Data points…</button>
+          }
+          @if (live() && result()?.result) {
+            <div class="eb-menu__sep" role="separator"></div>
+            <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="exportData.emit('CSV')" data-test="tile-export-csv"><eb-icon name="download" /> Export data (CSV)</button>
+            <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="exportData.emit('XLSX')" data-test="tile-export-xlsx"><eb-icon name="table" /> Export data (Excel)</button>
+            <div class="eb-menu__sep" role="separator"></div>
+          }
+          @if (live() && selected().length) {
+            <button type="button" class="eb-menu__item" cdkMenuItem (cdkMenuItemTriggered)="clearSelection.emit()"><eb-icon name="x" /> Clear selection</button>
+          }
           @if (explainable()) {
             <button type="button" class="eb-menu__item ai-item" cdkMenuItem (cdkMenuItemTriggered)="explain.emit()"><eb-icon name="sparkles" /> Explain with AI</button>
           }
@@ -28,6 +65,16 @@
       </ng-template>
     }
   </header>
+  @if (live() && (trail() || hint())) {
+    <div class="tile__sub">
+      @if (trail()) {
+        <span class="trail" data-test="drill-trail"><eb-icon [name]="trailIcon()" [size]="12" /> {{ trail() }}</span>
+      }
+      @if (hint()) {
+        <span class="hint eb-truncate" [title]="hint()" data-test="tile-hint"><eb-icon name="filter" [size]="12" /> {{ hint() }}</span>
+      }
+    </div>
+  }
   <div class="tile__body">
     @if (tile().type === 'TEXT') {
       <div class="markdown" [innerHTML]="html()"></div>
@@ -36,7 +83,17 @@
     } @else if (errorText()) {
       <div class="state state--error" role="alert" data-test="tile-error"><eb-icon name="alert" [size]="16" /> {{ errorText() }}</div>
     } @else {
-      <eb-chart [visual]="visual()" [result]="result()?.result ?? null" [loading]="loading()" placeholder="No data yet." />
+      <eb-chart
+        [visual]="visual()"
+        [result]="result()?.result ?? null"
+        [loading]="loading()"
+        placeholder="No data yet."
+        [interactive]="live()"
+        [selected]="selected()"
+        [menuFor]="live() ? menuFor : null"
+        (pointClick)="onPointClick($event)"
+        (pointMenu)="onPointMenu($event)"
+      />
     }
   </div>
 </article>

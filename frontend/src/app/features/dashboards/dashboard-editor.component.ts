@@ -1,9 +1,10 @@
 import { CdkDrag, CdkDragEnd, CdkDragHandle, CdkDragMove } from '@angular/cdk/drag-drop';
+import { CdkMenu, CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, effect, inject, input, numberAttribute, signal, untracked, viewChild } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { DashboardApi } from '@core/api/dashboard-api.service';
-import { DashboardFilter, DashboardReportRef, DashboardRequest, DashboardTile, Dataset, QueryFilter, Report, ReportListItem, TileResult } from '@core/api/models';
+import { DashboardFilter, DashboardPage, DashboardReportRef, DashboardRequest, DashboardTile, Dataset, QueryFilter, Report, ReportListItem, TileResult } from '@core/api/models';
 import { ReportApi } from '@core/api/report-api.service';
 import { AuthService } from '@core/auth/auth.service';
 import { AskContext } from '@core/ai/ai-panel.service';
@@ -27,6 +28,9 @@ import { NoteDialogComponent, NoteDialogData } from './dialogs/note-dialog.compo
 import { ReportPickerData, ReportPickerDialogComponent } from './dialogs/report-picker-dialog.component';
 import { TileDialogComponent, TileDialogData, TileDialogResult } from './dialogs/tile-dialog.component';
 import { GRID_COLUMNS, Rect, clampRect, compact, dropTarget, firstFreeSlot, layoutProblems, moveTile, newId, nudge, pixelsToCells, resizeTile } from './grid-layout';
+import { ShareButtonComponent } from '@features/share/share-button.component';
+import { MAX_PAGE_NAME, addPage, deletePage, duplicatePage, layoutPages, movePage, moveTileToPage, pageOf, renamePage } from './dashboard-pages';
+import { PageAction, PageTabsComponent } from './page-tabs.component';
 
 export const NEW_REPORT_TILE = { w: 6, h: 6 };
 export const NEW_TEXT_TILE = { w: 6, h: 3 };
@@ -34,7 +38,7 @@ export const NEW_TEXT_TILE = { w: 6, h: 3 };
 interface Draft {
   name: string;
   description: string;
-  tiles: DashboardTile[];
+  pages: DashboardPage[];
   filters: DashboardFilter[];
 }
 
@@ -45,13 +49,20 @@ interface Draft {
  *
  * Previews: on load the saved tiles run together (POST /api/dashboards/{id}/run, version LATEST); a report tile
  * added in this session runs on its own (POST /api/reports/{id}/run) until the dashboard is saved.
+ *
+ * Pages: tabs above the grid add, rename, reorder, duplicate and delete pages; a tile moves to another page from its
+ * controls. `tiles` is the page being edited; `pages` holds the others (tile ids stay unique across pages).
  */
 @Component({
   selector: 'eb-dashboard-editor',
   imports: [
+    ShareButtonComponent,
     RouterLink,
     CdkDrag,
     CdkDragHandle,
+    CdkMenu,
+    CdkMenuItem,
+    CdkMenuTrigger,
     IconComponent,
     EmptyStateComponent,
     ErrorStateComponent,
@@ -59,6 +70,7 @@ interface Draft {
     SpinnerComponent,
     FilterEditorComponent,
     DashboardTileComponent,
+    PageTabsComponent,
     AiSlotComponent,
   ],
   providers: [DatasetMetaService],
@@ -77,6 +89,8 @@ export class DashboardEditorComponent {
   private readonly breadcrumbs = inject(BreadcrumbService);
 
   readonly dashboardId = input.required<number, unknown>({ transform: numberAttribute });
+  /** The page to edit first (query parameter, e.g. from the viewer). */
+  readonly page = input<string | undefined>();
 
   protected readonly source = rxResource({
     request: () => this.dashboardId(),
@@ -94,7 +108,13 @@ export class DashboardEditorComponent {
 
   protected readonly name = signal('');
   protected readonly description = signal('');
+  /** The tiles of the page being edited. */
   protected readonly tiles = signal<DashboardTile[]>([]);
+  /** Every page; the edited page's tiles there are stale until `allPages` folds `tiles` back in. */
+  private readonly pages = signal<DashboardPage[]>([]);
+  protected readonly pageId = signal('');
+  protected readonly allPages = computed(() => this.pages().map((p) => (p.id === this.pageId() ? { ...p, tiles: this.tiles() } : p)));
+  protected readonly otherPages = computed(() => this.allPages().filter((p) => p.id !== this.pageId()));
   protected readonly filters = signal<DashboardFilter[]>([]);
   private readonly saved = signal('');
   protected readonly dirty = computed(() => this.saved() !== '' && this.saved() !== JSON.stringify(this.draft()));
@@ -119,7 +139,10 @@ export class DashboardEditorComponent {
     const d = this.source.value();
     return d && this.canEdit() ? { workspaceId: d.workspaceId, myRole: d.myRole, addToDashboard: (id: number) => this.addReportById(id) } : null;
   });
-  protected readonly problems = computed(() => layoutProblems(this.tiles()));
+  protected readonly problems = computed(() => {
+    const pages = this.allPages();
+    return pages.flatMap((p) => layoutProblems(p.tiles).map((m) => (pages.length > 1 ? `${p.name}: ${m}` : m)));
+  });
 
   /** Snapped drop target while dragging / resizing. */
   protected readonly ghost = signal<Rect | null>(null);
@@ -140,7 +163,11 @@ export class DashboardEditorComponent {
         ]);
         this.name.set(d.version.name);
         this.description.set(d.version.description ?? '');
-        this.tiles.set(compact(d.version.layout.tiles.map((t) => clampRect(t))));
+        const pages = layoutPages(d.version.layout).map((p) => ({ ...p, tiles: compact(p.tiles.map((t) => clampRect(t))) }));
+        const first = pageOf(pages, untracked(() => this.page()));
+        this.pages.set(pages);
+        this.pageId.set(first.id);
+        this.tiles.set(first.tiles);
         this.filters.set(d.version.filters.map((f) => ({ ...f, values: [...f.values] })));
         this.versionNo.set(d.latestVersionNo);
         this.reports.set(new Map(d.reports.map((r) => [r.reportId, r])));
@@ -152,7 +179,7 @@ export class DashboardEditorComponent {
   }
 
   private draft(): Draft {
-    return { name: this.name(), description: this.description(), tiles: this.tiles(), filters: this.filters() };
+    return { name: this.name(), description: this.description(), pages: this.allPages(), filters: this.filters() };
   }
 
   private markSaved(): void {
@@ -167,7 +194,7 @@ export class DashboardEditorComponent {
     const ids = this.tiles().filter((t) => t.type === 'REPORT').map((t) => t.id);
     if (!ids.length) return;
     this.setLoading(ids, true);
-    this.api.run(id, { version: 'LATEST' }).subscribe({
+    this.api.run(id, { version: 'LATEST', pageId: this.pageId() }).subscribe({
       next: (run) => {
         this.results.update((m) => new Map([...m, ...run.tiles.map((t) => [t.tileId, t] as const)]));
         this.setLoading(ids, false);
@@ -276,6 +303,80 @@ export class DashboardEditorComponent {
   removeTile(tile: DashboardTile): void {
     this.tiles.update((list) => compact(list.filter((t) => t.id !== tile.id)));
     this.announce(`${this.title(tile)} removed.`);
+  }
+
+  // ---- Pages ------------------------------------------------------------------------------------------------------
+
+  /** Edits another page; tiles without a preview yet run on their own. */
+  selectPage(id: string): void {
+    if (id === this.pageId()) return;
+    const pages = this.allPages();
+    const page = pages.find((p) => p.id === id);
+    if (!page) return;
+    this.pages.set(pages);
+    this.pageId.set(id);
+    this.tiles.set(page.tiles);
+    this.ghost.set(null);
+    page.tiles.filter((t) => !this.results().has(t.id) && !this.loadingTiles().has(t.id)).forEach((t) => this.previewTile(t));
+    this.announce(`Editing page ${page.name}.`);
+  }
+
+  addPage(): void {
+    const pages = addPage(this.allPages());
+    this.pages.set(pages);
+    this.selectPage(pages[pages.length - 1].id);
+  }
+
+  async pageAction(event: { id: string; action: PageAction }): Promise<void> {
+    const pages = this.allPages();
+    const page = pages.find((p) => p.id === event.id);
+    if (!page) return;
+    switch (event.action) {
+      case 'rename': {
+        const data: NoteDialogData = { title: 'Rename page', confirmLabel: 'Rename', label: 'Page name', value: page.name, maxLength: MAX_PAGE_NAME, required: true };
+        const name = await firstValueFrom(this.dialogs.open<string>(NoteDialogComponent, data, { width: '400px' }).closed);
+        if (name) this.pages.set(renamePage(this.allPages(), page.id, name));
+        break;
+      }
+      case 'left':
+      case 'right':
+        this.pages.set(movePage(pages, page.id, event.action === 'left' ? -1 : 1));
+        break;
+      case 'duplicate': {
+        const next = duplicatePage(pages, page.id);
+        this.pages.set(next);
+        this.selectPage(next[next.findIndex((p) => p.id === page.id) + 1].id);
+        break;
+      }
+      case 'delete': {
+        if (pages.length <= 1) return;
+        const ok =
+          !page.tiles.length ||
+          (await this.dialogs.confirm({
+            title: `Delete page “${page.name}”?`,
+            message: `Its ${page.tiles.length === 1 ? 'tile is' : page.tiles.length + ' tiles are'} removed from the dashboard. Reports are kept.`,
+            confirmLabel: 'Delete page',
+            danger: true,
+          }));
+        if (!ok) return;
+        const index = pages.findIndex((p) => p.id === page.id);
+        const next = deletePage(this.allPages(), page.id);
+        const show = next[Math.min(index, next.length - 1)];
+        this.pages.set(next);
+        this.pageId.set(show.id);
+        this.tiles.set(show.tiles);
+        show.tiles.filter((t) => !this.results().has(t.id)).forEach((t) => this.previewTile(t));
+        break;
+      }
+    }
+  }
+
+  /** Moves a tile to another page (at the first free place there); the edited page stays. */
+  moveTileTo(tile: DashboardTile, pageId: string): void {
+    const next = moveTileToPage(this.allPages(), tile.id, pageId);
+    this.pages.set(next);
+    this.tiles.set(compact(next.find((p) => p.id === this.pageId())?.tiles ?? []));
+    this.announce(`${this.title(tile)} moved to page ${next.find((p) => p.id === pageId)?.name ?? ''}.`);
   }
 
   // ---- Drag, resize, keyboard -----------------------------------------------------------------------------------
@@ -404,7 +505,13 @@ export class DashboardEditorComponent {
       workspaceId: d.workspaceId,
       name: this.name().trim(),
       description: this.description().trim() || null,
-      layout: { tiles: this.tiles().map((t) => ({ ...t, markdown: t.type === 'TEXT' ? (t.markdown ?? '') : null, reportId: t.type === 'REPORT' ? t.reportId : null })) },
+      layout: {
+        pages: this.allPages().map((p) => ({
+          id: p.id,
+          name: p.name,
+          tiles: p.tiles.map((t) => ({ ...t, markdown: t.type === 'TEXT' ? (t.markdown ?? '') : null, reportId: t.type === 'REPORT' ? t.reportId : null })),
+        })),
+      },
       filters: this.filters().map((f) => ({ ...f, values: [...f.values] })),
       note,
     };
@@ -452,7 +559,8 @@ export class DashboardEditorComponent {
   }
 
   done(): void {
-    void this.router.navigate(['/dashboards', this.dashboardId()]);
+    if (this.allPages().length > 1) void this.router.navigate(['/dashboards', this.dashboardId()], { queryParams: { page: this.pageId() } });
+    else void this.router.navigate(['/dashboards', this.dashboardId()]);
   }
 
   /** Route guard: confirm before dropping unsaved changes. */

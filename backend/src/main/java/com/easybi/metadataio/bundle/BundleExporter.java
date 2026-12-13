@@ -266,7 +266,7 @@ public class BundleExporter {
                         c.role(), c.aggregation(), c.format()))
                 .toList();
         return new Dataset(keys.key(Kind.DATASET, id), workspaceKey, d.name(), d.description(), d.status(), tables,
-                fields, calculated.isEmpty() ? null : calculated);
+                fields, calculated.isEmpty() ? null : calculated, d.hierarchies().isEmpty() ? null : d.hierarchies());
     }
 
     private Optional<Report> report(AppUser user, String workspaceKey, long id) {
@@ -284,13 +284,16 @@ public class BundleExporter {
     private Optional<Dashboard> dashboard(AppUser user, String workspaceKey, long id) {
         try {
             var v = dashboards.visible(user, id, VersionChoice.LATEST).version();
-            List<Tile> tiles = new ArrayList<>();
-            if (v.layout() != null && v.layout().tiles() != null) {
-                for (var t : v.layout().tiles()) {
+            List<BundleModel.Page> pages = new ArrayList<>();
+            for (var page : v.layout() == null ? List.<com.easybi.dashboard.DashboardApi.Page>of()
+                    : v.layout().pages()) {
+                List<Tile> tiles = new ArrayList<>();
+                for (var t : page.tiles()) {
                     tiles.add(new Tile(t.id(), t.type(), t.reportId() == null ? null
                             : keys.key(Kind.REPORT, t.reportId()), t.x(), t.y(), t.w(), t.h(), t.titleOverride(),
                             t.markdown()));
                 }
+                pages.add(new BundleModel.Page(page.id(), page.name(), tiles));
             }
             List<Filter> filters = new ArrayList<>();
             if (v.filters() != null) {
@@ -301,7 +304,7 @@ public class BundleExporter {
                 }
             }
             return Optional.of(new Dashboard(keys.key(Kind.DASHBOARD, id), workspaceKey, v.name(), v.description(),
-                    tiles, filters, v.published()));
+                    null, filters, v.published(), pages));
         } catch (ApiException e) {
             return Optional.empty();
         }

@@ -12,6 +12,7 @@ import com.easybi.graph.query.GraphApi.JoinPathResult;
 import com.easybi.graph.query.JoinPathService;
 import com.easybi.knowledge.JoinPreferenceService;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -74,9 +75,15 @@ class JoinPlanner {
         Requested base = requested.getFirst();
         Map<Long, String> tree = new LinkedHashMap<>();
         Map<Long, String> wanted = new LinkedHashMap<>();
-        requested.forEach(r -> wanted.putIfAbsent(r.tableId(), r.alias()));
-        if (wanted.size() != requested.size()) {
-            throw new Invalid("Name each table once; EasyBi does not join a table to itself in a proposal");
+        // A table named again is joined to itself (an employee's manager): it is planned after the others.
+        List<Requested> again = new ArrayList<>();
+        List<Requested> distinct = new ArrayList<>();
+        for (Requested r : requested) {
+            if (wanted.putIfAbsent(r.tableId(), r.alias()) == null) {
+                distinct.add(r);
+            } else {
+                again.add(r);
+            }
         }
         List<TableRequest> tables = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -84,7 +91,7 @@ class JoinPlanner {
         tree.put(base.tableId(), base.alias());
         aliases.add(base.alias());
         tables.add(new TableRequest(base.alias(), base.tableId(), null, null, null, null));
-        for (Requested r : requested.subList(1, requested.size())) {
+        for (Requested r : distinct.subList(1, distinct.size())) {
             if (tree.containsKey(r.tableId())) {
                 continue; // already added as a bridge on the way to an earlier table
             }
@@ -133,7 +140,72 @@ class JoinPlanner {
                 tree.put(hop.toTableId(), alias);
             }
         }
+        Map<Long, String> lastCopy = new HashMap<>(tree);
+        for (Requested r : again) {
+            String parent = lastCopy.get(r.tableId());
+            if (parent == null) {
+                // The first copy itself was left out, so there is nothing to join this one to.
+                if (used.contains(r.alias())) {
+                    throw new Invalid(names.apply(r.tableId()) + " cannot be joined to " + names.apply(base.tableId())
+                            + ", so its copy " + r.alias() + " cannot be used either");
+                }
+                continue;
+            }
+            int before = tables.size();
+            Clarification question = joinToItself(r, parent, used, names, choices, aliases, tables, warnings);
+            if (question != null) {
+                return new Plan(List.of(), warnings, question);
+            }
+            if (tables.size() > before) {
+                lastCopy.put(r.tableId(), r.alias());
+            }
+        }
         return new Plan(tables, warnings, null);
+    }
+
+    /**
+     * Joins another copy of a table to the latest copy already planned ({@code parent}), along a verified
+     * relationship from the table to itself: the new copy is the row the parent points to (its manager, its parent
+     * category). Several such relationships: a path the user chose, else the one stewards prefer, else a question.
+     */
+    private Clarification joinToItself(Requested r, String parent, Set<String> used, LongFunction<String> names,
+                                       List<JoinChoice> choices, Set<String> aliases, List<TableRequest> tables,
+                                       List<String> warnings) {
+        String table = names.apply(r.tableId());
+        if (aliases.contains(r.alias())) {
+            throw new Invalid("Give each copy of " + table + " its own alias");
+        }
+        List<JoinPath> self = paths.selfPaths(r.tableId());
+        if (self.isEmpty()) {
+            if (used.contains(r.alias())) {
+                throw new Invalid("No verified relationship links " + table + " to itself, so EasyBi cannot join it "
+                        + "to itself. Name each table once.");
+            }
+            warnings.add("The second " + table + " (" + r.alias() + ") was left out: no verified relationship links "
+                    + "it to itself");
+            return null;
+        }
+        JoinPath path = self.size() == 1 ? self.getFirst() : null;
+        for (int i = choices == null ? -1 : choices.size() - 1; path == null && i >= 0; i--) {
+            JoinChoice choice = choices.get(i);
+            path = self.stream().filter(choice::matches).findFirst().orElse(null);
+        }
+        if (path == null && preferences != null) {
+            path = preferences.preferredAmong(new JoinPathResult(r.tableId(), r.tableId(), true, self.getFirst(),
+                    true, self.subList(1, self.size()), false, null));
+        }
+        if (path == null) {
+            return new Clarification("There is more than one way to join " + table + " to itself. Which one do you "
+                    + "mean?", self.stream().map(JoinPlanner::describe).toList(),
+                    self.stream().map(JoinChoice::of).toList());
+        }
+        Hop hop = path.hops().getFirst();
+        aliases.add(r.alias());
+        tables.add(new TableRequest(r.alias(), r.tableId(), parent, JoinType.LEFT, cardinality(hop),
+                joinColumns(hop)));
+        warnings.add("Joined " + table + " to itself (" + describe(path) + "): " + r.alias() + " is the row "
+                + parent + " points to");
+        return null;
     }
 
     /** The found path the user chose (the latest matching choice), or null; only among ambiguous results. */

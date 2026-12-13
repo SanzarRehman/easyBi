@@ -146,6 +146,23 @@ class AskUnitTest {
     }
 
     @Test
+    void aSingleObjectWhereAListBelongsIsReadAsAListOfOne() {
+        AskService service = new AskService(null, new com.easybi.ai.AiProperties(false, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null), null, null, null, null, null, null, null,
+                json, null, null, null, null, null, AgentProperties.defaults(), null, null);
+        QueryDefinition q = service.parseQuery(json.readTree("""
+                {"dimensions": {"field": "month"}, "measures": {"field": "amount", "aggregation": "SUM"},
+                 "filters": {"field": "status", "operator": "EQ", "values": ["CLOSED"]},
+                 "sort": {"field": "amount", "direction": "DESC"},
+                 "having": {"field": "amount", "aggregation": "SUM", "operator": "GT", "values": [5]}}"""));
+        assertThat(q.dimensions()).extracting(QueryDefinition.Dimension::field).containsExactly("month");
+        assertThat(q.measures()).extracting(QueryDefinition.Measure::field).containsExactly("amount");
+        assertThat(q.filters()).hasSize(1);
+        assertThat(q.sort()).extracting(QueryDefinition.Sort::field).containsExactly("amount");
+        assertThat(q.having()).hasSize(1);
+    }
+
+    @Test
     void datasetsAreFusedByWordsAndMeaning() {
         Dataset a = ds(1, "a");
         Dataset b = ds(2, "b");
@@ -169,7 +186,7 @@ class AskUnitTest {
     void theQuerySchemaTeachesTheNewConstructs() {
         String schema = json.writeValueAsString(AskPrompts.QUERY_SCHEMA);
         assertThat(schema).contains("calculatedFields", "having", "topN", "modifier", "PERCENT_OF_TOTAL", "BOTTOM");
-        assertThat(AskService.PROMPT_VERSION).isEqualTo(AskPrompts.VERSION).isEqualTo("ask-4");
+        assertThat(AskService.PROMPT_VERSION).isEqualTo(AskPrompts.VERSION).isEqualTo("ask-5");
         assertThat(AskPrompts.datasetSystem(java.time.LocalDate.of(2026, 1, 2)))
                 .contains("topN").contains("having").contains("__");
     }

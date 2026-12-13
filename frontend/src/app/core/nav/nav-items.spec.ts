@@ -34,7 +34,7 @@ describe('railFor', () => {
     const admin = rail(['PLATFORM_ADMIN']).find((i) => i.id === 'admin')!;
     expect(admin.link).toBe('/admin/users');
     expect(admin.zone).toBe('bottom');
-    expect(admin.children.map((c) => c.label)).toEqual(['Users', 'Data access', 'AI settings', 'AI descriptions', 'Search & embeddings', 'Accuracy']);
+    expect(admin.children.map((c) => c.label)).toEqual(['Users', 'Data access', 'AI settings', 'Email settings', 'AI descriptions', 'Search & embeddings', 'Accuracy', 'Public embeds']);
   });
 
   it('data admins get Admin opening Data access (no Users page)', () => {
@@ -58,10 +58,17 @@ describe('railFor', () => {
 
   it('data admins get Get data and Connections first in the Data section; /data pages belong to it', () => {
     const data = rail(['DATA_ADMIN']).find((i) => i.id === 'data')!;
-    expect(data.children.map((c) => c.link)).toEqual(['/data/get', '/data/connections', '/catalog', '/catalog/search', '/catalog/relationships', '/catalog/graph', '/catalog/custom-sql', '/scans', '/metadata']);
+    expect(data.children.map((c) => c.link)).toEqual(['/setup', '/data/get', '/data/connections', '/catalog', '/catalog/search', '/catalog/relationships', '/catalog/graph', '/catalog/custom-sql', '/scans', '/metadata']);
     expect(activeRailId('/data/connections/3/upload', rail(['DATA_ADMIN']))).toBe('data');
     expect(activeRailId('/metadata/history/4', rail(['DATA_ADMIN']))).toBe('data');
     expect(activeChildLink('/data/connections/3', data.children)).toBe('/data/connections');
+  });
+
+  it('stewards get Set up data first in the Data section; /setup pages belong to it', () => {
+    const data = rail(['DATA_STEWARD']).find((i) => i.id === 'data')!;
+    expect(data.children[0]).toEqual(jasmine.objectContaining({ label: 'Set up data', link: '/setup' }));
+    expect(activeRailId('/setup/4/9', rail(['DATA_STEWARD']))).toBe('data');
+    expect(rail(['ANALYST']).find((i) => i.id === 'data')!.children.some((c) => c.link === '/setup')).toBeFalse();
   });
 
   it('shows Ask only when the user can ask', () => {

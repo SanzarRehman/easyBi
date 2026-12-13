@@ -29,6 +29,17 @@ public final class PostgresDialect implements SqlDialect {
     }
 
     @Override
+    public String typedNull(DataKind kind) {
+        return "cast(null as " + switch (kind) {
+            case NUMBER -> "numeric";
+            case DATE -> "date";
+            case TIMESTAMP -> "timestamp";
+            case BOOLEAN -> "boolean";
+            case TEXT -> "text";
+        } + ")";
+    }
+
+    @Override
     public String trueCondition() {
         return "true";
     }

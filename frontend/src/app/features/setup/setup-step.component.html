@@ -1,0 +1,139 @@
+@let s = status();
+@let st = step();
+<div
+  class="step step--{{ state().tone }}"
+  [class.step--next]="isNext()"
+  [class.step--done]="st.state === 'DONE'"
+  data-test="setup-step"
+  [attr.data-step]="st.id"
+  [attr.data-state]="st.state"
+>
+  <div class="marker" aria-hidden="true">
+    @if (st.state === 'DONE') {
+      <eb-icon name="check" [size]="15" [stroke]="2.6" />
+    } @else if (st.state === 'IN_PROGRESS') {
+      <eb-spinner [size]="14" />
+    } @else if (st.state === 'UNAVAILABLE') {
+      <eb-icon name="lock" [size]="13" />
+    } @else {
+      {{ index() }}
+    }
+  </div>
+
+  <div class="body">
+    <div class="head">
+      <h2 [id]="'setup-step-' + st.id">
+        <eb-icon [name]="meta().icon" [size]="15" class="head-icon" />
+        {{ meta().title }}
+      </h2>
+      @if (st.optional) {
+        <span class="eb-badge eb-badge--outline">Optional</span>
+      }
+      @if (isNext()) {
+        <span class="eb-badge eb-badge--accent" data-test="next-badge">Next</span>
+      }
+      <span class="eb-spacer"></span>
+      <span class="eb-badge" [class]="'eb-badge state eb-badge--' + state().tone" data-test="step-state">
+        <eb-icon [name]="state().icon" [size]="11" [stroke]="2.4" /> {{ state().label }}
+      </span>
+    </div>
+    <p class="description">{{ meta().description }}</p>
+    <p class="message" data-test="step-message">{{ st.message }}</p>
+
+    @switch (st.id) {
+      @case ('SCAN') {
+        @if (s.lastScan; as scan) {
+          <p class="extra eb-subtle" data-test="last-scan">
+            Last scan #{{ scan.id }} <eb-status-pill [status]="scan.status" />
+            {{ (scan.finishedAt ?? scan.startedAt) | ebAgo }}
+          </p>
+        }
+      }
+      @case ('DESCRIBE') {
+        @if (s.describeJob; as job) {
+          @if (job.status === 'RUNNING') {
+            <div class="progress" data-test="describe-progress">
+              <span class="progress__bar" role="progressbar" [attr.aria-valuenow]="jobPercent(job)" aria-valuemin="0" aria-valuemax="100" aria-label="Description job progress">
+                <span [style.width.%]="jobPercent(job)"></span>
+              </span>
+              <span class="eb-num eb-subtle">{{ job.processed }} / {{ job.totalTables }} tables · {{ job.described }} described @if (job.failed) { · {{ job.failed }} failed }</span>
+            </div>
+          } @else if (job.status === 'FAILED' && job.lastError) {
+            <p class="extra eb-subtle">Last job: {{ job.lastError }}</p>
+          }
+        }
+      }
+      @case ('REVIEW') {
+        @if (s.detail; as d) {
+          <div class="ai-use">
+            <label [for]="'setup-ai-use-' + st.id">What Ask may read</label>
+            @if (s.permissions.canManage) {
+              <select [id]="'setup-ai-use-' + st.id" class="eb-select" (change)="aiUse.emit($any($event.target).value)" [disabled]="busy() !== null" data-test="ai-use">
+                <option value="DRAFTS" [selected]="d.aiUse === 'DRAFTS'">Reviewed text, and AI drafts marked as drafts</option>
+                <option value="APPROVED_ONLY" [selected]="d.aiUse === 'APPROVED_ONLY'">Only reviewed text</option>
+              </select>
+            } @else {
+              <span [id]="'setup-ai-use-' + st.id">{{ d.aiUse === 'APPROVED_ONLY' ? 'Only reviewed text' : 'Reviewed text, and AI drafts marked as drafts' }}</span>
+            }
+            <p class="eb-subtle hint-text">
+              With "Only reviewed text", Ask ignores AI drafts nobody approved yet (they still help search find tables). Choose it once
+              the descriptions that matter are reviewed.
+            </p>
+          </div>
+        }
+      }
+      @case ('RELATIONSHIPS') {
+        @if (s.joinCheck; as check) {
+          @if (check.status === 'RUNNING') {
+            <p class="extra eb-subtle" data-test="join-check">
+              <eb-status-pill status="RUNNING" /> Join check #{{ check.id }}: {{ check.scored }} suggestions scored, {{ check.checked }} value checks
+            </p>
+          }
+        }
+      }
+    }
+
+    @if (counts().length) {
+      <dl class="counts" data-test="step-counts">
+        @for (c of counts(); track c.label) {
+          <div>
+            <dt>{{ c.label }}</dt>
+            <dd class="eb-num">{{ c.value }}</dd>
+          </div>
+        }
+      </dl>
+    }
+
+    @if (actions().length) {
+      <div class="actions">
+        @for (a of actions(); track a.label) {
+          @if (a.kind === 'link' && !a.disabled) {
+            <a class="eb-btn eb-btn--sm" [class.eb-btn--primary]="primary(a)" [routerLink]="a.link" [queryParams]="a.queryParams ?? null" data-test="step-action">
+              <eb-icon [name]="a.icon" [size]="14" /> {{ a.label }}
+            </a>
+          } @else {
+            <button
+              type="button"
+              class="eb-btn eb-btn--sm"
+              [class.eb-btn--primary]="primary(a)"
+              [disabled]="a.disabled || busy() !== null"
+              [attr.title]="a.hint ?? null"
+              (click)="act.emit(a)"
+              data-test="step-action"
+            >
+              @if (busy() === a.kind) {
+                <eb-spinner [size]="12" />
+              } @else {
+                <eb-icon [name]="a.icon" [size]="14" />
+              }
+              {{ a.label }}
+            </button>
+          }
+        }
+      </div>
+      @if (hint()) {
+        <p class="hint-text eb-subtle" data-test="step-hint"><eb-icon name="info" [size]="12" /> {{ hint() }}</p>
+      }
+    }
+  </div>
+</div>

@@ -145,7 +145,7 @@ public class DashboardRepository {
                 : "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         return jdbc.sql("""
                         select d.id, d.key, d.workspace_id, w.name as workspace_name, v.name, v.description,
-                               jsonb_array_length(coalesce(v.layout -> 'tiles', '[]')) as tile_count,
+                               (select count(*) from bi_layout_tiles(v.layout)) as tile_count,
                                lv.version_no as latest_no, pv.version_no as published_no,
                                (d.published_version_id is distinct from d.latest_version_id) as unpublished,
                                cu.username as created_by, d.created_at, uu.username as updated_by, d.updated_at,

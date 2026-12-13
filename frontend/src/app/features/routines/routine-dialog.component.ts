@@ -8,6 +8,9 @@ import { ReportApi } from '@core/api/report-api.service';
 import { RoutineApi } from '@core/api/routine-api.service';
 import { errorMessage } from '@core/http/api-error';
 import { SpinnerComponent } from '@shared/components/states/spinner.component';
+import { MailApi } from '@core/api/mail-api.service';
+import { AuthService } from '@core/auth/auth.service';
+import { RecipientChip, RecipientsFieldComponent, toChip } from '@features/delivery/recipients-field.component';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { DAYS, FREQUENCIES, OPERATORS, browserTimeZone, describeSchedule, measureLabel, timeZones } from './routine-text';
 
@@ -37,7 +40,7 @@ function wholeMinute(control: AbstractControl): ValidationErrors | null {
  */
 @Component({
   selector: 'eb-routine-dialog',
-  imports: [ReactiveFormsModule, SpinnerComponent],
+  imports: [ReactiveFormsModule, SpinnerComponent, RecipientsFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './routine-dialog.component.html',
   styleUrl: './routine-dialog.component.scss',
@@ -59,10 +62,20 @@ export class RoutineDialogComponent {
   protected readonly submitted = signal(false);
 
   protected readonly form = this.buildForm();
+  /** Who gets the alert email (the owner by default); each is checked on their own data. */
+  protected readonly recipients = signal<RecipientChip[]>(this.initialRecipients());
 
   private readonly value = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
   protected readonly frequency = computed(() => this.value().frequency ?? 'DAILY');
   protected readonly hasCondition = computed(() => !!this.value().hasCondition);
+  protected readonly emailOn = computed(() => !!this.value().email && !!this.value().hasCondition);
+  private readonly mailApi = inject(MailApi);
+  /** Asked only once email is turned on. */
+  private readonly mailStatus = rxResource({
+    request: () => (this.emailOn() ? true : undefined),
+    loader: () => this.mailApi.status().pipe(map((st) => st.enabled), catchError(() => of(true))),
+  });
+  protected readonly mailOff = computed(() => this.mailStatus.value() === false);
   protected readonly isChange = computed(() => (this.value().operator ?? '').startsWith('CHANGE_PCT'));
   protected readonly preview = computed(() => {
     this.value(); // re-read the form on every change
@@ -125,7 +138,15 @@ export class RoutineDialogComponent {
       operator: [(r?.condition?.operator ?? 'GT') as ConditionOperator],
       threshold: [r?.condition ? r.condition.threshold : (null as number | null)],
       enabled: [r?.enabled ?? true],
+      email: [r?.email ?? false],
     });
+  }
+
+  private initialRecipients(): RecipientChip[] {
+    const saved = this.data.routine?.recipients;
+    if (saved?.length) return saved.map(toChip);
+    const me = inject(AuthService).user();
+    return me ? [{ userId: me.id, label: me.displayName || me.username }] : [];
   }
 
   /** Validators that depend on the frequency and on whether a condition is used. */
@@ -174,6 +195,8 @@ export class RoutineDialogComponent {
       },
       condition: v.hasCondition ? { measure: v.measure, operator: v.operator, threshold: Number(v.threshold) } : null,
       enabled: v.enabled,
+      email: v.hasCondition && v.email,
+      recipientIds: v.hasCondition && v.email ? this.recipients().map((r) => r.userId) : null,
     };
   }
 

@@ -23,7 +23,7 @@
           <span [title]="d.updatedAt | ebDateTime">{{ d.updatedAt | ebAgo }}</span> by {{ d.updatedBy }}
         </p>
       </div>
-      <div class="actions">
+      <div class="actions" data-print-hide>
         @if (showVersionToggle()) {
           <div class="seg" role="radiogroup" aria-label="Version to show">
             <button type="button" role="radio" class="eb-btn eb-btn--sm" [attr.aria-checked]="mode() === 'PUBLISHED'" [class.on]="mode() === 'PUBLISHED'" (click)="setMode('PUBLISHED')">Published</button>
@@ -32,6 +32,7 @@
         }
         <eb-ai-slot [ask]="askContext()" />
         <eb-lineage-link type="DASHBOARD" [id]="d.id" />
+        <eb-delivery-menu kind="DASHBOARD" [itemId]="d.id" [itemName]="d.version.name" [target]="exportTarget()" [filters]="filterLines()" [request]="exportRequest()" breakSelector=".cell" />
         <button type="button" class="eb-btn eb-btn--sm" (click)="refreshAll()" [disabled]="running()" aria-label="Refresh all tiles">
           @if (running()) {
             <eb-spinner [size]="12" />
@@ -41,9 +42,10 @@
           Refresh
         </button>
         @if (canEdit()) {
-          <a class="eb-btn eb-btn--sm eb-btn--primary" [routerLink]="['/dashboards', d.id, 'edit']"><eb-icon name="edit" [size]="14" /> Edit</a>
+          <a class="eb-btn eb-btn--sm eb-btn--primary" [routerLink]="['/dashboards', d.id, 'edit']" [queryParams]="pages().length > 1 ? { page: currentPage().id } : {}"><eb-icon name="edit" [size]="14" /> Edit</a>
           <button type="button" class="eb-btn eb-btn--sm" (click)="versions(d)"><eb-icon name="history" [size]="14" /> Versions</button>
           <button type="button" class="eb-btn eb-btn--sm" (click)="duplicate(d)" [disabled]="busy() === 'duplicate'"><eb-icon name="copy" [size]="14" /> Duplicate</button>
+          <eb-share-button type="DASHBOARD" [itemId]="d.id" [name]="d.version.name" [canAdmin]="canAdmin()" />
         }
         @if (canAdmin()) {
           @if (d.publishedVersionNo === null || d.publishedVersionNo !== d.latestVersionNo) {
@@ -57,40 +59,73 @@
       </div>
     </header>
 
-    @if (filterViews().length) {
+    @if (filterViews().length || chips().length) {
       <section class="filters" aria-label="Dashboard filters">
         @for (v of filterViews(); track v.filter.id) {
           <div class="filter">
             <eb-filter-editor [fields]="[v.field]" [filter]="v.query" (filterChange)="changeFilter(v.filter.id, $event)" (remove)="clearFilter(v.filter.id)" [datasetId]="v.datasetId" [fieldLocked]="true" [emptyMeansAll]="true" removeLabel="Clear filter on" />
           </div>
         }
-        <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost reset" (click)="resetFilters()"><eb-icon name="refresh" [size]="14" /> Reset filters</button>
+        @if (filterViews().length) {
+          <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost reset" (click)="resetFilters()"><eb-icon name="refresh" [size]="14" /> Reset filters</button>
+        }
+        @if (chips().length) {
+          <div class="selections" role="group" aria-label="Selections from clicked data points" data-test="selections">
+            @for (c of chips(); track c.tileId) {
+              <span class="chip" [title]="'Selected on ' + c.tileTitle + '. Filters the other tiles.'" data-test="selection-chip">
+                <eb-icon name="filter" [size]="12" />
+                <span class="eb-truncate">{{ c.label }}</span>
+                <button type="button" class="chip__x" (click)="clearSelection(c.tileId)" [attr.aria-label]="'Clear selection ' + c.label">
+                  <eb-icon name="x" [size]="12" />
+                </button>
+              </span>
+            }
+            @if (chips().length > 1) {
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="clearSelections()">Clear selections</button>
+            }
+          </div>
+        }
       </section>
     }
+
+    <eb-page-tabs [pages]="pages()" [selectedId]="currentPage().id" (select)="selectPage($event)" />
 
     @if (runError()) {
       <eb-error-state [error]="runError()" title="Could not run the dashboard" (retry)="refreshAll()" />
     }
 
     @if (!tiles().length) {
-      <eb-empty-state icon="dashboard" title="This dashboard is empty" [message]="canEdit() ? 'Edit it to add report and text tiles.' : 'Nothing has been added yet.'">
+      <eb-empty-state icon="dashboard" [title]="pages().length > 1 ? 'This page is empty' : 'This dashboard is empty'" [message]="canEdit() ? 'Edit it to add report and text tiles.' : 'Nothing has been added yet.'">
         @if (canEdit()) {
-          <a class="eb-btn eb-btn--primary" [routerLink]="['/dashboards', d.id, 'edit']"><eb-icon name="edit" [size]="14" /> Edit dashboard</a>
+          <a class="eb-btn eb-btn--primary" [routerLink]="['/dashboards', d.id, 'edit']" [queryParams]="pages().length > 1 ? { page: currentPage().id } : {}"><eb-icon name="edit" [size]="14" /> Edit dashboard</a>
         }
       </eb-empty-state>
     } @else {
-      <div class="grid" role="list" aria-label="Dashboard tiles" [attr.aria-busy]="running()">
+      <div class="grid" #grid role="list" aria-label="Dashboard tiles" [attr.aria-busy]="running()">
         @for (t of tiles(); track t.id; let i = $index) {
           <div class="cell" role="listitem" [class.cell--text]="t.type === 'TEXT'" [style.--gc]="t.x + 1 + ' / span ' + t.w" [style.--gr]="t.y + 1 + ' / span ' + t.h" [style.--rows]="t.h">
             <eb-dashboard-tile
               [tile]="t"
               [report]="reportsById().get(t.reportId ?? -1) ?? null"
               [result]="result(t)"
-              [loading]="running() && (refreshingTile() === null || refreshingTile() === t.id)"
+              [loading]="loadingOf(t)"
+              [interactive]="true"
+              [selected]="selectedByTile().get(t.id) ?? []"
+              [drill]="drillOf(t)"
+              [hint]="hints().get(t.id) ?? null"
+              (select)="select(t, $event)"
+              (clearSelection)="clearSelection(t.id)"
+              (drillDown)="drillDown(t, $event)"
+              (drillUp)="drillUp(t)"
+              (expand)="expand(t)"
+              (details)="details(t, $event)"
+              [drillThroughTargets]="targetsOf(t)"
+              (drillThrough)="drillThrough(t, $event)"
               (refresh)="refreshTile(t)"
               (fullscreen)="fullscreen(t)"
               [explainable]="canExplain()"
               (explain)="explain(t)"
+              (exportData)="exportTile(t, $event)"
             />
           </div>
         }

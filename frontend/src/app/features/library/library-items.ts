@@ -52,7 +52,7 @@ export interface EmptyCopy {
 export const EMPTY_COPY: Record<LibraryTab, EmptyCopy> = {
   recent: { icon: 'clock', title: 'Nothing opened yet', message: 'Items you open show up here, so you can get back to them quickly.' },
   favorites: { icon: 'star', title: 'No favorites yet', message: 'Star dashboards and reports to keep them here.' },
-  shared: { icon: 'users', title: 'Nothing shared with you yet', message: 'Dashboards, reports and datasets other people create in your spaces show up here.' },
+  shared: { icon: 'users', title: 'Nothing shared with you yet', message: 'Items people share with you, and dashboards, reports and datasets others create in your spaces, show up here.' },
   all: { icon: 'library', title: 'Your library is empty', message: 'Dashboards, reports and datasets you can open show up here. Use Create on the left to start one.' },
 };
 

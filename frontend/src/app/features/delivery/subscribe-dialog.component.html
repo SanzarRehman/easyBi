@@ -1,0 +1,112 @@
+<form class="eb-dialog" [formGroup]="form" (ngSubmit)="save()" novalidate aria-labelledby="subscribe-title">
+  <div class="eb-dialog__header">
+    <h2 id="subscribe-title">{{ editing ? 'Edit subscription' : 'Subscribe' }}</h2>
+    <p class="eb-muted sub">{{ data.itemType === 'DASHBOARD' ? 'Dashboard' : 'Report' }}: {{ data.itemName }}</p>
+  </div>
+
+  <div class="eb-dialog__body eb-stack body">
+    @if (mailOff()) {
+      <p class="eb-banner eb-banner--warning" role="status" data-test="mail-off">
+        Email is off: no email server is set up yet, so nothing is sent until an administrator sets one under Admin, Email settings. You can still save the subscription.
+      </p>
+    }
+
+    <div class="eb-field">
+      <label for="sub-name">Email subject</label>
+      <input id="sub-name" class="eb-input" formControlName="name" maxlength="200" autocomplete="off" [attr.aria-invalid]="invalid('name')" />
+      @if (invalid('name')) {
+        <span class="eb-field__error">Enter a subject.</span>
+      }
+    </div>
+
+    <fieldset class="group">
+      <legend>When it is sent</legend>
+      <div class="row">
+        <div class="eb-field">
+          <label for="sub-frequency">Repeat</label>
+          <select id="sub-frequency" class="eb-select" formControlName="frequency">
+            @for (f of frequencies; track f.value) {
+              <option [ngValue]="f.value">{{ f.label }}</option>
+            }
+          </select>
+        </div>
+        @if (frequency() === 'WEEKLY') {
+          <div class="eb-field">
+            <label for="sub-day">On</label>
+            <select id="sub-day" class="eb-select" formControlName="dayOfWeek">
+              @for (d of days; track d.value) {
+                <option [ngValue]="d.value">{{ d.label }}</option>
+              }
+            </select>
+          </div>
+        }
+        @if (frequency() === 'MONTHLY') {
+          <div class="eb-field">
+            <label for="sub-month-day">Day of the month</label>
+            <select id="sub-month-day" class="eb-select" formControlName="dayOfMonth" data-test="day-of-month">
+              @for (d of monthDays; track d) {
+                <option [ngValue]="d">{{ d }}</option>
+              }
+            </select>
+          </div>
+        }
+        @if (frequency() === 'HOURLY') {
+          <div class="eb-field">
+            <label for="sub-minute">Minutes past the hour</label>
+            <input id="sub-minute" class="eb-input" type="number" min="0" max="59" step="1" formControlName="minute" [attr.aria-invalid]="invalid('minute')" />
+          </div>
+        } @else {
+          <div class="eb-field">
+            <label for="sub-time">At</label>
+            <input id="sub-time" class="eb-input" type="time" formControlName="time" [attr.aria-invalid]="invalid('time')" />
+            @if (invalid('time')) {
+              <span class="eb-field__error">Enter a time as HH:mm.</span>
+            }
+          </div>
+        }
+      </div>
+      <div class="eb-field">
+        <label for="sub-timezone">Time zone</label>
+        <input id="sub-timezone" class="eb-input" formControlName="timezone" list="sub-timezones" autocomplete="off" spellcheck="false" [attr.aria-invalid]="invalid('timezone')" />
+        <datalist id="sub-timezones">
+          @for (z of zones; track z) {
+            <option [value]="z"></option>
+          }
+        </datalist>
+        @if (invalid('timezone')) {
+          <span class="eb-field__error">Enter a time zone, for example Europe/Berlin.</span>
+        }
+      </div>
+      <p class="preview" aria-live="polite" data-test="schedule-preview">{{ preview() }}</p>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Recipients</legend>
+      <eb-recipients-field [(recipients)]="recipients" inputId="sub-recipient" />
+      <p class="eb-field__hint hint">Each person gets only the data their own access allows. Adding other people needs edit rights on the workspace.</p>
+    </fieldset>
+
+    <label class="eb-check">
+      <input type="checkbox" formControlName="attachExcel" data-test="attach-excel" />
+      Attach the data as an Excel file
+    </label>
+    <label class="eb-switch">
+      <input type="checkbox" role="switch" formControlName="enabled" />
+      Send on schedule
+    </label>
+
+    @if (error()) {
+      <p class="eb-banner eb-banner--danger" role="alert">{{ error() }}</p>
+    }
+  </div>
+
+  <div class="eb-dialog__footer">
+    <button type="button" class="eb-btn" (click)="ref.close()">Cancel</button>
+    <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving()" data-test="save-subscription">
+      @if (saving()) {
+        <eb-spinner [size]="12" />
+      }
+      {{ editing ? 'Save changes' : 'Subscribe' }}
+    </button>
+  </div>
+</form>

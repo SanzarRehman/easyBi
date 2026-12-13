@@ -3,7 +3,8 @@ import { fakeAiStatus } from '@core/ai/testing/fake-ai-status';
 import { AiFeature } from '@core/api/models';
 import { DialogRef } from '@angular/cdk/dialog';
 import { signal } from '@angular/core';
-import { Dashboard, DashboardRun, Dataset, DatasetField, QueryResult, Role } from '@core/api/models';
+import { Dashboard, DashboardRun, Dataset, DatasetField, DrillThroughTarget, QueryResult, Role } from '@core/api/models';
+import { ReportApi } from '@core/api/report-api.service';
 import { Observable, of } from 'rxjs';
 
 export const RESULT: QueryResult = {
@@ -151,3 +152,10 @@ export function memoryStorage(): Storage {
 
 /** AI status fake: AI off unless features are given. */
 export const fakeAi = (features: AiFeature[] = []) => fakeAiStatus(features);
+
+/** A ReportApi whose reports have no drill-through targets (or the given ones). */
+export function reportsWithoutTargets(targets: DrillThroughTarget[] = []) {
+  const api = jasmine.createSpyObj<ReportApi>('ReportApi', ['drillThroughTargets', 'get', 'run']);
+  api.drillThroughTargets.and.returnValue(of(targets));
+  return api;
+}

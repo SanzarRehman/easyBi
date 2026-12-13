@@ -50,6 +50,7 @@
         <button type="button" class="eb-btn eb-btn--sm" (click)="versions()"><eb-icon name="history" [size]="14" /> Versions</button>
         @if (canEdit()) {
           <button type="button" class="eb-btn eb-btn--sm" (click)="duplicate()"><eb-icon name="copy" [size]="14" /> Duplicate</button>
+          <eb-share-button type="REPORT" [itemId]="reportId()" [name]="d.name" [canAdmin]="canAdmin()" />
         }
       }
       @if (canEdit()) {
@@ -233,10 +234,12 @@
                 <input id="row-limit" class="eb-input eb-input--sm" type="number" min="1" [max]="maxLimit" [placeholder]="'' + defaultLimit" [value]="d.limit ?? ''" (change)="setLimit($any($event.target).value)" [readOnly]="!canEdit()" />
               </div>
             </div>
+
+            <eb-drill-through-panel [settings]="d.options.drillThrough" [fields]="filterFields()" [canEdit]="canEdit()" (settingsChange)="setDrillThrough($event)" />
           </div>
         } @else {
           <div class="pane__body" role="tabpanel" id="designer-panel-format" aria-labelledby="designer-tab-format">
-            <eb-format-panel [type]="d.type" [options]="d.options" [series]="series()" [palette]="palette()" (optionsChange)="setOptions($event)" />
+            <eb-format-panel [type]="d.type" [options]="d.options" [series]="series()" [palette]="palette()" [measures]="cfMeasures()" (optionsChange)="setOptions($event)" />
           </div>
         }
       </aside>

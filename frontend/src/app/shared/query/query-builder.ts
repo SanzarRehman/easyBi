@@ -14,6 +14,7 @@ import {
   QueryResult,
   QuerySort,
   QueryTopN,
+  QueryTotals,
   ResultColumn,
   TimeGrain,
   VisualType,
@@ -161,6 +162,8 @@ export interface QueryInput {
   /** Conditions on totals; the caller leaves out incomplete ones (sent only when there are some). */
   having?: readonly QueryHaving[];
   topN?: QueryTopN | null;
+  /** Subtotals and grand totals (MATRIX, TABLE with a total row); sent only when given. */
+  totals?: QueryTotals | null;
 }
 
 /**
@@ -187,6 +190,9 @@ export function buildQuery(input: QueryInput, isComplete: (f: QueryFilter) => bo
   if (input.topN) {
     query.topN = { ...input.topN, partitionBy: [...(input.topN.partitionBy ?? [])] };
   }
+  if (input.totals) {
+    query.totals = { groupings: input.totals.groupings.map((g) => [...g]) };
+  }
   return query;
 }
 
@@ -199,8 +205,15 @@ export function wellsFromQuery(type: VisualType, query: QueryDefinition): Wells 
     return { field: m.field ?? null, aggregation: m.aggregation ?? null, timeGrain: null, ...(modifier ? { modifier } : {}) };
   });
   const hasSeries = WELL_SPECS[type].some((s) => s.id === 'series');
-  wells.category = hasSeries ? dims.slice(0, 1) : dims;
-  wells.series = hasSeries ? dims.slice(1, 2) : [];
+  if (type === 'MATRIX') {
+    // Every dimension but the last are rows, the last (of two or more) the columns: the server's default totals.
+    const rows = dims.length >= 2 ? dims.length - 1 : dims.length;
+    wells.category = dims.slice(0, rows);
+    wells.series = dims.slice(rows);
+  } else {
+    wells.category = hasSeries ? dims.slice(0, 1) : dims;
+    wells.series = hasSeries ? dims.slice(1, 2) : [];
+  }
   wells.values = measures;
   return wells;
 }

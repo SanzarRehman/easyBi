@@ -2,34 +2,32 @@ import { ConversationApi } from '@core/api/conversation-api.service';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { AiApi } from '@core/api/ai-api.service';
+import { AskSaveResponse } from '@core/api/models';
 import { QueryApi } from '@core/api/query-api.service';
-import { ReportApi } from '@core/api/report-api.service';
 import { ApiError } from '@core/http/api-error';
 import { ToastService } from '@core/notify/toast.service';
 import { AiDraftHandoff } from '@shared/ai/ai-draft-handoff.service';
-import { AI_REPORT_NOTE } from '@shared/ai/ask-draft';
 import { DialogService } from '@shared/components/dialog/dialog.service';
-import { SaveDialogComponent } from '@features/reports/dialogs/save-dialog.component';
 import { fakeDialogs } from '@features/reports/testing/report-fixtures';
 import { NEVER, of, throwError } from 'rxjs';
 import { AI_RESULT, askAnswer, proposedAnswer } from '../testing/ai-fixtures';
 import { AskActions } from './ask-actions.service';
 import { AskSession, AskTurn } from './ask-session.service';
-import { CreateDatasetDialogComponent } from './create-dataset-dialog.component';
+import { SaveAnswerDialogComponent } from './save-answer-dialog.component';
 
 describe('AskActions', () => {
   let actions: AskActions;
   let session: AskSession;
   let dialogs: ReturnType<typeof fakeDialogs>;
-  let reports: jasmine.SpyObj<ReportApi>;
   let queries: jasmine.SpyObj<QueryApi>;
   let toast: jasmine.SpyObj<ToastService>;
   let router: Router;
 
+  const existing: AskSaveResponse = { reportId: 31, reportName: 'Monthly tasks', datasetId: 2, datasetName: 'Tasks', dataset: 'EXISTING' };
+  const created: AskSaveResponse = { reportId: 32, reportName: 'Per process', datasetId: 44, datasetName: 'Tasks and processes', dataset: 'CREATED' };
+
   beforeEach(() => {
     dialogs = fakeDialogs();
-    reports = jasmine.createSpyObj<ReportApi>('ReportApi', ['create']);
-    reports.create.and.returnValue(of(31));
     queries = jasmine.createSpyObj<QueryApi>('QueryApi', ['run']);
     queries.run.and.returnValue(of(AI_RESULT));
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'info']);
@@ -39,7 +37,6 @@ describe('AskActions', () => {
         { provide: ConversationApi, useValue: {} },
         { provide: AiApi, useValue: { ask: () => NEVER } },
         { provide: DialogService, useValue: dialogs },
-        { provide: ReportApi, useValue: reports },
         { provide: QueryApi, useValue: queries },
         { provide: ToastService, useValue: toast },
       ],
@@ -50,9 +47,9 @@ describe('AskActions', () => {
     spyOn(router, 'navigate').and.resolveTo(true);
   });
 
-  function turnWith(answer = askAnswer()): AskTurn {
+  function turnWith(answer = askAnswer(), conversationId: number | null = null): AskTurn {
     const id = session.ask(5, 'q');
-    session.patch(id, { state: 'done', answer });
+    session.patch(id, { state: 'done', answer, conversationId });
     return session.find(id)!;
   }
 
@@ -63,7 +60,6 @@ describe('AskActions', () => {
     expect(extras.queryParams.datasetId).toBe(2);
     const draft = TestBed.inject(AiDraftHandoff).take(extras.queryParams.aiDraft);
     expect(draft?.name).toBe('Tasks per month');
-    expect(reports.create).not.toHaveBeenCalled();
   });
 
   it('does nothing for an answer without a dataset', () => {
@@ -71,59 +67,68 @@ describe('AskActions', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
-  it('saves as a report only after the dialog, with the AI note', async () => {
-    const turn = turnWith();
-    expect(await actions.saveAsReport(turn)).toBeNull(); // dialog cancelled
-    expect(reports.create).not.toHaveBeenCalled();
-    dialogs.answers.set(SaveDialogComponent, { name: 'Monthly tasks', note: '' });
-    expect(await actions.saveAsReport(turn)).toBe(31);
-    const request = reports.create.calls.mostRecent().args[0];
-    expect(request.name).toBe('Monthly tasks');
-    expect(request.note).toBe(AI_REPORT_NOTE);
-    expect(request.query.datasetId).toBe(2);
+  it('saves an answer on its dataset only after the dialog', async () => {
+    const turn = turnWith(askAnswer(), 12);
+    expect(await actions.save(turn)).toBeNull(); // dialog cancelled
+    expect(session.find(turn.id)?.savedReport).toBeNull();
+    dialogs.answers.set(SaveAnswerDialogComponent, existing);
+    expect(await actions.save(session.find(turn.id)!)).toBe(31);
+    const data = dialogs.open.calls.mostRecent().args[1];
+    expect(data).toEqual(jasmine.objectContaining({ workspaceId: 5, conversationId: 12 }));
     expect(session.find(turn.id)?.savedReport).toEqual({ id: 31, name: 'Monthly tasks' });
-  });
-
-  it('shows a save failure on the answer', async () => {
-    dialogs.answers.set(SaveDialogComponent, { name: 'X', note: 'n' });
-    reports.create.and.returnValue(throwError(() => new ApiError(403, 'No permission')));
-    const turn = turnWith();
-    expect(await actions.saveAsReport(turn)).toBeNull();
-    expect(session.find(turn.id)?.actionError).toContain('No permission');
-    expect(session.find(turn.id)?.busy).toBeNull();
-  });
-
-  it('adds to the dashboard, saving first or reusing the saved report', async () => {
-    dialogs.answers.set(SaveDialogComponent, { name: 'X', note: '' });
-    const add = jasmine.createSpy('add');
-    const turn = turnWith();
-    await actions.addToDashboard(turn, add);
-    expect(add).toHaveBeenCalledWith(31);
-    await actions.addToDashboard(session.find(turn.id)!, add);
-    expect(reports.create).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledTimes(2);
-  });
-
-  it('creates the proposed dataset, then runs the query on it', async () => {
-    const turn = turnWith(proposedAnswer());
-    await actions.createDataset(turn); // cancelled
     expect(queries.run).not.toHaveBeenCalled();
-    dialogs.answers.set(CreateDatasetDialogComponent, { id: 44, name: 'Tasks and processes' });
-    await actions.createDataset(session.find(turn.id)!);
+    expect(toast.success).toHaveBeenCalledWith('Report “Monthly tasks” saved.');
+  });
+
+  it('saves a proposed dataset and the report in one step, then runs the preview on the new dataset', async () => {
+    dialogs.answers.set(SaveAnswerDialogComponent, created);
+    const turn = turnWith(proposedAnswer());
+    expect(await actions.save(turn)).toBe(32);
     expect(queries.run.calls.mostRecent().args[0].datasetId).toBe(44);
     const after = session.find(turn.id)!;
     expect(after.answer?.datasetId).toBe(44);
     expect(after.answer?.proposedDataset).toBeNull();
     expect(after.answer?.result).toEqual(AI_RESULT);
     expect(after.createdDataset).toBeTrue();
+    expect(after.savedReport).toEqual({ id: 32, name: 'Per process' });
     expect(after.busy).toBeNull();
+    expect(toast.success.calls.mostRecent().args[0]).toContain('Dataset “Tasks and processes” and report');
   });
 
-  it('reports a failed run after the dataset was created', async () => {
-    dialogs.answers.set(CreateDatasetDialogComponent, { id: 44, name: 'D' });
+  it('says when an earlier saved dataset was reused, and shows a failed preview on the answer', async () => {
+    dialogs.answers.set(SaveAnswerDialogComponent, { ...created, dataset: 'REUSED' });
     queries.run.and.returnValue(throwError(() => new ApiError(400, 'Unknown field')));
     const turn = turnWith(proposedAnswer());
-    await actions.createDataset(turn);
+    expect(await actions.save(turn)).toBe(32);
+    expect(toast.success.calls.mostRecent().args[0]).toContain('saved earlier');
     expect(session.find(turn.id)?.actionError).toContain('Unknown field');
+    expect(session.find(turn.id)?.busy).toBeNull();
+  });
+
+  it('does not save while busy or without an answer', async () => {
+    const turn = turnWith();
+    session.patch(turn.id, { busy: 'rerun' });
+    expect(await actions.save(session.find(turn.id)!)).toBeNull();
+    session.patch(turn.id, { busy: null, answer: null });
+    expect(await actions.save(session.find(turn.id)!)).toBeNull();
+    expect(dialogs.open).not.toHaveBeenCalled();
+  });
+
+  it('adds to the dashboard, saving first (a proposed dataset too) or reusing the saved report', async () => {
+    dialogs.answers.set(SaveAnswerDialogComponent, created);
+    const add = jasmine.createSpy('add');
+    const turn = turnWith(proposedAnswer());
+    await actions.addToDashboard(turn, add);
+    expect(add).toHaveBeenCalledWith(32);
+    await actions.addToDashboard(session.find(turn.id)!, add);
+    expect(dialogs.open).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(toast.info).toHaveBeenCalled();
+  });
+
+  it('adds nothing when the save is cancelled', async () => {
+    const add = jasmine.createSpy('add');
+    await actions.addToDashboard(turnWith(), add);
+    expect(add).not.toHaveBeenCalled();
   });
 });

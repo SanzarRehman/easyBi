@@ -29,6 +29,7 @@ import {
   defaultOptions,
   normalizeOptions,
 } from '@shared/charts/visual-options';
+import { totalsRequest } from '@shared/charts/matrix/matrix-totals';
 import { isFilterComplete } from '@shared/query/filter-rules';
 import { DesignerField, allowedAggregations, allowedTimeGrains, buildQuery, queryParts, resultColumnName, wellsFromQuery } from '@shared/query/query-builder';
 import { activeTopN, completeHaving, dimensionChoices, measureChoices } from './report-analytics';
@@ -112,6 +113,7 @@ export function draftQuery(draft: ReportDraft, fields: readonly DatasetField[]):
       calculatedFields: draft.calculatedFields ?? [],
       having: completeHaving(draft.having ?? [], c.measures),
       topN: activeTopN(draft.topN, c.measures, c.dimensions),
+      totals: totalsRequest(draft.type, draft.options),
     },
     (f) => isFilterComplete(f, fieldType(fields, f.field)),
   );
@@ -213,6 +215,14 @@ export function sortChoices(draft: ReportDraft, label: (item: WellItem, kind: 'd
       return { value: resultColumnName(item, 'measure'), label: label(item, 'measure') };
     }),
   ];
+}
+
+/** The measure columns of the draft (result column name and label), e.g. for conditional formatting. */
+export function measureColumnChoices(draft: ReportDraft, label: (item: WellItem) => string): SortChoice[] {
+  return queryParts(draft.type, draft.options.wells).measures.map((m) => {
+    const item: WellItem = { field: m.field ?? null, aggregation: m.aggregation ?? null, ...(m.modifier ? { modifier: m.modifier } : {}) };
+    return { value: resultColumnName(item, 'measure'), label: label(item) };
+  });
 }
 
 /** Drops sorts on columns the query no longer has. */

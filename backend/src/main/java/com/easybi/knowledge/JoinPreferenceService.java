@@ -20,10 +20,12 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -65,21 +67,65 @@ public class JoinPreferenceService {
                 .query((rs, i) -> ids(rs.getArray(1))).optional();
     }
 
-    /** The path among {@code result}'s equally short ones that stewards prefer, or null. */
+    /**
+     * The path among {@code result}'s equally short ones that stewards prefer, or null. A preference between two
+     * tables also rules on longer paths that pass through both: a candidate that links them another way is dropped.
+     * A path is picked only when exactly one candidate is left and the preferences dropped the others.
+     */
     public JoinPath preferredAmong(JoinPathResult result) {
         if (result == null || !result.found() || !result.ambiguous()) {
             return null;
         }
-        Optional<List<Long>> wanted = preferred(result.fromTableId(), result.toTableId());
-        if (wanted.isEmpty()) {
-            return null;
+        List<JoinPath> candidates = all(result);
+        Set<Long> tables = new HashSet<>();
+        candidates.forEach(p -> tables.addAll(tables(p)));
+        return pick(candidates, preferredBetween(tables));
+    }
+
+    /** The preferences between any two of {@code tables}: sorted relationship ids by [smaller id, larger id]. */
+    public Map<List<Long>, List<Long>> preferredBetween(Set<Long> tables) {
+        Map<List<Long>, List<Long>> preferred = new HashMap<>();
+        if (tables.isEmpty()) {
+            return preferred;
         }
-        for (JoinPath p : all(result)) {
-            if (sortedIds(p).equals(wanted.get())) {
-                return p;
+        jdbc.sql("select table_a, table_b, relationship_ids from knowledge_join_preference "
+                        + "where table_a in (:ids) and table_b in (:ids)")
+                .param("ids", tables)
+                .query((rs, i) -> preferred.put(List.of(rs.getLong(1), rs.getLong(2)), ids(rs.getArray(3))))
+                .list();
+        return preferred;
+    }
+
+    /** {@code preferred}: sorted relationship ids by [smaller table id, larger table id]. */
+    static JoinPath pick(List<JoinPath> candidates, Map<List<Long>, List<Long>> preferred) {
+        List<JoinPath> kept = candidates.stream().filter(p -> agrees(p, preferred)).toList();
+        return kept.size() == 1 && kept.size() < candidates.size() ? kept.getFirst() : null;
+    }
+
+    private static boolean agrees(JoinPath path, Map<List<Long>, List<Long>> preferred) {
+        List<Long> tables = tables(path);
+        for (int i = 0; i < tables.size(); i++) {
+            for (int j = i + 1; j < tables.size(); j++) {
+                List<Long> wanted = preferred.get(List.of(Math.min(tables.get(i), tables.get(j)),
+                        Math.max(tables.get(i), tables.get(j))));
+                if (wanted != null && !path.hops().subList(i, j).stream().map(Hop::relationshipId).sorted().toList()
+                        .equals(wanted)) {
+                    return false;
+                }
             }
         }
-        return null;
+        return true;
+    }
+
+    /** The tables a path visits, from its start to its end. */
+    static List<Long> tables(JoinPath path) {
+        List<Long> tables = new ArrayList<>();
+        if (path.hops().isEmpty()) {
+            return tables;
+        }
+        tables.add(path.hops().getFirst().fromTableId());
+        path.hops().forEach(h -> tables.add(h.toTableId()));
+        return tables;
     }
 
     public JoinPreference prefer(AppUser user, PreferPath request) {

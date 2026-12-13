@@ -6,7 +6,6 @@ import com.easybi.common.ApiException;
 import com.easybi.connection.DataConnection;
 import com.easybi.connection.SourceRegistry;
 import com.easybi.connector.dialect.SqlDialect;
-import com.easybi.connector.dialect.SqlServerDialect;
 import com.easybi.virtualtable.VirtualTableApi.Column;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -44,10 +43,7 @@ public class ColumnDiscovery {
 
     /** The SQL as the source engine runs it to learn the columns. */
     static String probe(String sql, SqlDialect dialect) {
-        if (dialect instanceof SqlServerDialect) {
-            return "select top 0 * from (\n" + sql + "\n) as " + dialect.quote("v");
-        }
-        return "select * from (\n" + sql + "\n) as " + dialect.quote("v") + " limit 0";
+        return dialect.limitRows("select * from (\n" + sql + "\n)" + dialect.aliasAs("v"), 0);
     }
 
     public List<Column> discover(DataConnection connection, String sql) {

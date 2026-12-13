@@ -107,7 +107,7 @@ test('ask → open in designer → save', async ({ page }) => {
   expect(saved.version).toEqual(expect.objectContaining({ name: names.report, datasetId: setup.datasetId }));
 });
 
-test('ask with a proposed dataset → create dataset → rerun → save', async ({ page }) => {
+test('ask with a proposed dataset → save dataset and report in one step', async ({ page }) => {
   await mockAiStatus(page);
   await mockConversations(page, () => proposedAnswer(names.report2, setup.workspaceId, names.proposed, setup.baseTableId), names.workspace);
   await signIn(page, ADMIN);
@@ -115,36 +115,35 @@ test('ask with a proposed dataset → create dataset → rerun → save', async 
   await askOnPage(page, 'Tasks per month across all processes?');
   const answer = page.getByRole('article', { name: names.report2 });
   await expect(answer.getByText(`New dataset proposed: ${names.proposed}`)).toBeVisible();
-  await expect(answer.getByText('Create the dataset to see a preview.')).toBeVisible();
+  await expect(answer.getByText('Save the report to create the dataset and see a preview.')).toBeVisible();
   await expect(answer.getByRole('button', { name: 'Open in designer' })).toHaveCount(0);
+  await expect(answer.getByRole('button', { name: /Create dataset/ })).toHaveCount(0);
 
-  // Review dialog: validated by the real backend, saved only on confirmation.
-  await answer.getByRole('button', { name: /Create dataset/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Create the proposed dataset' });
-  await expect(dialog.locator('#cds-name')).toHaveValue(names.proposed);
-  await expect(dialog.getByRole('heading', { name: /Fields/ })).toBeVisible();
-  await expect(dialog.getByText('act_ru_task').first()).toBeVisible();
-  const createdDataset = page.waitForResponse((r) => r.url().endsWith('/api/datasets') && r.request().method() === 'POST');
-  await dialog.getByRole('button', { name: 'Create dataset' }).click();
-  const response = await createdDataset;
+  // One dialog, one request: the real backend creates the draft dataset and the report together.
+  await answer.getByRole('button', { name: /Save report/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save report' });
+  await expect(dialog.locator('#sad-report')).toHaveValue(names.report2);
+  await expect(dialog.locator('#sad-dataset')).toHaveValue(names.proposed);
+  await expect(dialog.locator('#sad-workspace')).toHaveValue(String(setup.workspaceId));
+  const saving = page.waitForResponse((r) => r.url().endsWith('/api/ai/ask/save') && r.request().method() === 'POST');
+  await dialog.getByRole('button', { name: 'Save dataset and report' }).click();
+  const response = await saving;
   expect(response.status()).toBe(201);
-  created.datasets.push(((await response.json()) as { id: number }).id);
+  const body = (await response.json()) as { reportId: number; datasetId: number; dataset: string };
+  expect(body.dataset).toBe('CREATED');
+  created.reports.push(body.reportId);
+  created.datasets.push(body.datasetId);
   await expect(dialog).toHaveCount(0);
 
-  // Rerun on the new dataset: the preview is real now and the "not run" warning is gone.
+  // The preview runs on the new dataset: real now, and the "not run" warning is gone.
   await expect(answer.getByText(`New dataset: ${names.proposed}`)).toBeVisible();
   await expect(answer.locator('eb-chart [role="img"]')).toBeVisible();
   await expect(answer.getByText('The query was not run')).toHaveCount(0);
-
-  await answer.getByRole('button', { name: /Save as report/ }).click();
-  const save = page.getByRole('dialog');
-  await expect(save.locator('#save-name')).toHaveValue(names.report2);
-  await save.getByRole('button', { name: 'Save', exact: true }).click();
-  const link = answer.locator('[data-test="ask-saved-link"]');
-  await expect(link).toContainText(names.report2);
-  created.reports.push(idFrom((await link.getAttribute('href'))!, /\/reports\/(\d+)/));
-  const saved = await apiGet<{ version: { datasetId: number; note: string } }>(page, `/api/reports/${created.reports[1]}`);
-  expect(saved.version).toEqual(expect.objectContaining({ datasetId: created.datasets[1], note: 'Created from an AI answer' }));
+  await expect(answer.locator('[data-test="ask-saved-link"]')).toContainText(names.report2);
+  const saved = await apiGet<{ version: { datasetId: number; note: string } }>(page, `/api/reports/${body.reportId}`);
+  expect(saved.version).toEqual(expect.objectContaining({ datasetId: body.datasetId, note: 'Created from an AI answer' }));
+  const dataset = await apiGet<{ name: string; status: string }>(page, `/api/datasets/${body.datasetId}`);
+  expect(dataset).toEqual(expect.objectContaining({ name: names.proposed, status: 'DRAFT' }));
 });
 
 test('explain a report', async ({ page }) => {

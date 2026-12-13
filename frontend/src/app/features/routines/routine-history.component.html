@@ -52,6 +52,9 @@
             @if (r.error) {
               <p class="error">{{ r.error }}</p>
             }
+            @if (r.emailNote) {
+              <p class="email-note" data-test="routine-email-note"><eb-icon name="mail" [size]="12" /> {{ r.emailNote }}</p>
+            }
           </li>
         }
       </ol>

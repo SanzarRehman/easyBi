@@ -423,6 +423,8 @@
           }
         </div>
       </section>
+
+      <eb-hierarchy-editor [draft]="d" [editable]="canEdit()" (draftChange)="draft.set($event)" />
     }
   }
 </div>

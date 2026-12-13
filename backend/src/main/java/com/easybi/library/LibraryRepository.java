@@ -15,7 +15,8 @@ import org.springframework.stereotype.Repository;
 
 /**
  * Everything a user may read, as one list: the single place that decides Library visibility. The rules are those
- * of the content APIs: workspace members (and platform administrators) only, viewers only published dashboards,
+ * of the content APIs: workspace members (and platform administrators) only, plus dashboards and reports shared
+ * with the user (VIEW: published version only), viewers only published dashboards,
  * reports and datasets, archived workspaces never, and conversations only for their owner (administrators
  * included). Favorites and recents are joined onto this list, so an item the user can no longer read disappears
  * from them without anything being deleted.
@@ -29,29 +30,34 @@ public class LibraryRepository {
                 select 'DASHBOARD' as type, d.id, v.name, v.description, d.workspace_id, w.name as workspace_name,
                        case when d.published_version_id is null then 'DRAFT' else 'PUBLISHED' end as status,
                        d.published_version_id is not null as published, cast(null as text) as visual_type,
-                       d.updated_at, uu.username as updated_by, d.created_by, me.role as member_role
+                       d.updated_at, uu.username as updated_by, d.created_by, me.role as member_role,
+                       sh.level as share_level
                 from bi_dashboard d
                 join workspace w on w.id = d.workspace_id and w.archived_at is null
                 left join workspace_member me on me.workspace_id = d.workspace_id and me.user_id = :userId
+                left join item_share sh on sh.item_type = 'DASHBOARD' and sh.item_id = d.id and sh.user_id = :userId
                 join bi_dashboard_version v on v.id = case when :admin or me.role in ('ADMIN', 'CONTRIBUTOR')
+                                                               or (sh.level = 'EDIT' and me.role is not null)
                                                           then d.latest_version_id else d.published_version_id end
                 join app_user uu on uu.id = d.updated_by
-                where (:admin or me.role is not null)
+                where (:admin or me.role is not null or sh.level is not null)
                 union all
                 select 'REPORT', r.id, v.name, v.description, r.workspace_id, w.name,
                        case when r.published_version_id is null then 'DRAFT' else 'PUBLISHED' end,
                        r.published_version_id is not null, v.visual ->> 'type',
-                       r.updated_at, uu.username, r.created_by, me.role
+                       r.updated_at, uu.username, r.created_by, me.role, sh.level
                 from bi_report r
                 join workspace w on w.id = r.workspace_id and w.archived_at is null
                 left join workspace_member me on me.workspace_id = r.workspace_id and me.user_id = :userId
+                left join item_share sh on sh.item_type = 'REPORT' and sh.item_id = r.id and sh.user_id = :userId
                 join bi_report_version v on v.id = case when :admin or me.role in ('ADMIN', 'CONTRIBUTOR')
+                                                            or (sh.level = 'EDIT' and me.role is not null)
                                                        then r.latest_version_id else r.published_version_id end
                 join app_user uu on uu.id = r.updated_by
-                where (:admin or me.role is not null)
+                where (:admin or me.role is not null or sh.level is not null)
                 union all
                 select 'DATASET', d.id, d.name, d.description, d.workspace_id, w.name, d.status,
-                       d.status = 'PUBLISHED', null, d.updated_at, uu.username, d.created_by, me.role
+                       d.status = 'PUBLISHED', null, d.updated_at, uu.username, d.created_by, me.role, null
                 from bi_dataset d
                 join workspace w on w.id = d.workspace_id and w.archived_at is null
                 left join workspace_member me on me.workspace_id = d.workspace_id and me.user_id = :userId
@@ -60,14 +66,14 @@ public class LibraryRepository {
                   and (:admin or me.role in ('ADMIN', 'CONTRIBUTOR') or d.status = 'PUBLISHED')
                 union all
                 select 'CONVERSATION', c.id, c.title, null, c.workspace_id, w.name, null, null, null,
-                       c.updated_at, u.username, c.owner_id, null
+                       c.updated_at, u.username, c.owner_id, null, null
                 from conversation c
                 join app_user u on u.id = c.owner_id
                 left join workspace w on w.id = c.workspace_id
                 where c.owner_id = :userId and c.archived_at is null
                 union all
                 select 'SPACE', w.id, w.name, w.description, w.id, w.name, null, null, null,
-                       coalesce(w.updated_at, w.created_at), u.username, w.created_by, me.role
+                       coalesce(w.updated_at, w.created_at), u.username, w.created_by, me.role, null
                 from workspace w
                 join app_user u on u.id = w.created_by
                 left join workspace_member me on me.workspace_id = w.id and me.user_id = :userId
@@ -86,8 +92,8 @@ public class LibraryRepository {
               and (cast(:like as text) is null or i.name ilike :like or i.description ilike :like)
               and (:tab <> 'FAVORITES' or f.user_id is not null)
               and (:tab <> 'RECENT' or r.user_id is not null)
-              and (:tab <> 'SHARED' or (i.member_role is not null and i.created_by <> :userId
-                                        and i.type <> 'CONVERSATION'))
+              and (:tab <> 'SHARED' or i.share_level is not null
+                   or (i.member_role is not null and i.created_by <> :userId and i.type <> 'CONVERSATION'))
             """;
 
     private final JdbcClient jdbc;

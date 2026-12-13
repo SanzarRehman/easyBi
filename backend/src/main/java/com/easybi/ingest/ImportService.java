@@ -11,7 +11,6 @@ import com.easybi.connector.ConnectorType;
 import com.easybi.connector.FieldDescriptor;
 import com.easybi.connector.ImportConnector;
 import com.easybi.connector.ImportConnector.SourceKind;
-import com.easybi.connector.RestApiConnector;
 import com.easybi.identity.AppUser;
 import com.easybi.ingest.ImportApi.ApiImportRequest;
 import com.easybi.ingest.ImportApi.ApiPreviewRequest;
@@ -47,7 +46,7 @@ public class ImportService {
     private final ConnectionSecrets secrets;
     private final UploadStore uploads;
     private final StoreLoader loader;
-    private final ApiFetcher api;
+    private final RemoteReaders remote;
     private final ImportRepository repository;
     private final ImportRunner runner;
     private final ImportSchedules schedules;
@@ -56,7 +55,7 @@ public class ImportService {
     private final CopyService copies;
 
     public ImportService(ConnectionService connections, ConnectorRegistry types, ConnectionSecrets secrets,
-                         UploadStore uploads, StoreLoader loader, ApiFetcher api, ImportRepository repository,
+                         UploadStore uploads, StoreLoader loader, RemoteReaders remote, ImportRepository repository,
                          ImportRunner runner, ImportSchedules schedules, AuditService audit,
                          IngestProperties properties, CopyService copies) {
         this.copies = copies;
@@ -65,7 +64,7 @@ public class ImportService {
         this.secrets = secrets;
         this.uploads = uploads;
         this.loader = loader;
-        this.api = api;
+        this.remote = remote;
         this.repository = repository;
         this.runner = runner;
         this.schedules = schedules;
@@ -221,9 +220,9 @@ public class ImportService {
     // ---- APIs ------------------------------------------------------------------------------------------------------
 
     public Preview apiPreview(AppUser user, long connectionId, ApiPreviewRequest request) {
-        DataConnection c = importConnection(connectionId, SourceKind.REST_API);
+        DataConnection c = importConnection(connectionId, remote.kinds());
         ApiFetcher.Call call = call(c, request == null ? null : request.request());
-        Inference.Sample sample = firstPage(call, limits.previewRows());
+        Inference.Sample sample = firstPage(reader(c), call, limits.previewRows());
         return new Preview(sample.columns(), sample.rows(), Map.of());
     }
 
@@ -231,21 +230,22 @@ public class ImportService {
         if (request == null) {
             throw ConnectorFields.bad("The request is empty");
         }
-        DataConnection c = importConnection(connectionId, SourceKind.REST_API);
+        DataConnection c = importConnection(connectionId, remote.kinds());
+        RemoteReader reader = reader(c);
         String table = Names.table(request.tableName());
         ApiFetcher.Call call = call(c, request.request());
         ImportSchedules.Schedule schedule = request.schedule() == null ? null
                 : schedules.validate(request.schedule());
-        List<ColumnSpec> columns = Inference.resolve(firstPage(call, 0).columns(), request.columns());
+        List<ColumnSpec> columns = Inference.resolve(firstPage(reader, call, 0).columns(), request.columns());
         ImportTable existing = repository.table(c.id(), table).orElse(null);
         Long owner = existing != null && existing.ownerId() != null ? existing.ownerId() : user.id();
-        String sourceName = sourceName(call);
+        String sourceName = reader.sourceName(call);
         audit.record(user.username(), "IMPORT_STARTED", "CONNECTION", c.id(), Map.of("table", table,
                 "source", sourceName, "columns", columns.size()));
         return runner.start(new ImportRunner.Job(c, table, Trigger.UPLOAD, user.username(), owner,
                 call.secrets().values(), null), () -> {
                     long rows = loadApi(c, table, call, columns);
-                    repository.saveLoaded(c.id(), table, SourceKind.REST_API.name(), sourceName, call.request(),
+                    repository.saveLoaded(c.id(), table, reader.kind().name(), sourceName, call.request(),
                             columns, rows, owner);
                     if (schedule != null) {
                         repository.table(c.id(), table).ifPresent(t -> schedules.apply(t, schedule));
@@ -266,7 +266,7 @@ public class ImportService {
                     table.tableName(), "trigger", Trigger.MANUAL.name()));
             return copies.refresh(c, table, Trigger.MANUAL, user.username(), false);
         }
-        if (kind(c) != SourceKind.REST_API) {
+        if (remote.forKind(kind(c)).isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "Files are not refreshed; upload the file again to "
                     + "replace the table");
         }
@@ -284,7 +284,7 @@ public class ImportService {
             }
             if (copies.isCopy(c)) {
                 copies.refresh(c, table, Trigger.SCHEDULED, SCHEDULER, true);
-            } else if (types.find(c.type()).orElse(null) instanceof RestApiConnector) {
+            } else if (remote.forType(c.type()).isPresent()) {
                 runApiRefresh(c, table, Trigger.SCHEDULED, SCHEDULER, true);
             }
         } catch (ApiException e) {
@@ -308,8 +308,10 @@ public class ImportService {
 
     private long loadApi(DataConnection c, String table, ApiFetcher.Call call, List<ColumnSpec> columns) {
         long[] row = {0};
-        return loader.load(c.key(), table, columns, "Imported from API " + sourceName(call),
-                sink -> api.fetch(call, Integer.MAX_VALUE, records -> {
+        RemoteReader reader = reader(c);
+        String from = reader.kind() == SourceKind.REST_API ? "API " : "";
+        return loader.load(c.key(), table, columns, "Imported from " + from + reader.sourceName(call),
+                sink -> reader.fetch(call, Integer.MAX_VALUE, records -> {
                     for (Map<String, String> record : records) {
                         row[0]++;
                         List<String> out = new ArrayList<>(columns.size());
@@ -327,15 +329,16 @@ public class ImportService {
                 }));
     }
 
-    private Inference.Sample firstPage(ApiFetcher.Call call, int previewRows) {
+    private Inference.Sample firstPage(RemoteReader reader, ApiFetcher.Call call, int previewRows) {
         List<Map<String, String>> records = new ArrayList<>();
-        api.fetch(call, 1, page -> {
+        reader.fetch(call, 1, page -> {
             records.addAll(page.subList(0, Math.min(page.size(), limits.sampleRows())));
             return false;
         });
         if (records.isEmpty()) {
-            throw ConnectorFields.bad("The API returned no records at the records path; check the path and the "
-                    + "records path");
+            throw ConnectorFields.bad(reader.kind() == SourceKind.REST_API
+                    ? "The API returned no records at the records path; check the path and the records path"
+                    : "The source returned no rows; check the table and that it has data");
         }
         Inference.Sample sample = Inference.sample(records, Values.Parsing.DEFAULT, previewRows);
         if (sample.columns().size() > limits.maxColumns()) {
@@ -350,9 +353,9 @@ public class ImportService {
                 request));
     }
 
-    private static String sourceName(ApiFetcher.Call call) {
-        String path = ConnectorFields.string(call.request(), "path");
-        return path == null || path.isBlank() ? "/" : ConnectorFields.shorten(path);
+    private RemoteReader reader(DataConnection c) {
+        return remote.forKind(kind(c)).orElseThrow(() -> ConnectorFields.bad("This connection does not support "
+                + "this; it is a " + c.type() + " connection"));
     }
 
     // ---- shared ----------------------------------------------------------------------------------------------------

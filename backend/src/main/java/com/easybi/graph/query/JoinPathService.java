@@ -174,6 +174,22 @@ public class JoinPathService {
         return Integer.compare(a.size(), b.size());
     }
 
+    /**
+     * Verified relationships from a table to itself (an employee's manager, a category's parent), each as a one-hop
+     * path from the referencing columns to the referenced row, in relationship id order.
+     */
+    public List<JoinPath> selfPaths(long tableId) {
+        List<JoinPath> self = new ArrayList<>();
+        for (Relationship r : relationships.activeInStates(Set.of(State.VERIFIED))) {
+            if (r.source().tableId() == tableId && r.target().tableId() == tableId
+                    && scope.accepts(r.source().schema())) {
+                self.add(toPath(tableId, List.of(r.id()), Map.of(r.id(), r)));
+            }
+        }
+        self.sort(java.util.Comparator.comparingLong(p -> p.hops().getFirst().relationshipId()));
+        return self;
+    }
+
     private static JoinPath toPath(long from, List<Long> ids, Map<Long, Relationship> edges) {
         List<Hop> hops = new ArrayList<>();
         long at = from;

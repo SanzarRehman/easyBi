@@ -13,6 +13,7 @@ import { ErrorStateComponent } from '@shared/components/states/error-state.compo
 import { SkeletonComponent } from '@shared/components/states/skeleton.component';
 import { AgoPipe, DateTimePipe } from '@shared/pipes/format.pipes';
 import { UserDialogComponent, UserDialogData } from './user-dialog.component';
+import { UserEmailDialogComponent, UserEmailDialogData } from '../mail/user-email-dialog.component';
 
 /**
  * User administration. With Keycloak (OIDC) accounts, passwords and roles are managed there; EasyBI can only
@@ -83,5 +84,12 @@ export class UsersComponent {
           this.users.reload();
         }
       });
+  }
+
+  /** The address subscriptions and alert emails go to (blank: the identity provider's). */
+  setEmail(user: UserView): void {
+    this.dialogs
+      .open<boolean, UserEmailDialogData>(UserEmailDialogComponent, { user }, { width: '480px' })
+      .closed.subscribe((saved) => saved && this.toast.success(`Email address of ${user.username} saved.`));
   }
 }

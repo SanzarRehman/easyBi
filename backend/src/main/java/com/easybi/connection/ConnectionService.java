@@ -63,12 +63,13 @@ public class ConnectionService {
     private final AuditService audit;
     private final JdbcClient jdbc;
     private final ApiTester apiTester;
+    private final RemoteTester remote;
     private final ApplicationEventPublisher events;
 
     public ConnectionService(ConnectionRepository repository, ConnectorRegistry types, ConnectionSecrets secrets,
                              SourceRegistry sources, ManagedStore store, ScanService scans,
                              CatalogQueryService catalog, AuditService audit, JdbcClient jdbc,
-                             ApiTester apiTester, ApplicationEventPublisher events) {
+                             ApiTester apiTester, RemoteTester remote, ApplicationEventPublisher events) {
         this.repository = repository;
         this.types = types;
         this.secrets = secrets;
@@ -79,6 +80,7 @@ public class ConnectionService {
         this.audit = audit;
         this.jdbc = jdbc;
         this.apiTester = apiTester;
+        this.remote = remote;
         this.events = events;
     }
 
@@ -321,7 +323,7 @@ public class ConnectionService {
                 yield sources.testJdbc(live.jdbcSpec(config, merged), live.versionQuery());
             }
             case RestApiConnector _ -> apiTester.test(config, merged);
-            default -> sources.testStore();
+            default -> remote.supports(type.id()) ? remote.test(type.id(), config, merged) : sources.testStore();
         };
         audit.record(user.username(), "CONNECTION_TESTED", "CONNECTION", request.connectionId(),
                 Map.of("type", type.id(), "ok", result.ok(), "saved", false));
@@ -333,6 +335,8 @@ public class ConnectionService {
         TestResult result;
         if (RestApiConnector.ID.equals(c.type())) {
             result = apiTester.test(c.config(), secrets.open(c));
+        } else if (remote.supports(c.type())) {
+            result = remote.test(c.type(), c.config(), secrets.open(c));
         } else {
             result = sources.test(c);
         }
@@ -363,6 +367,7 @@ public class ConnectionService {
         if (type instanceof RestApiConnector) {
             checkBaseUrl(ConnectorFields.string(config, "baseUrl"));
         }
+        remote.validate(type.id(), config);
         return config;
     }
 

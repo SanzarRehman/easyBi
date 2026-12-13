@@ -19,6 +19,9 @@ import { RunProgressComponent } from '../import/run-progress.component';
 import { describeRefresh } from '../import/schedule-editor.component';
 import { ScheduleDialogComponent, ScheduleDialogData } from './schedule-dialog.component';
 
+/** Tables loaded from an uploaded file (refreshed by uploading again). */
+const FILE_KINDS: ReadonlySet<string> = new Set(['CSV', 'EXCEL']);
+
 /** Tables imported into an import connection: rows, last refresh, schedule; refresh, new version, delete. */
 @Component({
   selector: 'eb-imported-tables',
@@ -40,15 +43,19 @@ export class ImportedTablesComponent {
   protected readonly starting = signal<string | null>(null);
   protected readonly describe = describeRefresh;
 
-  /** API tables and copies of live tables are loaded again from their source; files are uploaded again. */
+  /**
+   * Tables read from a source (an API, Google Sheets, BigQuery, Athena, or a copy of a live table) are loaded again
+   * from it; files are uploaded again.
+   */
   protected isApi(t: ImportedTable): boolean {
-    return t.sourceKind === 'API' || t.sourceKind === 'DATABASE';
+    return !FILE_KINDS.has(t.sourceKind);
   }
 
   protected sourceLabel(t: ImportedTable): string {
     if (t.sourceKind === 'DATABASE') return `Copied from ${t.sourceName || 'a live database'}`;
-    if (t.sourceKind === 'API') return `From ${t.sourceName || 'the API'}`;
-    return `From ${t.sourceName || 'an uploaded file'}`;
+    if (t.sourceKind === 'API' || t.sourceKind === 'REST_API') return `From ${t.sourceName || 'the API'}`;
+    if (FILE_KINDS.has(t.sourceKind)) return `From ${t.sourceName || 'an uploaded file'}`;
+    return `From ${t.sourceName || 'the source'}`;
   }
 
   schedule(t: ImportedTable): void {

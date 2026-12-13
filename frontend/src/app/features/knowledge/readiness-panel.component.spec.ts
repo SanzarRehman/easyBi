@@ -39,6 +39,7 @@ describe('ReadinessPanelComponent', () => {
     expect(cards[0].querySelector('[data-test="next-steps"]')!.textContent).toContain('Review 3 suggested joins');
     expect(el.querySelector('[data-test="ai-use"]')).toBeNull();
     expect(cards[0].textContent).toContain('Reviewed text, and AI drafts marked as drafts');
+    expect(cards[1].querySelector('[data-test="setup-link"]')!.getAttribute('href')).toBe('/setup?schema=2');
   });
 
   it('says when no schema is in scope', () => {

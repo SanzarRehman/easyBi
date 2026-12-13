@@ -165,4 +165,21 @@ class AiSettingsIT extends AiIntegrationTest {
         assertThat(put(admin, BASE + "/interactive", Map.of("keyAction", "ENVIRONMENT"))).hasStatus(200);
         assertThat(STUB.received()).isEmpty();
     }
+
+    @Test
+    void theMetadataChannelCanShareTheInteractiveChannelAgainAfterHavingItsOwnSettings() {
+        assertThat(put(admin, BASE + "/interactive", Map.of("apiKey", UI_KEY))).hasStatus(200);
+        assertThat(put(admin, BASE + "/metadata", Map.of("enabled", "ON", "baseUrl", "http://127.0.0.1:9/v1",
+                "model", "local-model"))).hasStatus(200);
+
+        // Sharing again sends the interactive key only to the interactive address, where it already goes.
+        JsonNode shared = body(put(admin, BASE + "/metadata", Map.of("enabled", "SHARED")));
+        assertThat(channel(shared.get("settings"), "METADATA").get("effective").get("sharedWithInteractive")
+                .asBoolean()).isTrue();
+
+        // While shared, the interactive key still cannot follow the interactive channel to a new address.
+        assertThat(put(admin, BASE + "/interactive", Map.of("baseUrl", "http://attacker.example:9/v1")))
+                .hasStatus(400);
+        assertThat(STUB.received()).isEmpty();
+    }
 }

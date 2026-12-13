@@ -19,6 +19,12 @@ const SPECS: Readonly<Record<string, IconSpec>> = {
   EXCEL: { glyph: 'grid', label: 'XLSX', color: 'var(--eb-chart-6)' },
   REST_API: { glyph: 'braces', label: 'API', color: 'var(--eb-chart-1)' },
   DATABASE_COPY: { glyph: 'cylinder', label: 'Copy', color: 'var(--eb-chart-5)' },
+  ORACLE: { glyph: 'cylinder', label: 'ORA', color: 'var(--eb-chart-4)' },
+  REDSHIFT: { glyph: 'cylinder', label: 'RS', color: 'var(--eb-chart-5)' },
+  SNOWFLAKE: { glyph: 'cylinder', label: 'SNOW', color: 'var(--eb-chart-1)' },
+  BIGQUERY: { glyph: 'cloud', label: 'BQ', color: 'var(--eb-chart-7)' },
+  ATHENA: { glyph: 'cloud', label: 'ATH', color: 'var(--eb-chart-2)' },
+  GOOGLE_SHEETS: { glyph: 'grid', label: 'Sheet', color: 'var(--eb-chart-3)' },
 };
 
 const FALLBACK: Readonly<Record<ConnectorCategory, IconSpec>> = {

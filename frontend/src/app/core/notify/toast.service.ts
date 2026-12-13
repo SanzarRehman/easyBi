@@ -2,11 +2,19 @@ import { Injectable, signal } from '@angular/core';
 
 export type ToastKind = 'info' | 'success' | 'warning' | 'danger';
 
+/** An in-app link shown in a toast (for example "Open dashboard"). */
+export interface ToastLink {
+  label: string;
+  url: string;
+  queryParams?: Record<string, string | number>;
+}
+
 export interface Toast {
   id: number;
   kind: ToastKind;
   message: string;
   title?: string;
+  link?: ToastLink;
 }
 
 const DEFAULT_DURATION: Record<ToastKind, number> = {
@@ -24,13 +32,13 @@ export class ToastService {
   private readonly items = signal<Toast[]>([]);
   readonly toasts = this.items.asReadonly();
 
-  show(kind: ToastKind, message: string, title?: string, durationMs = DEFAULT_DURATION[kind]): number {
+  show(kind: ToastKind, message: string, title?: string, durationMs = DEFAULT_DURATION[kind], link?: ToastLink): number {
     const duplicate = this.items().find((t) => t.kind === kind && t.message === message);
     if (duplicate) {
       this.schedule(duplicate.id, durationMs);
       return duplicate.id;
     }
-    const toast: Toast = { id: this.nextId++, kind, message, title };
+    const toast: Toast = { id: this.nextId++, kind, message, title, ...(link ? { link } : {}) };
     this.items.update((list) => [...list.slice(-4), toast]);
     this.schedule(toast.id, durationMs);
     return toast.id;

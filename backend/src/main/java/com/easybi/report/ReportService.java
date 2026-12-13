@@ -11,6 +11,11 @@ import com.easybi.query.QueryResult;
 import com.easybi.query.QueryService;
 import com.easybi.query.QueryService.Origin;
 import com.easybi.query.QueryService.PlanCache;
+import com.easybi.query.Subtotals;
+import com.easybi.dataset.DatasetApi.FieldAccess;
+import com.easybi.query.QueryDefinition.Dimension;
+import com.easybi.report.ReportApi.DetailsRequest;
+import com.easybi.report.ReportApi.Drill;
 import com.easybi.report.ReportApi.DuplicateRequest;
 import com.easybi.report.ReportApi.ReportDetail;
 import com.easybi.report.ReportApi.ReportRequest;
@@ -21,10 +26,14 @@ import com.easybi.report.ReportApi.VersionSummary;
 import com.easybi.report.ReportApi.VersionView;
 import com.easybi.report.ReportApi.VisualSpec;
 import com.easybi.report.ReportRepository.ReportRow;
+import com.easybi.share.ItemAccess;
+import com.easybi.share.ShareApi.ItemType;
 import com.easybi.workspace.WorkspaceAccess;
 import com.easybi.workspace.WorkspaceService.MemberRole;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,6 +48,10 @@ import tools.jackson.databind.json.JsonMapper;
 public class ReportService {
 
     static final int MAX_OPTIONS_BYTES = 64 * 1024;
+    /** "Show details" returns at most this many rows... */
+    static final int DETAIL_ROWS = 500;
+    /** ...of at most this many fields (the query engine's dimension limit). */
+    static final int DETAIL_FIELDS = 50;
 
     /** A report version the caller may see, with their role and the report row. */
     public record Visible(ReportRow report, VersionView version, MemberRole role) {
@@ -48,15 +61,17 @@ public class ReportService {
     private final DatasetService datasets;
     private final QueryService queries;
     private final WorkspaceAccess access;
+    private final ItemAccess items;
     private final AuditService audit;
     private final JsonMapper json;
 
     public ReportService(ReportRepository repository, DatasetService datasets, QueryService queries,
-                         WorkspaceAccess access, AuditService audit, JsonMapper json) {
+                         WorkspaceAccess access, ItemAccess items, AuditService audit, JsonMapper json) {
         this.repository = repository;
         this.datasets = datasets;
         this.queries = queries;
         this.access = access;
+        this.items = items;
         this.audit = audit;
         this.json = json;
     }
@@ -82,7 +97,7 @@ public class ReportService {
      */
     public Visible visible(AppUser user, long id, VersionChoice choice) {
         ReportRow report = repository.find(id).orElseThrow(ReportService::notFound);
-        MemberRole role = access.require(user, report.workspaceId(), MemberRole.VIEWER, "Report");
+        MemberRole role = items.require(user, ItemType.REPORT, id, report.workspaceId(), MemberRole.VIEWER);
         boolean editor = WorkspaceAccess.canEdit(role);
         Long versionId = editor && choice != VersionChoice.PUBLISHED ? Long.valueOf(report.latestVersionId())
                 : report.publishedVersionId();
@@ -91,6 +106,37 @@ public class ReportService {
                     : notFound();
         }
         return new Visible(report, repository.version(id, versionId).orElseThrow(), role);
+    }
+
+    /**
+     * A report shown as a tile of a dashboard the caller may see (checked by the caller of this method). Their own
+     * access decides first; without any, a dashboard shared with them still shows the report's published version,
+     * as a viewer, provided it belongs to the dashboard's workspace. This is the only way a dashboard share reaches
+     * its reports: they cannot be opened, listed or detailed on their own.
+     */
+    public Visible visibleOnDashboard(AppUser user, long id, VersionChoice choice, long dashboardWorkspaceId) {
+        try {
+            return visible(user, id, choice);
+        } catch (ApiException e) {
+            if (e.status() != HttpStatus.NOT_FOUND) {
+                throw e;
+            }
+            ReportRow report = repository.find(id).orElseThrow(ReportService::notFound);
+            if (report.workspaceId() != dashboardWorkspaceId || report.publishedVersionId() == null) {
+                throw notFound();
+            }
+            return new Visible(report, repository.version(id, report.publishedVersionId()).orElseThrow(),
+                    MemberRole.VIEWER);
+        }
+    }
+
+    /** The published version for a run as a viewer would see it (embeds), whatever the caller's own role. */
+    public Visible publishedAsViewer(AppUser user, long id) {
+        Visible v = visible(user, id, VersionChoice.PUBLISHED);
+        if (!v.version().published()) {
+            throw notFound();
+        }
+        return new Visible(v.report(), v.version(), MemberRole.VIEWER);
     }
 
     @Transactional
@@ -112,7 +158,7 @@ public class ReportService {
     @Transactional
     public int save(AppUser user, long id, ReportRequest request) {
         ReportRow report = repository.find(id).orElseThrow(ReportService::notFound);
-        access.require(user, report.workspaceId(), MemberRole.CONTRIBUTOR, "Report");
+        items.require(user, ItemType.REPORT, id, report.workspaceId(), MemberRole.CONTRIBUTOR);
         repository.lock(id);
         Validated valid = validate(user, report.workspaceId(), request, id);
         repository.addVersion(id, valid.name(), valid.description(), valid.dataset().id(), request.visual(),
@@ -144,13 +190,13 @@ public class ReportService {
 
     public List<VersionSummary> versions(AppUser user, long id) {
         ReportRow report = repository.find(id).orElseThrow(ReportService::notFound);
-        access.require(user, report.workspaceId(), MemberRole.CONTRIBUTOR, "Report");
+        items.require(user, ItemType.REPORT, id, report.workspaceId(), MemberRole.CONTRIBUTOR);
         return repository.versions(id);
     }
 
     public VersionView version(AppUser user, long id, long versionId) {
         ReportRow report = repository.find(id).orElseThrow(ReportService::notFound);
-        access.require(user, report.workspaceId(), MemberRole.CONTRIBUTOR, "Report");
+        items.require(user, ItemType.REPORT, id, report.workspaceId(), MemberRole.CONTRIBUTOR);
         return repository.version(id, versionId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Version not found"));
     }
@@ -159,7 +205,7 @@ public class ReportService {
     @Transactional
     public int restore(AppUser user, long id, long versionId) {
         ReportRow report = repository.find(id).orElseThrow(ReportService::notFound);
-        access.require(user, report.workspaceId(), MemberRole.CONTRIBUTOR, "Report");
+        items.require(user, ItemType.REPORT, id, report.workspaceId(), MemberRole.CONTRIBUTOR);
         repository.lock(id);
         VersionView old = repository.version(id, versionId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Version not found"));
@@ -208,37 +254,136 @@ public class ReportService {
     /** Runs the report's query, with extra filters AND-ed on (RPT-09, RPT-14). */
     public QueryResult run(AppUser user, long id, RunRequest request) {
         RunRequest r = request == null ? new RunRequest(List.of(), null) : request;
-        return run(user, visible(user, id, r.version()), r.filters(), null, true, new PlanCache(user));
+        return run(user, visible(user, id, r.version()), r.filters(), r.drill(), null, true, new PlanCache(user));
+    }
+
+    /** Runs a report version without a drill. */
+    public QueryResult run(AppUser user, Visible visible, List<Filter> extraFilters, Long dashboardId,
+                           boolean warnSkipped, PlanCache cache) {
+        return run(user, visible, extraFilters, null, dashboardId, warnSkipped, cache);
     }
 
     /**
      * Runs a report version the caller may see; used for single reports and dashboard tiles. Extra filters on
      * fields the dataset lacks are skipped, with a warning when {@code warnSkipped}.
      */
-    public QueryResult run(AppUser user, Visible visible, List<Filter> extraFilters, Long dashboardId,
+    public QueryResult run(AppUser user, Visible visible, List<Filter> extraFilters, Drill drill, Long dashboardId,
                            boolean warnSkipped, PlanCache cache) {
+        return run(user, visible, extraFilters, drill, dashboardId, warnSkipped, cache, null);
+    }
+
+    /**
+     * As {@link #run(AppUser, Visible, List, Drill, Long, boolean, PlanCache)}; with {@code exportRows}, for an
+     * export: a report without its own row limit returns up to {@code exportRows} rows, and its own limit is capped
+     * at it.
+     */
+    public QueryResult run(AppUser user, Visible visible, List<Filter> extraFilters, Drill drill, Long dashboardId,
+                           boolean warnSkipped, PlanCache cache, Integer exportRows) {
         Dataset dataset = datasets.load(visible.version().datasetId());
         List<Filter> applicable = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
-        for (Filter f : extraFilters == null ? List.<Filter>of() : extraFilters) {
-            if (f != null && f.field() != null && dataset.field(f.field()).isPresent()) {
+        List<Filter> extra = extraFilters == null ? List.of() : extraFilters;
+        Set<String> hidden = extra.isEmpty() ? Set.of() : hiddenFields(user, dataset);
+        for (Filter f : extra) {
+            if (f != null && f.field() != null && hidden.contains(f.field())) {
+                // A field hidden from the caller cannot filter this report (as if the dataset had no such field);
+                // its row policies still apply, so nothing more is shown than the caller may see.
+                if (warnSkipped) {
+                    skipped.add("Filter on '" + f.field() + "' was not applied: you cannot use this field");
+                }
+            } else if (f != null && f.field() != null && dataset.field(f.field()).isPresent()) {
                 applicable.add(f);
             } else if (warnSkipped) {
                 skipped.add("Filter on '" + (f == null || f.field() == null ? "?" : f.field()) + "' was not applied: "
                         + "this report's dataset has no such field");
             }
         }
-        QueryDefinition query = visible.version().query().withExtraFilters(applicable);
-        QueryResult result = queries.execute(user, dataset, query, new Origin(visible.report().id(), dashboardId),
-                cache);
+        QueryDefinition query = withMatrixTotals(visible.version().visual(),
+                drilled(dataset, visible.version().query(), drill).withExtraFilters(applicable));
+        Origin origin = new Origin(visible.report().id(), dashboardId);
+        QueryResult result;
+        if (exportRows == null) {
+            result = queries.execute(user, dataset, query, origin, cache);
+        } else {
+            int rows = query.limit() == null ? exportRows : Math.min(query.limit(), exportRows);
+            result = queries.execute(user, dataset, query.withLimit(rows), origin, cache, exportRows);
+        }
         if (skipped.isEmpty()) {
             return result;
         }
         List<String> warnings = new ArrayList<>(skipped);
         warnings.addAll(result.warnings());
-        return new QueryResult(result.datasetId(), result.columns(), result.rows(), result.rowCount(),
-                result.truncated(), warnings, result.appliedSecurity(), result.sql(), result.elapsedMillis(),
-                result.executedAt());
+        return result.withWarnings(warnings);
+    }
+
+    /**
+     * A matrix saved without totals (by the AI or through the API) still gets its subtotals and grand totals: the
+     * defaults of {@link Subtotals#matrixDefaults}. Other visuals and matrices with totals run as saved.
+     */
+    static QueryDefinition withMatrixTotals(VisualSpec visual, QueryDefinition query) {
+        if (visual == null || visual.type() != ReportApi.VisualType.MATRIX || query.totals() != null) {
+            return query;
+        }
+        return query.withTotals(Subtotals.matrixDefaults(query));
+    }
+
+    /** The fields and calculated fields of {@code dataset} hidden from {@code user}. */
+    private Set<String> hiddenFields(AppUser user, Dataset dataset) {
+        Set<String> hidden = new HashSet<>();
+        datasets.fieldViews(user, dataset.tables(), dataset.fields()).stream()
+                .filter(f -> f.access() == FieldAccess.HIDDEN).forEach(f -> hidden.add(f.name()));
+        datasets.calculatedFieldViews(user, dataset).stream()
+                .filter(c -> c.access() == FieldAccess.HIDDEN).forEach(c -> hidden.add(c.name()));
+        return hidden;
+    }
+
+    /**
+     * The report's query at the drill's level: grouped by the drill's time grain, or with the dimension replaced by
+     * another level of the hierarchy (see {@link HierarchyDrill}); a 400 when the drill does not fit the report.
+     */
+    static QueryDefinition drilled(Dataset dataset, QueryDefinition query, Drill drill) {
+        if (drill == null) {
+            return query;
+        }
+        boolean byHierarchy = drill.hierarchy() != null || drill.level() != null;
+        if (drill.field() == null || (drill.timeGrain() == null) == !byHierarchy || byHierarchy
+                && (drill.hierarchy() == null || drill.level() == null)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "A drill needs a field and a time grain, or a field, a "
+                    + "hierarchy and a level");
+        }
+        if (byHierarchy) {
+            return HierarchyDrill.apply(dataset, query, drill);
+        }
+        return query.withTimeGrain(drill.field(), drill.timeGrain()).orElseThrow(() -> new ApiException(
+                HttpStatus.BAD_REQUEST, "Cannot drill on '" + drill.field() + "': it is not a date dimension with a "
+                + "time grain in this report"));
+    }
+
+    /**
+     * The rows behind a data point: distinct combinations of every field the caller may see, with the report's own
+     * filters and the given ones (fields the dataset lacks are skipped), at most {@link #DETAIL_ROWS} rows.
+     */
+    public QueryResult details(AppUser user, long id, DetailsRequest request) {
+        DetailsRequest r = request == null ? new DetailsRequest(List.of(), null, null) : request;
+        Visible visible = visible(user, id, r.version());
+        Dataset dataset = datasets.load(visible.version().datasetId());
+        List<Dimension> dimensions = datasets.fieldViews(user, dataset.tables(), dataset.fields()).stream()
+                .filter(f -> f.columnExists() && f.access() != FieldAccess.HIDDEN)
+                .limit(DETAIL_FIELDS)
+                .map(f -> new Dimension(f.name(), null))
+                .toList();
+        if (dimensions.isEmpty()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "You cannot see any field of this report's dataset");
+        }
+        List<Filter> filters = new ArrayList<>(visible.version().query().filters());
+        for (Filter f : r.filters() == null ? List.<Filter>of() : r.filters()) {
+            if (f != null && f.field() != null && dataset.field(f.field()).isPresent()) {
+                filters.add(f);
+            }
+        }
+        int limit = r.limit() == null || r.limit() <= 0 ? DETAIL_ROWS : Math.min(r.limit(), DETAIL_ROWS);
+        QueryDefinition query = new QueryDefinition(dataset.id(), dimensions, List.of(), filters, List.of(), limit);
+        return queries.execute(user, dataset, query, new Origin(visible.report().id(), null), new PlanCache(user));
     }
 
     // ---- validation -------------------------------------------------------------------------------------------
@@ -263,6 +408,7 @@ public class ReportService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "The dataset must be in the report's workspace");
         }
         checkVisual(request.visual());
+        DrillThroughOptions.validate(request.visual(), dataset);
         if (request.query() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "A report needs a query");
         }

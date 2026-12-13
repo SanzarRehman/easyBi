@@ -15,6 +15,8 @@ import { of, throwError } from 'rxjs';
 import { ReportVersionsDialogComponent } from './dialogs/versions-dialog.component';
 import { ReportViewerComponent } from './report-viewer.component';
 import { ECHARTS, RESULT, dataset, fakeAi, fakeAuth, fakeDialogs, report } from './testing/report-fixtures';
+import { ExportApi } from '@core/api/export-api.service';
+import { DeliveryMenuComponent } from '@features/delivery/delivery-menu.component';
 
 @Component({ imports: [ReportViewerComponent], template: `<eb-report-viewer [reportId]="id()" />` })
 class HostComponent {
@@ -22,6 +24,7 @@ class HostComponent {
 }
 
 describe('ReportViewerComponent', () => {
+  const exportApi = jasmine.createSpyObj<ExportApi>('ExportApi', ['reportXlsx', 'dashboardXlsx']);
   let fixture: ComponentFixture<HostComponent>;
   let api: jasmine.SpyObj<ReportApi>;
   let datasets: jasmine.SpyObj<DatasetApi>;
@@ -32,7 +35,8 @@ describe('ReportViewerComponent', () => {
   let el: HTMLElement;
 
   function setup(roles: Role[] = [], r = report()): void {
-    api = jasmine.createSpyObj<ReportApi>('ReportApi', ['get', 'run', 'publish', 'unpublish', 'duplicate', 'delete']);
+    api = jasmine.createSpyObj<ReportApi>('ReportApi', ['drillThroughTargets', 'get', 'run', 'publish', 'unpublish', 'duplicate', 'delete']);
+    api.drillThroughTargets.and.returnValue(of([]));
     api.get.and.returnValue(of(r));
     api.run.and.returnValue(of(RESULT));
     api.publish.and.returnValue(of(undefined));
@@ -52,6 +56,7 @@ describe('ReportViewerComponent', () => {
         provideRouter([]),
         ECHARTS,
         { provide: ReportApi, useValue: api },
+        { provide: ExportApi, useValue: exportApi },
         { provide: DatasetApi, useValue: datasets },
         { provide: AuthService, useValue: fakeAuth(roles) },
         { provide: DialogService, useValue: dialogs },
@@ -136,6 +141,17 @@ describe('ReportViewerComponent', () => {
     viewer().exportCsv();
     expect(click).toHaveBeenCalled();
     expect(URL.createObjectURL).toHaveBeenCalled();
+  });
+
+  it('offers Excel, PDF, PNG, print and Subscribe for the report with the filters on screen', async () => {
+    setup();
+    await render();
+    const menu = fixture.debugElement.query(By.directive(DeliveryMenuComponent)).componentInstance as DeliveryMenuComponent;
+    expect(menu.kind()).toBe('REPORT');
+    expect(menu.itemId()).toBe(7);
+    expect(menu.target()).toBe(el.querySelector('.visual-card') as HTMLElement);
+    expect(menu.request()).toEqual(jasmine.objectContaining({ filters: [] }));
+    expect(menu.filters()).toEqual(jasmine.any(Array));
   });
 
   it('publishes, unpublishes, duplicates and deletes', async () => {

@@ -56,13 +56,14 @@ public class RoutineRunner {
     private final UserRepository users;
     private final FeedService feed;
     private final AuditService audit;
+    private final AlertMailer alertMailer;
     private final AppClock clock;
     private final TransactionTemplate tx;
     private final int maxFailures;
     private final boolean schedulerEnabled;
 
     public RoutineRunner(RoutineRepository routines, ReportService reports, UserRepository users, FeedService feed,
-                         AuditService audit, AppClock clock, TransactionTemplate tx,
+                         AuditService audit, AlertMailer alertMailer, AppClock clock, TransactionTemplate tx,
                          @Value("${easybi.routines.max-consecutive-failures:5}") int maxFailures,
                          @Value("${easybi.scheduler.enabled:true}") boolean schedulerEnabled) {
         this.routines = routines;
@@ -70,6 +71,7 @@ public class RoutineRunner {
         this.users = users;
         this.feed = feed;
         this.audit = audit;
+        this.alertMailer = alertMailer;
         this.clock = clock;
         this.tx = tx;
         this.maxFailures = Math.max(1, maxFailures);
@@ -145,6 +147,10 @@ public class RoutineRunner {
         int failures = routines.recordOutcome(routine.id(), clock.offsetNow(), status, value);
         if (status == RunStatus.SUCCESS) {
             notifySuccess(owner, routine, reportName, result, value, met);
+            if (routine.emailEnabled() && routine.conditionOperator() != null) {
+                AlertMailer.Outcome emailed = alertMailer.deliver(owner, routine, String.valueOf(runId));
+                routines.emailOutcome(runId, emailed.sent(), emailed.note());
+            }
         } else if (failures >= maxFailures && routine.enabled()) {
             routines.disable(routine.id());
             feed.add(new NewItem(owner.id(), FeedType.ROUTINE_ALERT, "Routine “" + routine.name()

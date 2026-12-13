@@ -2,9 +2,12 @@ package com.easybi.knowledge;
 
 import com.easybi.ai.AiIntegrationTest;
 import com.easybi.catalog.scan.ScanService.ScanType;
+import com.easybi.graph.query.GraphApi.Hop;
+import com.easybi.graph.query.JoinPathService;
 import com.easybi.profile.ProfileService;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,12 @@ class KnowledgeJoinsIT extends AiIntegrationTest {
 
     @Autowired
     private ProfileService profiles;
+
+    @Autowired
+    private JoinPreferenceService preferences;
+
+    @Autowired
+    private JoinPathService joinPaths;
 
     @BeforeAll
     void createFixture() {
@@ -207,6 +216,14 @@ class KnowledgeJoinsIT extends AiIntegrationTest {
         JsonNode listed = body(get(steward, "/api/knowledge/join-preferences?schemaId=" + schema), 200);
         assertThat(listed).hasSize(1);
         assertThat(listed.get(0).get("path").get("relationshipIds").get(0).asLong()).isEqualTo(from);
+
+        // Ask reads the preference: between these two tables, and on paths that pass through both.
+        assertThat(preferences.preferredBetween(Set.of(shipment, site, 999_999L)))
+                .isEqualTo(Map.of(List.of(Math.min(shipment, site), Math.max(shipment, site)), List.of(from)));
+        assertThat(preferences.preferredBetween(Set.of(shipment))).isEmpty();
+        assertThat(preferences.preferredBetween(Set.of())).isEmpty();
+        assertThat(preferences.preferredAmong(joinPaths.find(shipment, site, false, false)).hops())
+                .extracting(Hop::relationshipId).containsExactly(from);
 
         // A pending suggestion cannot be preferred.
         JsonNode pending = relationship("payment", "invoice_id");

@@ -10,6 +10,7 @@ import {
   Cardinality,
   Dataset,
   DatasetField,
+  DatasetHierarchy,
   DatasetFieldRequest,
   DatasetRequest,
   DatasetSuggestion,
@@ -81,6 +82,8 @@ export interface Draft {
   fields: DraftField[];
   /** Always sent (also when empty): the draft holds the dataset's complete list. */
   calculatedFields: DraftFormula[];
+  /** Drill paths of dimension fields; always sent (also when empty), like calculated fields. */
+  hierarchies?: DatasetHierarchy[];
 }
 
 export interface TreeNode {
@@ -89,7 +92,7 @@ export interface TreeNode {
 }
 
 export function emptyDraft(workspaceId: number | null): Draft {
-  return { workspaceId, name: '', description: '', tables: [], fields: [], calculatedFields: [] };
+  return { workspaceId, name: '', description: '', tables: [], fields: [], calculatedFields: [], hierarchies: [] };
 }
 
 export function fieldKey(f: Pick<DraftField, 'tableAlias' | 'column'>): string {
@@ -323,6 +326,7 @@ export function buildRequest(draft: Draft): DatasetRequest {
     ),
     fields,
     calculatedFields: draft.calculatedFields.map(formulaRequest),
+    hierarchies: (draft.hierarchies ?? []).map((h) => ({ name: h.name.trim(), levels: [...h.levels] })),
   };
 }
 
@@ -404,6 +408,7 @@ export function draftFromDataset(dataset: Dataset): Draft {
       access: c.access,
       error: c.error,
     })),
+    hierarchies: (dataset.hierarchies ?? []).map((h) => ({ name: h.name, levels: [...h.levels] })),
   };
 }
 

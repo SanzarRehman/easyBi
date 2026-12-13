@@ -2,6 +2,7 @@ package com.easybi.ai.ask;
 
 import com.easybi.ai.PromptData;
 import com.easybi.dataset.DatasetModel.Aggregation;
+import com.easybi.dataset.DatasetModel.Dataset;
 import com.easybi.dataset.DatasetModel.FieldRole;
 import com.easybi.query.QueryDefinition.Direction;
 import com.easybi.query.QueryDefinition.ModifierType;
@@ -32,7 +33,7 @@ final class AskPrompts {
      * schema changes. 2: calculated fields, measure modifiers, HAVING and top N; repairs quote the errors[] list.
      * 3: catalog notes (kinds, roles, code meanings). 4: glossary kinds, metric and filter rules, term relations.
      */
-    static final String VERSION = "ask-4";
+    static final String VERSION = "ask-5";
 
     /** Operators a HAVING condition accepts. */
     static final List<String> HAVING_OPERATORS = List.of("EQ", "NEQ", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN",
@@ -252,7 +253,7 @@ final class AskPrompts {
             "tableId": <id>}, ...], "fields": [{"name": "<a-z0-9_ field name>", "tableAlias": "...", "column": \
             "<column exactly as given>", "label": "<business label>", "role": "DIMENSION|MEASURE", \
             "aggregation": "NONE for dimensions, SUM|AVG|MIN|MAX|COUNT|COUNT_DISTINCT for measures"}]}
-            - The first table is the base table: the one whose rows are counted or summed. Name each table once.
+            - The first table is the base table: the one whose rows are counted or summed. Name each table once, except to join a table to itself along a relationship linking it to itself (an employee's manager, a parent category): name it again with its own alias; that copy is the row the previous copy points to.
             """;
 
     static String pathProposalSystem(LocalDate today) {
@@ -304,6 +305,23 @@ final class AskPrompts {
                 + "question changes (another period, value, grouping or limit). Examples guide; the datasets and "
                 + "tables offered below are still the only ones you may use, and field names must exist in them.\n"
                 + PromptData.block("examples", examples, json) + "\n\n";
+    }
+
+    /**
+     * For a chart of a dashboard build: which datasets the dashboard's other charts share, and the base table a new
+     * proposal should start from so it can be merged into them; "" without any.
+     */
+    static String shared(List<Dataset> shared) {
+        if (shared.isEmpty()) {
+            return "";
+        }
+        String ids = String.join(", ", shared.stream().map(d -> String.valueOf(d.id())).toList());
+        return "This question is one chart of a dashboard. The dashboard's other charts share the dataset"
+                + (shared.size() == 1 ? " with datasetId " : "s with datasetIds ") + ids + ": when "
+                + (shared.size() == 1 ? "it" : "one of them") + " can answer the question, use it. When you propose "
+                + "a new dataset instead, start it from the base table "
+                + PromptData.cap(shared.getFirst().base().qualifiedName(), 200) + " and join the other tables to "
+                + "it, when the question allows, so the dashboard keeps one dataset.\n\n";
     }
 
     // ---- schema helpers ---------------------------------------------------------------------------------------

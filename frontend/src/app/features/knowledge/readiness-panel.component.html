@@ -39,6 +39,9 @@
           <button type="button" class="eb-btn eb-btn--sm eb-btn--outline" (click)="openInbox.emit(r.schemaId)">
             <eb-icon name="check-check" [size]="14" /> Review inbox
           </button>
+          <a class="eb-btn eb-btn--sm eb-btn--outline" routerLink="/setup" [queryParams]="{ schema: r.schemaId }" data-test="setup-link">
+            <eb-icon name="rocket" [size]="14" /> Set up
+          </a>
           @if (canManage()) {
             <button type="button" class="eb-btn eb-btn--sm eb-btn--primary" [disabled]="preparing() === r.schemaId" (click)="prepare(r)" data-test="prepare">
               <eb-icon name="sparkles" [size]="14" /> Prepare

@@ -27,7 +27,7 @@ function optionalId(value: unknown): number | undefined {
 /**
  * New connection (`/data/connections/new/:type`) or edit (`/data/connections/:id/edit`): name and optional key,
  * the type's settings as a generic form, Test connection, Save. After saving a new connection the next step
- * follows: scan a live database, upload a file, or set up an API request.
+ * follows: a live database opens the setup flow (/setup/:id, which scans it), a file its upload, an API its request.
  */
 @Component({
   selector: 'eb-connection-wizard',
@@ -99,17 +99,13 @@ export class ConnectionWizardComponent {
   protected readonly testError = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
-  /** A new live connection after saving: the "Load data" step offers a scan. */
-  protected readonly saved = signal<ConnectionView | null>(null);
-  protected readonly scanning = signal(false);
-  protected readonly scanId = signal<number | null>(null);
-  protected readonly scanError = signal<string | null>(null);
-  protected readonly step = computed<WizardStep>(() => (this.saved() ? 'load' : 'connect'));
+  /** A new live connection goes on to the setup flow, which scans it; imports go on to their upload or request. */
+  protected readonly step: WizardStep = 'connect';
   protected readonly nextStep = computed(() => {
     const c = this.connector();
     if (!c) return null;
     const kind = importKind(c);
-    return kind === 'file' ? 'Save, then upload a file' : kind === 'api' ? 'Save, then set up a request' : 'Save, then scan its tables';
+    return kind === 'file' ? 'Save, then upload a file' : kind === 'api' ? 'Save, then set up a request' : 'Save, then set it up';
   });
 
   private initialized = false;
@@ -230,25 +226,8 @@ export class ConnectionWizardComponent {
       void this.router.navigate(['/data/connections', saved.id, kind === 'file' ? 'upload' : 'api-import'], { queryParams: { wizard: 1 } });
       return;
     }
-    this.saved.set(saved);
-    this.focus('#wizard-load-heading');
-  }
-
-  scanNow(): void {
-    const saved = this.saved();
-    if (!saved || this.scanning()) return;
-    this.scanning.set(true);
-    this.scanError.set(null);
-    this.api.scan(saved.id, null, { silent: true }).subscribe({
-      next: (jobId) => {
-        this.scanning.set(false);
-        this.scanId.set(jobId);
-      },
-      error: (e: unknown) => {
-        this.scanning.set(false);
-        this.scanError.set(errorMessage(e));
-      },
-    });
+    this.toast.success(`“${saved.name}” is connected. Next, scan it and prepare it for questions.`);
+    void this.router.navigate(['/setup', saved.id]);
   }
 
   protected live(c: ConnectorType): boolean {

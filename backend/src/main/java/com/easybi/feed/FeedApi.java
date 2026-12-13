@@ -12,7 +12,7 @@ public final class FeedApi {
 
     public enum FeedType {
         METRIC_CHANGE, METRIC_RECORD, ROUTINE_ALERT, ROUTINE_DIGEST, DAILY_BRIEFING, DATA_REFRESH_FAILED,
-        KNOWLEDGE_CHANGE
+        KNOWLEDGE_CHANGE, DELIVERY_FAILED
     }
 
     public enum Severity { INFO, GOOD, WARNING, CRITICAL }

@@ -10,7 +10,12 @@ import com.easybi.common.ApiException;
 import com.easybi.connector.dialect.MySqlDialect;
 import com.easybi.connector.dialect.PostgresDialect;
 import com.easybi.connector.dialect.SqlDialect;
+import com.easybi.connector.dialect.BigQueryDialect;
+import com.easybi.connector.dialect.OracleDialect;
+import com.easybi.connector.dialect.RedshiftDialect;
+import com.easybi.connector.dialect.SnowflakeDialect;
 import com.easybi.connector.dialect.SqlServerDialect;
+import com.easybi.connector.dialect.TrinoDialect;
 import com.easybi.dataset.DatasetModel;
 import com.easybi.dataset.DatasetModel.Aggregation;
 import com.easybi.dataset.DatasetModel.Cardinality;
@@ -498,5 +503,70 @@ class AnalyticCompilerTest {
         assertThat(parsed.withDatasetId(9L).measures()).isEqualTo(parsed.measures());
         assertThat(parsed.withExtraFilters(List.of()).calculatedFields()).isEmpty();
     }
-}
 
+    @Test
+    void oracleTopNWithOthersHasNoTableAsAndFetchFirst() {
+        String query = "'dimensions': [{'field': 'segment'}], 'measures': [{'field': 'units'}, {'field': 'units', "
+                + "'modifier': {'type': 'PERCENT_OF_TOTAL'}}], 'having': [{'field': 'units__sum', 'operator': 'GT', "
+                + "'values': [5]}, {'field': 'units__sum__percent_of_total', 'operator': 'LT', 'values': [0.5]}], "
+                + "'topN': {'field': 'units', 'n': 2, 'others': true}";
+        assertThat(compile(query, OracleDialect.INSTANCE).sql()).isEqualTo("with \"q1\" as (select \"t0\".\"segment\" "
+                + "as \"a0\", sum(\"t0\".\"units\") as \"a1\" from \"analytics\".\"kpi_fact\" \"t0\" group by "
+                + "\"t0\".\"segment\" having sum(\"t0\".\"units\") > :p0), \"q2\" as (select \"x\".*, (\"x\".\"a1\" / "
+                + "nullif(sum(\"x\".\"a1\") over (), 0)) as \"w0\" from \"q1\" \"x\"), \"q3\" as (select \"x\".*, "
+                + "row_number() over (order by \"x\".\"a1\" desc nulls last, \"x\".\"a0\" asc nulls last) as \"rn\" "
+                + "from \"q2\" \"x\" where \"x\".\"w0\" < :p1) select \"u\".\"c0\", \"u\".\"c1\", \"u\".\"c2\" from "
+                + "(select \"x\".\"a0\" as \"c0\", \"x\".\"a1\" as \"c1\", \"x\".\"w0\" as \"c2\", 0 as \"o\", "
+                + "\"x\".\"rn\" as \"r\" from \"q3\" \"x\" where \"x\".\"rn\" <= :p2 union all select :p3 as \"c0\", "
+                + "sum(\"x\".\"a1\") as \"c1\", null as \"c2\", 1 as \"o\", 0 as \"r\" from \"q3\" \"x\" where "
+                + "\"x\".\"rn\" > :p2 having count(*) > 0) \"u\" order by \"u\".\"o\", \"u\".\"r\" fetch first :limit "
+                + "rows only");
+        assertThat(compile(query, SnowflakeDialect.INSTANCE).sql())
+                .contains("union all select cast(:p3 as varchar) as \"c0\"").endsWith(" limit :limit");
+        assertThat(compile(query, RedshiftDialect.INSTANCE).sql())
+                .contains("(cast(\"x\".\"a1\" as double precision) / nullif(sum(\"x\".\"a1\") over (), 0))")
+                .contains("union all select cast(:p3 as varchar(65535)) as \"c0\"");
+        assertThat(compile(query, BigQueryDialect.INSTANCE).sql())
+                .contains("safe_divide(`x`.`a1`, sum(`x`.`a1`) over ()) as `w0` from `q1` as `x`")
+                .contains("union all select cast(:p3 as string) as `c0`");
+        assertThat(compile(query, TrinoDialect.INSTANCE).sql())
+                .contains("(cast(\"x\".\"a1\" as double) / nullif(sum(\"x\".\"a1\") over (), 0))");
+    }
+
+    @Test
+    void previousPeriodOnTheNewEngines() {
+        String query = "'dimensions': [{'field': 'day', 'timeGrain': 'MONTH'}], 'measures': [{'field': 'units', "
+                + "'modifier': {'type': 'PREVIOUS_PERIOD_VALUE'}}]";
+        assertThat(compile(query, OracleDialect.INSTANCE).sql()).isEqualTo("with \"q1\" as (select "
+                + "trunc(\"t0\".\"day\", 'MM') as \"a0\", sum(\"t0\".\"units\") as \"a1\" from "
+                + "\"analytics\".\"kpi_fact\" \"t0\" group by trunc(\"t0\".\"day\", 'MM')), \"q2\" as (select "
+                + "\"x\".*, \"p0\".\"a1\" as \"w0\" from \"q1\" \"x\" left join \"q1\" \"p0\" on \"p0\".\"a0\" = "
+                + "add_months(\"x\".\"a0\", -1)) select \"x\".\"a0\" as \"c0\", \"x\".\"w0\" as \"c1\" from "
+                + "\"q2\" \"x\" order by \"x\".\"a0\" asc nulls last fetch first :limit rows only");
+        assertThat(compile(query, SnowflakeDialect.INSTANCE).sql())
+                .contains("on \"p0\".\"a0\" = cast(dateadd(month, -1, \"x\".\"a0\") as date)");
+        assertThat(compile(query, RedshiftDialect.INSTANCE).sql())
+                .contains("on \"p0\".\"a0\" = cast(dateadd(month, -1, \"x\".\"a0\") as date)");
+        assertThat(compile(query, BigQueryDialect.INSTANCE).sql())
+                .contains("on `p0`.`a0` = date_add(cast(`x`.`a0` as date), interval -1 month)");
+        assertThat(compile(query, TrinoDialect.INSTANCE).sql())
+                .contains("on \"p0\".\"a0\" = date_add('month', -1, cast(\"x\".\"a0\" as date))");
+    }
+
+    @Test
+    void oracleGroupsAFormulaByACrossAppliedValue() {
+        datasetCalc("short_seg", "CONCAT(LEFT([segment], 2), '-', RIGHT([segment], 1))", FieldRole.DIMENSION,
+                Aggregation.NONE);
+        String query = "'dimensions': [{'field': 'short_seg'}], 'measures': [{'field': 'units'}]";
+        assertThat(compile(query, OracleDialect.INSTANCE).sql()).isEqualTo("select \"k0\".\"v\" as \"c0\", "
+                + "sum(\"t0\".\"units\") as \"c1\" from \"analytics\".\"kpi_fact\" \"t0\" cross apply (select "
+                + "(substr(\"t0\".\"segment\", 1, cast(trunc(:p0) as integer)) || :p1 || case when cast(trunc(:p2) as "
+                + "integer) >= length(\"t0\".\"segment\") then \"t0\".\"segment\" when cast(trunc(:p2) as integer) > 0 "
+                + "then substr(\"t0\".\"segment\", -cast(trunc(:p2) as integer)) end) as \"v\" from dual) \"k0\" group by "
+                + "\"k0\".\"v\" order by \"c0\" asc nulls last fetch first :limit rows only");
+        assertThat(compile(query, TrinoDialect.INSTANCE).sql()).contains("concat(coalesce(cast(substr("
+                + "\"t0\".\"segment\", 1, cast(:p0 as integer)) as varchar), '')").contains("group by 1");
+        assertThat(compile(query, BigQueryDialect.INSTANCE).sql())
+                .contains("coalesce(cast(right(`t0`.`segment`, cast(:p2 as int64)) as string), '')");
+    }
+}

@@ -36,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  * record into columns: nested objects become {@code a.b} (column {@code a_b}), arrays JSON text.
  */
 @Component
-public class ApiFetcher implements ApiTester {
+public class ApiFetcher implements ApiTester, RemoteReader {
 
     static final int MAX_DEPTH = 5;
     private static final Pattern LINK_NEXT = Pattern.compile("<([^>]+)>\\s*;[^,]*rel=\"?next\"?",
@@ -64,7 +64,20 @@ public class ApiFetcher implements ApiTester {
         boolean page(List<Map<String, String>> records);
     }
 
+    @Override
+    public com.easybi.connector.ImportConnector.SourceKind kind() {
+        return com.easybi.connector.ImportConnector.SourceKind.REST_API;
+    }
+
+    /** The request path (or "/"). */
+    @Override
+    public String sourceName(Call call) {
+        String path = ConnectorFields.string(call.request(), "path");
+        return path == null || path.isBlank() ? "/" : ConnectorFields.shorten(path);
+    }
+
     /** Fetches pages until the pagination ends, {@code maxPages} is reached or the handler stops. Returns pages. */
+    @Override
     public int fetch(Call call, int maxPages, PageHandler handler) {
         Map<String, Object> r = call.request();
         String pagination = value(r, "pagination", "NONE");

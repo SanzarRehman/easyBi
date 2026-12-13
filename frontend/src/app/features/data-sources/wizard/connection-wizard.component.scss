@@ -121,33 +121,6 @@
   gap: var(--eb-space-2);
 }
 
-.load {
-  h2 {
-    @include ds.section-title;
-    font-size: var(--eb-fs-lg);
-  }
-
-  .ok {
-    color: var(--eb-success);
-  }
-
-  > p {
-    margin: 0 0 var(--eb-space-4);
-  }
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--eb-space-2);
-
-  .eb-banner {
-    flex-basis: 100%;
-    margin: 0 0 var(--eb-space-2);
-  }
-}
-
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: 1fr;

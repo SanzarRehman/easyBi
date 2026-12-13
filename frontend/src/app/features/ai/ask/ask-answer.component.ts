@@ -23,7 +23,7 @@ export class AskAnswerComponent {
   readonly turn = input.required<AskTurn>();
   /** Workspace CONTRIBUTOR or more: may open in the designer and save. */
   readonly canEdit = input(false);
-  /** May also build datasets (catalog access). */
+  /** May also build datasets (catalog access): needed to save an answer that proposes one. */
   readonly canBuild = input(false);
   /** The panel was opened from a dashboard editor. */
   readonly canAddToDashboard = input(false);
@@ -31,7 +31,6 @@ export class AskAnswerComponent {
   readonly open = output<void>();
   readonly save = output<void>();
   readonly addToDashboard = output<void>();
-  readonly createDataset = output<void>();
   readonly retry = output<void>();
   /** A clarification option was picked (its index): the question is asked again with that join path. */
   readonly choose = output<number>();

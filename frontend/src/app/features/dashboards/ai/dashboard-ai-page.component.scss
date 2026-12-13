@@ -1,0 +1,137 @@
+:host {
+  display: block;
+}
+
+.eb-page {
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-3);
+}
+
+.steps {
+  display: flex;
+  gap: var(--eb-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--eb-text-3);
+  font-size: 13px;
+
+  .is-current {
+    color: var(--eb-accent-text);
+    font-weight: 600;
+  }
+}
+
+.eb-card__footer {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+}
+
+.charts-title {
+  margin: var(--eb-space-2) 0 0;
+  font-size: 15px;
+}
+
+.charts,
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eb-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chart {
+  display: flex;
+  align-items: center;
+  gap: var(--eb-space-2);
+
+  &__no {
+    width: 24px;
+    text-align: center;
+    color: var(--eb-text-3);
+  }
+  &__fields {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 150px 120px;
+    gap: var(--eb-space-2);
+  }
+  &__tools {
+    display: flex;
+    gap: 2px;
+  }
+}
+
+@media (max-width: 720px) {
+  .chart__fields {
+    grid-template-columns: 1fr 1fr;
+
+    input {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+.progress__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--eb-space-3);
+  padding: var(--eb-space-2) 0;
+  border-top: 1px solid var(--eb-border);
+}
+
+.progress__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.progress__question {
+  font-weight: 500;
+}
+
+.bar {
+  height: 8px;
+  border-radius: var(--eb-radius-pill);
+  background: var(--eb-surface-3);
+  overflow: hidden;
+
+  &__fill {
+    display: block;
+    height: 100%;
+    background: var(--eb-accent);
+    transition: width 0.3s ease;
+  }
+}
+
+.recent {
+  margin-top: var(--eb-space-4);
+}
+.recent__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.recent__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--eb-space-3);
+  padding: var(--eb-space-2) var(--eb-space-4);
+  border-top: 1px solid var(--eb-border);
+}
+.recent__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.recent__name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

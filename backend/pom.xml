@@ -32,6 +32,10 @@
 		<poi.version>5.5.1</poi.version>
 		<commons-csv.version>1.14.1</commons-csv.version>
 		<jsqlparser.version>5.3</jsqlparser.version>
+		<greenmail.version>2.1.17</greenmail.version>
+		<redshift-jdbc.version>2.3.0</redshift-jdbc.version>
+		<snowflake-jdbc.version>4.4.2</snowflake-jdbc.version>
+		<awssdk.version>2.60.4</awssdk.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -86,7 +90,57 @@
 			<artifactId>mssql-jdbc</artifactId>
 			<scope>runtime</scope>
 		</dependency>
-		<!-- Imported sources: CSV, Excel (.xlsx, streamed) and JSON APIs. -->
+		<!-- Email: subscriptions and alerts by email (SMTP settings come from the app, not spring.mail.*). -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
+		</dependency>
+		<!-- Oracle JDBC: Oracle Free Use Terms and Conditions (redistribution allowed). Version from Spring Boot. -->
+		<dependency>
+			<groupId>com.oracle.database.jdbc</groupId>
+			<artifactId>ojdbc11</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+		<!-- Amazon Redshift JDBC (Apache-2.0); its AWS SDK dependencies (IAM sign-in) are optional and left out. -->
+		<dependency>
+			<groupId>com.amazon.redshift</groupId>
+			<artifactId>redshift-jdbc42</artifactId>
+			<version>${redshift-jdbc.version}</version>
+			<scope>runtime</scope>
+		</dependency>
+		<!-- Snowflake JDBC (Apache-2.0): the shaded jar (about 95 MB), no transitive dependencies. -->
+		<dependency>
+			<groupId>net.snowflake</groupId>
+			<artifactId>snowflake-jdbc</artifactId>
+			<version>${snowflake-jdbc.version}</version>
+			<scope>runtime</scope>
+		</dependency>
+		<!-- Amazon Athena (imported): AWS SDK v2 (Apache-2.0) with the JDK URL connection HTTP client only. -->
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>athena</artifactId>
+			<version>${awssdk.version}</version>
+			<exclusions>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>netty-nio-client</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>apache-client</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>apache5-client</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>url-connection-client</artifactId>
+			<version>${awssdk.version}</version>
+		</dependency>
+		<!-- Imported sources: CSV, Excel (.xlsx, streamed) and JSON APIs. Excel exports reuse poi-ooxml (SXSSF). -->
 		<dependency>
 			<groupId>org.apache.commons</groupId>
 			<artifactId>commons-csv</artifactId>
@@ -188,6 +242,20 @@
 			<groupId>org.testcontainers</groupId>
 			<artifactId>testcontainers-neo4j</artifactId>
 			<scope>test</scope>
+		</dependency>
+		<!-- In-process SMTP server for the email tests (Apache-2.0). -->
+		<dependency>
+			<groupId>com.icegreen</groupId>
+			<artifactId>greenmail</artifactId>
+			<version>${greenmail.version}</version>
+			<scope>test</scope>
+			<exclusions>
+				<!-- Only needed for its JUnit 4 rule; the tests use the server class directly. -->
+				<exclusion>
+					<groupId>junit</groupId>
+					<artifactId>junit</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 	</dependencies>
 

@@ -66,6 +66,7 @@ describe('KnowledgePageComponent', () => {
     expect(el.querySelectorAll('[data-test="readiness-card"]').length).toBe(1);
     expect(tab('Review inbox').textContent).toContain('0');
     expect(router.url).toBe('/knowledge?schema=2');
+    expect(el.querySelector('[data-test="knowledge-setup"]')!.getAttribute('href')).toBe('/setup?schema=2');
     expect(el.querySelector('[data-test="ai-use"]')).toBeNull();
   }));
 
@@ -99,6 +100,7 @@ describe('KnowledgePageComponent', () => {
     tab('Readiness').click();
     settle();
     expect(router.url).toBe('/knowledge?schema=2');
+    expect(el.querySelector('[data-test="knowledge-setup"]')!.getAttribute('href')).toBe('/setup?schema=2');
   }));
 
   it('shows column names of the first schema when none is chosen', fakeAsync(async () => {

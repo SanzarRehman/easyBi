@@ -77,6 +77,9 @@ services:
       EASYBI_SOURCE_URL: ${EASYBI_SOURCE_URL:-}
       EASYBI_SOURCE_USERNAME: ${EASYBI_SOURCE_USERNAME:-}
       EASYBI_SOURCE_PASSWORD: ${EASYBI_SOURCE_PASSWORD:-}
+      EASYBI_SOURCE_INCLUDE_SCHEMAS: ${EASYBI_SOURCE_INCLUDE_SCHEMAS:-}
+      # Show sample values of columns to the metadata model when it drafts descriptions (off by default).
+      EASYBI_AI_DESCRIPTIONS_SAMPLE_VALUES: ${EASYBI_AI_DESCRIPTIONS_SAMPLE_VALUES:-false}
       EASYBI_AI_ENABLED: ${EASYBI_AI_ENABLED:-false}
       EASYBI_AI_PROVIDER: ${EASYBI_AI_PROVIDER:-OPENAI_COMPATIBLE}
       EASYBI_AI_BASE_URL: ${EASYBI_AI_BASE_URL:-}
@@ -104,11 +107,25 @@ services:
       EASYBI_AI_METADATA_GEMINI_API_VERSION: ${EASYBI_AI_METADATA_GEMINI_API_VERSION:-}
       EASYBI_AI_METADATA_GEMINI_API_REVISION: ${EASYBI_AI_METADATA_GEMINI_API_REVISION:-}
       EASYBI_AI_METADATA_GEMINI_THINKING_LEVEL: ${EASYBI_AI_METADATA_GEMINI_THINKING_LEVEL:-}
+      # Embedding (backend/README.md, "Sharing and embedding"): public tokens on/off, and the sites (https://host)
+      # that may frame SECURE embeds besides EasyBI itself (comma-separated; blank = none).
+      EASYBI_EMBED_PUBLIC_ENABLED: ${EASYBI_EMBED_PUBLIC_ENABLED:-true}
+      EASYBI_EMBED_ALLOWED_ORIGINS: ${EASYBI_EMBED_ALLOWED_ORIGINS:-}
+      EASYBI_EMBED_RATE_LIMIT_PER_MINUTE: ${EASYBI_EMBED_RATE_LIMIT_PER_MINUTE:-120}
       # Relationship graph (Neo4j is a projection; PostgreSQL stays the system of record).
       EASYBI_GRAPH_URI: bolt://neo4j:7687
       EASYBI_GRAPH_USERNAME: neo4j
       EASYBI_GRAPH_PASSWORD: ${EASYBI_NEO4J_PASSWORD:?run deploy.sh}
       EASYBI_GRAPH_SCOPE_SCHEMAS: ${EASYBI_GRAPH_SCOPE_SCHEMAS:-}
+      # Email (subscriptions, alert emails). Blank host = email off; a PLATFORM_ADMIN can also set these under
+      # Admin -> Email settings (saved in the app, the password encrypted with EASYBI_SECRET_KEY). No mail container.
+      EASYBI_MAIL_HOST: ${EASYBI_MAIL_HOST:-}
+      EASYBI_MAIL_PORT: ${EASYBI_MAIL_PORT:-}
+      EASYBI_MAIL_USERNAME: ${EASYBI_MAIL_USERNAME:-}
+      EASYBI_MAIL_PASSWORD: ${EASYBI_MAIL_PASSWORD:-}
+      EASYBI_MAIL_FROM: ${EASYBI_MAIL_FROM:-}
+      EASYBI_MAIL_TLS: ${EASYBI_MAIL_TLS:-STARTTLS}
+      EASYBI_EXPORT_MAX_ROWS: ${EASYBI_EXPORT_MAX_ROWS:-100000}
       SERVER_FORWARD_HEADERS_STRATEGY: native
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
     # The backend reaches Keycloak's public issuer URL through the host's TLS proxy, and a model served on the

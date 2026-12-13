@@ -63,7 +63,7 @@ describe('dashboard helpers', () => {
   it('lists tile datasets, titles tiles and formats status', () => {
     const d = dashboard();
     expect(tileDatasetIds(d.reports)).toEqual([2]);
-    const [t1, t2, t3] = d.version.layout.tiles;
+    const [t1, t2, t3] = d.version.layout.tiles!;
     expect(tileTitle(t1, d.reports[0])).toBe('Tasks');
     expect(tileTitle(t2, d.reports[1])).toBe('Secret');
     expect(tileTitle(t3, null)).toBe('Text');

@@ -31,6 +31,14 @@ public class ViewLineage {
 
     private static final Logger log = LoggerFactory.getLogger(ViewLineage.class);
 
+    /** Oracle: views depending on tables or views, from ALL_DEPENDENCIES (what the account can see). */
+    static final String ORACLE = " " + """
+            select d.owner as view_schema, d.name as view_name, d.referenced_owner as base_schema,
+                   d.referenced_name as base_name
+            from all_dependencies d
+            where d.type = 'VIEW' and d.referenced_type in ('TABLE', 'VIEW')
+            order by 1, 2, 3, 4""";
+
     static final String POSTGRES = """
             select distinct vn.nspname as view_schema, v.relname as view_name,
                    bn.nspname as base_schema, b.relname as base_name
@@ -168,8 +176,14 @@ public class ViewLineage {
         String sql = switch (source.type()) {
             case "MYSQL" -> MYSQL;
             case "SQLSERVER" -> SQLSERVER;
+            case "ORACLE" -> ORACLE;
+            // No dependency metadata a read-only account can read: views keep their lineage from the scan only.
+            case "REDSHIFT", "SNOWFLAKE" -> null;
             default -> POSTGRES;
         };
+        if (sql == null) {
+            return List.of();
+        }
         return source.jdbc().sql(sql)
                 .query((rs, i) -> new Dependency(rs.getString("view_schema"), rs.getString("view_name"),
                         rs.getString("base_schema"), rs.getString("base_name")))

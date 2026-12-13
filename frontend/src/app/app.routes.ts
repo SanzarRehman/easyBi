@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard, roleGuard } from '@core/auth/guards';
 import { aiFeatureGuard } from '@core/ai/ai-guards';
-import { ACCESS_ADMINS, AI_ADMINS, AI_DESCRIPTION_ADMINS, AI_SETTINGS_ADMINS, CATALOG_READERS, CONNECTION_ADMINS, GLOSSARY_READERS, GLOSSARY_STEWARDS, SCAN_OPERATORS, USER_ADMINS } from '@core/auth/roles';
+import { ACCESS_ADMINS, AI_ADMINS, AI_DESCRIPTION_ADMINS, AI_SETTINGS_ADMINS, CATALOG_READERS, MAIL_SETTINGS_ADMINS, CONNECTION_ADMINS, EMBED_ADMINS, GLOSSARY_READERS, GLOSSARY_STEWARDS, SCAN_OPERATORS, SETUP_ROLES, USER_ADMINS } from '@core/auth/roles';
 import { ShellComponent } from '@layout/shell.component';
 
 export const routes: Routes = [
@@ -10,6 +10,24 @@ export const routes: Routes = [
     canActivate: [guestGuard],
     title: 'Sign in · EasyBI',
     loadComponent: () => import('@features/auth/login.component').then((m) => m.LoginComponent),
+  },
+  // Embeds: no shell (no rail or header) and no sign-in guard; a SECURE embed asks to sign in itself, a public one
+  // (?token=) never needs it. /embed is the only path nginx lets other sites frame.
+  {
+    path: 'embed/signed-in',
+    canActivate: [authGuard],
+    title: 'Signed in · EasyBI',
+    loadComponent: () => import('@features/embed/embed-signed-in.component').then((m) => m.EmbedSignedInComponent),
+  },
+  {
+    path: 'embed/dashboards/:dashboardId',
+    title: 'Dashboard · EasyBI',
+    loadComponent: () => import('@features/embed/embed-dashboard.component').then((m) => m.EmbedDashboardComponent),
+  },
+  {
+    path: 'embed/reports/:reportId',
+    title: 'Report · EasyBI',
+    loadComponent: () => import('@features/embed/embed-report.component').then((m) => m.EmbedReportComponent),
   },
   {
     path: '',
@@ -29,6 +47,12 @@ export const routes: Routes = [
         title: 'Library · EasyBI',
         data: { breadcrumb: 'Library' },
         loadComponent: () => import('@features/library/library.component').then((m) => m.LibraryComponent),
+      },
+      {
+        path: 'share',
+        title: 'Shared item · EasyBI',
+        data: { breadcrumb: 'Shared item' },
+        loadComponent: () => import('@features/share/share-redeem.component').then((m) => m.ShareRedeemComponent),
       },
       {
         path: 'feed',
@@ -125,11 +149,24 @@ export const routes: Routes = [
         loadComponent: () => import('@features/ai/admin/ai-settings.component').then((m) => m.AiSettingsComponent),
       },
       {
+        path: 'admin/mail-settings',
+        canActivate: [roleGuard(MAIL_SETTINGS_ADMINS)],
+        title: 'Email settings · EasyBI',
+        data: { breadcrumb: 'Email settings' },
+        loadComponent: () => import('@features/admin/mail/mail-settings.component').then((m) => m.MailSettingsComponent),
+      },
+      {
         path: 'knowledge',
         canActivate: [roleGuard(GLOSSARY_STEWARDS)],
         title: 'Knowledge · EasyBI',
         data: { breadcrumb: 'Knowledge' },
         loadComponent: () => import('@features/knowledge/knowledge-page.component').then((m) => m.KnowledgePageComponent),
+      },
+      {
+        path: 'setup',
+        canActivate: [roleGuard(SETUP_ROLES)],
+        data: { breadcrumb: 'Set up data' },
+        loadChildren: () => import('@features/setup/setup.routes').then((m) => m.SETUP_ROUTES),
       },
       {
         path: 'admin/ai-descriptions',
@@ -150,6 +187,13 @@ export const routes: Routes = [
         canActivate: [roleGuard(AI_ADMINS)],
         data: { breadcrumb: 'Accuracy' },
         loadChildren: () => import('@features/ai/admin/ai-admin.routes').then((m) => m.ACCURACY_ROUTES),
+      },
+      {
+        path: 'admin/embed-tokens',
+        canActivate: [roleGuard(EMBED_ADMINS)],
+        title: 'Public embeds · EasyBI',
+        data: { breadcrumb: 'Public embeds' },
+        loadComponent: () => import('@features/share/embed-tokens-admin.component').then((m) => m.EmbedTokensAdminComponent),
       },
       {
         path: 'denied',

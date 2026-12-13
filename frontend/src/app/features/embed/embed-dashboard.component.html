@@ -1,0 +1,74 @@
+<div class="embed">
+  @if (needsSignIn()) {
+    <eb-embed-sign-in noun="dashboard" [openUrl]="openUrl()" [blocked]="signInBlocked" />
+  } @else if (view.error()) {
+    <eb-empty-state icon="dashboard" title="This dashboard is not available" [message]="notAvailable()" />
+  } @else if (!view.value()) {
+    <eb-skeleton [rows]="6" />
+  } @else {
+    @let v = view.value()!;
+    <header class="embed__head">
+      <h1 class="eb-truncate" [title]="v.name">{{ v.name }}</h1>
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="refresh()" [disabled]="running()" aria-label="Refresh">
+        <eb-icon name="refresh" [size]="14" />
+      </button>
+    </header>
+
+    @if (filterViews().length || chips().length) {
+      <section class="filters" aria-label="Filters">
+        @for (f of filterViews(); track f.filter.id) {
+          <div class="filter">
+            <eb-filter-editor [fields]="[f.field]" [filter]="f.query" (filterChange)="changeFilter(f.filter.id, $event)" (remove)="clearFilter(f.filter.id)" [datasetId]="f.datasetId" [fieldLocked]="true" [emptyMeansAll]="true" removeLabel="Clear filter on" />
+          </div>
+        }
+        @if (chips().length) {
+          <div class="selections" role="group" aria-label="Selections from clicked data points">
+            @for (c of chips(); track c.tileId) {
+              <span class="chip" [title]="'Selected on ' + c.tileTitle + '. Filters the other tiles.'">
+                <eb-icon name="filter" [size]="12" />
+                <span class="eb-truncate">{{ c.label }}</span>
+                <button type="button" class="chip__x" (click)="clearSelection(c.tileId)" [attr.aria-label]="'Clear selection ' + c.label">
+                  <eb-icon name="x" [size]="12" />
+                </button>
+              </span>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <eb-page-tabs [pages]="pages()" [selectedId]="currentPage()?.id ?? ''" (select)="selectPage($event)" />
+
+    @if (runFailed()) {
+      <p class="eb-banner eb-banner--danger" role="alert"><eb-icon name="alert" /> The data could not be loaded. Try again in a moment.</p>
+    }
+
+    @if (!tiles().length) {
+      <eb-empty-state icon="dashboard" [title]="pages().length > 1 ? 'This page is empty' : 'This dashboard is empty'" />
+    } @else {
+      <div class="grid" role="list" aria-label="Dashboard tiles" [attr.aria-busy]="running()">
+        @for (t of tiles(); track t.id) {
+          <div class="cell" role="listitem" [class.cell--text]="t.type === 'TEXT'" [style.--gc]="t.x + 1 + ' / span ' + t.w" [style.--gr]="t.y + 1 + ' / span ' + t.h" [style.--rows]="t.h">
+            <eb-dashboard-tile
+              [tile]="t"
+              [report]="reportsById().get(t.reportId ?? -1) ?? null"
+              [result]="result(t)"
+              [loading]="running()"
+              [interactive]="true"
+              [embedded]="true"
+              [selected]="selected(t)"
+              [drill]="drillOf(t)"
+              (select)="select(t, $event)"
+              (clearSelection)="clearSelection(t.id)"
+              (drillDown)="drillDown(t, $event)"
+              (drillUp)="drillUp(t)"
+              (expand)="expand(t)"
+              (refresh)="refresh()"
+              (fullscreen)="fullscreen(t)"
+            />
+          </div>
+        }
+      </div>
+    }
+  }
+</div>

@@ -36,6 +36,37 @@
   cursor: help;
 }
 
+.drill {
+  display: inline-flex;
+  gap: 2px;
+
+  .on {
+    background: var(--eb-accent-subtle);
+    color: var(--eb-accent-text);
+  }
+}
+
+.tile__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-1) var(--eb-space-3);
+  padding: 2px var(--eb-space-3) 0;
+  font-size: var(--eb-fs-xs);
+  color: var(--eb-text-3);
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--eb-space-1);
+    min-width: 0;
+  }
+
+  .trail {
+    color: var(--eb-accent-text);
+  }
+}
+
 .tile__body {
   flex: 1;
   min-height: 0;

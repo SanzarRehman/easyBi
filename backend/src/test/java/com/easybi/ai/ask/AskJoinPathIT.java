@@ -97,6 +97,50 @@ class AskJoinPathIT extends AiIntegrationTest {
     }
 
     @Test
+    void anApprovedMetricTheQuestionNamesIsComputedAsDefined() {
+        long course = tableId("graphask", "course");
+        long enrolment = tableId("graphask", "enrolment");
+        String name = "Grade points " + unique("m").substring(2);
+        long term = body(post(admin, "/api/glossary/terms", Map.of("name", name, "definition", "Sum of grades")),
+                201).get("id").asLong();
+        body(post(admin, "/api/glossary/terms/" + term + "/submit", Map.of()), 200);
+        body(post(admin, "/api/glossary/terms/" + term + "/approve", Map.of()), 200);
+        body(put(admin, "/api/glossary/terms/" + term + "/rule", Map.of("kind", "METRIC", "tableId", enrolment,
+                "expression", "SUM([grade])")), 200);
+        MockHttpSession analyst = member("CONTRIBUTOR", "ANALYST");
+        String counted = proposal("""
+                {"alias": "c", "tableId": %d}, {"alias": "e", "tableId": %d}""".formatted(course, enrolment),
+                field("course", "c", "title", "DIMENSION", "NONE"),
+                """
+                {"dimensions": [{"field": "course"}], "measures": [{"aggregation": "COUNT"}]}""");
+        String points = proposal("""
+                {"alias": "c", "tableId": %d}, {"alias": "e", "tableId": %d}""".formatted(course, enrolment),
+                field("course", "c", "title", "DIMENSION", "NONE") + ", "
+                        + field("points", "e", "grade", "MEASURE", "SUM"),
+                """
+                {"dimensions": [{"field": "course"}], "measures": [{"field": "points", "aggregation": "SUM"}]}""");
+
+        // Counting enrolments is not the metric: the definition goes back to the model, which corrects it.
+        answer(counted);
+        answer(points);
+        JsonNode draft = body(post(analyst, "/api/ai/ask", ask(name + " per course")), 200);
+        assertThat(draft.get("proposedDataset").get("fields").toString()).contains("grade");
+        assertThat(draft.get("warnings").toString()).doesNotContain("does not compute");
+        List<List<String>> sent = sentMessages();
+        assertThat(sent).hasSize(2);
+        assertThat(String.join("\n", sent.get(1))).contains("approved business metrics")
+                .contains("\"" + name + "\" is SUM([grade]) over graphask.enrolment");
+
+        // Sent back once only: a second miss is answered, with a warning.
+        STUB.reset();
+        answer(counted);
+        answer(counted);
+        JsonNode warned = body(post(analyst, "/api/ai/ask", ask(name + " per course")), 200);
+        assertThat(warned.get("warnings").toString()).contains("This answer does not compute \\\"" + name);
+        assertThat(sentMessages()).hasSize(2);
+    }
+
+    @Test
     void anAmbiguousJoinIsAQuestionBack() {
         long flight = tableId("graphask", "flight");
         long airport = tableId("graphask", "airport");

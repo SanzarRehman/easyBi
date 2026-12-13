@@ -1,8 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { AiStatus, AskRequest, AskResponse, ExplainRequest, ExplainResponse } from './models';
-import { readContext } from './http-options';
+import { AiStatus, AskRequest, AskResponse, AskSaveRequest, AskSaveResponse, ExplainRequest, ExplainResponse } from './models';
+import { readContext, writeContext } from './http-options';
 
 /**
  * The AI assistant (/api/ai): status, Ask (question → report draft) and Explain (insights about a result).
@@ -18,6 +18,11 @@ export class AiApi {
 
   ask(request: AskRequest): Observable<AskResponse> {
     return this.http.post<AskResponse>('/api/ai/ask', request, { context: readContext() });
+  }
+
+  /** Saves an answer as a report in one step (its proposed dataset too). Silent: the save dialog shows the error. */
+  saveAnswer(request: AskSaveRequest): Observable<AskSaveResponse> {
+    return this.http.post<AskSaveResponse>('/api/ai/ask/save', request, { context: writeContext({ silent: true }) });
   }
 
   explain(request: ExplainRequest): Observable<ExplainResponse> {

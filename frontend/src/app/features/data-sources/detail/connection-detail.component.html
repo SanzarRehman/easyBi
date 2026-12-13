@@ -31,6 +31,7 @@
           }
           Test
         </button>
+        <a class="eb-btn" [routerLink]="['/setup', c.id]" data-test="detail-setup"><eb-icon name="rocket" [size]="14" /> Set up</a>
         @if (live()) {
           <button type="button" class="eb-btn" (click)="scan(c)" [disabled]="!!busy()">
             @if (busy() === 'scan') {
@@ -44,7 +45,7 @@
         } @else if (kind() === 'file') {
           <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'upload']"><eb-icon name="upload" [size]="14" /> Upload a file</a>
         } @else if (kind() === 'api') {
-          <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'api-import']"><eb-icon name="download" [size]="14" /> Import an endpoint</a>
+          <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', c.id, 'api-import']"><eb-icon name="download" [size]="14" /> {{ c.type === 'REST_API' ? 'Import an endpoint' : 'Import a table' }}</a>
         } @else if (kind() === 'copy' && copySource.value()) {
           <a class="eb-btn eb-btn--primary" [routerLink]="['/data/connections', copySource.value()!.id]" [queryParams]="{ tab: 'copies' }" data-test="copy-more"><eb-icon name="copy" [size]="14" /> Copy more tables</a>
         }

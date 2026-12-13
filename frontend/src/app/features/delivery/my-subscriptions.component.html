@@ -1,0 +1,121 @@
+@if (mailOff.value()) {
+  <p class="eb-banner eb-banner--warning mail-off" role="status" data-test="mail-off"><eb-icon name="alert" [size]="14" /> Email is off: no email server is set up, so subscriptions are not sent. An administrator can set one under Admin, Email settings.</p>
+}
+@if (subscriptions.error()) {
+  <eb-error-state [error]="subscriptions.error()" title="Could not load your subscriptions" (retry)="subscriptions.reload()" />
+} @else if (!subscriptions.value()) {
+  <div class="card"><eb-skeleton [rows]="3" /></div>
+} @else if (!list().length) {
+  <div class="card">
+    <eb-empty-state icon="mail" title="No subscriptions yet" message="Open a dashboard or report and choose Subscribe to get it by email every day, week or month. Each person sees only their own data." />
+  </div>
+} @else {
+  <ul class="list" role="list">
+    @for (s of list(); track s.id) {
+      <li>
+        <article class="card sub" [class.paused]="!s.enabled" [attr.aria-labelledby]="'sub-' + s.id" data-test="subscription-card">
+          <div class="head">
+            <span class="icon-tile" aria-hidden="true"><eb-icon name="mail" [size]="18" /></span>
+            <div class="titles">
+              <h2 class="name" [id]="'sub-' + s.id">{{ s.name }}</h2>
+              <a class="item" [routerLink]="link(s)"><eb-icon [name]="s.itemType === 'DASHBOARD' ? 'dashboard' : 'report'" [size]="14" /> {{ s.itemName }}</a>
+            </div>
+            @if (s.owned) {
+              <span class="eb-badge" [class.eb-badge--success]="s.enabled">{{ s.enabled ? 'On' : 'Paused' }}</span>
+            } @else {
+              <span class="eb-badge">From {{ s.ownerName }}</span>
+            }
+          </div>
+          <dl class="facts">
+            <div>
+              <dt>Schedule</dt>
+              <dd><eb-icon name="clock" [size]="14" /> {{ schedule(s.schedule) }}</dd>
+            </div>
+            <div>
+              <dt>Recipients</dt>
+              <dd><eb-icon name="users" [size]="14" /> {{ recipients(s) }}{{ s.attachExcel ? ' · Excel attached' : '' }}</dd>
+            </div>
+            <div>
+              <dt>Next email</dt>
+              <dd>
+                @if (s.enabled && s.nextRunAt) {
+                  <time [attr.datetime]="s.nextRunAt">{{ s.nextRunAt | ebDateTime }}</time>
+                } @else {
+                  <span class="eb-subtle">Paused</span>
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>Last sent</dt>
+              <dd>
+                @if (s.lastRunAt) {
+                  <span class="eb-badge" [class.eb-badge--success]="s.lastStatus === 'SUCCESS'" [class.eb-badge--warning]="s.lastStatus === 'PARTIAL'" [class.eb-badge--danger]="s.lastStatus === 'FAILED'">{{ s.lastStatus === 'SUCCESS' ? 'Sent' : s.lastStatus === 'PARTIAL' ? 'Partly sent' : 'Failed' }}</span>
+                  <time [attr.datetime]="s.lastRunAt" [title]="s.lastRunAt | ebDateTime">{{ s.lastRunAt | ebAgo }}</time>
+                } @else {
+                  <span class="eb-subtle">Not sent yet</span>
+                }
+              </dd>
+            </div>
+          </dl>
+          @if (s.owned && missingEmail(s)) {
+            <p class="eb-banner eb-banner--warning note"><eb-icon name="alert" [size]="14" /> {{ missingEmail(s) }} {{ missingEmail(s) === 1 ? 'recipient has' : 'recipients have' }} no email address and will be skipped.</p>
+          }
+          @if (s.owned && s.consecutiveFailures > 0) {
+            <p class="eb-banner eb-banner--warning note"><eb-icon name="alert" [size]="14" /> Failed {{ s.consecutiveFailures }} {{ s.consecutiveFailures === 1 ? 'time' : 'times' }} in a row; it is paused after 5.</p>
+          }
+          <div class="actions">
+            @if (s.owned) {
+              <button type="button" class="eb-btn eb-btn--sm" (click)="sendNow(s)" [disabled]="busy().has(s.id)" data-test="send-now">
+                @if (busy().has(s.id)) {
+                  <eb-spinner [size]="12" />
+                } @else {
+                  <eb-icon name="play" [size]="14" />
+                }
+                Send now
+              </button>
+              <button type="button" class="eb-btn eb-btn--sm" (click)="toggle(s)" [disabled]="busy().has(s.id)" data-test="toggle">
+                <eb-icon [name]="s.enabled ? 'pause' : 'play'" [size]="14" /> {{ s.enabled ? 'Pause' : 'Resume' }}
+              </button>
+              <button type="button" class="eb-btn eb-btn--sm" (click)="edit(s)"><eb-icon name="edit" [size]="14" /> Edit</button>
+              <button type="button" class="eb-btn eb-btn--sm" (click)="toggleRuns(s)" [attr.aria-expanded]="openRuns() === s.id" data-test="history"><eb-icon name="history" [size]="14" /> History</button>
+              <span class="spacer"></span>
+              <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="remove(s)" data-test="delete"><eb-icon name="trash" [size]="14" /> Delete</button>
+            } @else {
+              <span class="spacer"></span>
+              <button type="button" class="eb-btn eb-btn--sm" (click)="unsubscribe(s)" data-test="unsubscribe"><eb-icon name="x" [size]="14" /> Unsubscribe</button>
+            }
+          </div>
+          @if (openRuns() === s.id) {
+            <section class="runs" aria-label="Send history">
+              @if (runs.error()) {
+                <eb-error-state [error]="runs.error()" title="Could not load the history" (retry)="runs.reload()" />
+              } @else if (runs.isLoading()) {
+                <eb-skeleton [rows]="2" />
+              } @else if (!(runs.value() ?? []).length) {
+                <p class="eb-subtle">Not sent yet. Use “Send now” to try it.</p>
+              } @else {
+                <ol role="list">
+                  @for (r of runs.value() ?? []; track r.id) {
+                    <li class="run" data-test="subscription-run">
+                      <div class="run-top">
+                        <span class="eb-badge" [class.eb-badge--success]="r.status === 'SUCCESS'" [class.eb-badge--warning]="r.status === 'PARTIAL'" [class.eb-badge--danger]="r.status === 'FAILED'">{{ r.status === 'SUCCESS' ? 'Sent' : r.status === 'PARTIAL' ? 'Partly sent' : 'Failed' }}</span>
+                        <span>{{ runSummary(r) }}</span>
+                        <span class="spacer"></span>
+                        <time [attr.datetime]="r.startedAt">{{ r.startedAt | ebDateTime }}</time>
+                      </div>
+                      @for (d of r.deliveries; track d.userId) {
+                        @if (d.status !== 'SENT') {
+                          <p class="skip">{{ d.username }}: {{ d.reason }}</p>
+                        }
+                      }
+                    </li>
+                  }
+                </ol>
+              }
+            </section>
+          }
+        </article>
+      </li>
+    }
+  </ul>
+}

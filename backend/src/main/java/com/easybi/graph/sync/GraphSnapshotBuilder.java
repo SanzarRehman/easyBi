@@ -233,7 +233,7 @@ public class GraphSnapshotBuilder {
                         select distinct d.id, (tile ->> 'reportId')::bigint as report_id
                         from bi_dashboard d
                         join bi_dashboard_version v on v.id in (d.latest_version_id, d.published_version_id)
-                        cross join lateral jsonb_array_elements(coalesce(v.layout -> 'tiles', '[]'::jsonb)) tile
+                        cross join lateral bi_layout_tiles(v.layout) tile
                         where tile ->> 'type' = 'REPORT' and tile ->> 'reportId' is not null
                         order by d.id, report_id""")
                 .query(rs -> {

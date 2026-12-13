@@ -112,7 +112,7 @@ class ConnectionsIT extends ConnectionTestSupport {
     @Test
     void typesDescribeTheirFields() {
         JsonNode types = body(get(admin, "/api/connections/types"), 200);
-        assertThat(types).hasSize(6);
+        assertThat(types).hasSize(12);
         JsonNode pg = null;
         for (JsonNode t : types) {
             if (t.get("type").asString().equals("POSTGRESQL")) {

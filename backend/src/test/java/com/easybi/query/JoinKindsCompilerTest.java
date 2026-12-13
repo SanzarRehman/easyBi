@@ -281,8 +281,12 @@ class JoinKindsCompilerTest {
 
     @Test
     void rangeJoinWarnsOfFanOutForMeasuresOfEitherSideWhateverTheDeclaredCardinality() {
-        Compiled c = compile(List.of("sale_region"), List.of("amount", "rate"));
+        Compiled c = compile(List.of("rate"), List.of("amount"));
         assertThat(c.warnings()).anyMatch(w -> w.contains("'amount' may be overstated") && w.contains("'r'"));
+        // Next to a measure of the range-joined table, the sales are added up on their own (multi-fact).
+        Compiled apart = compile(List.of("sale_region"), List.of("amount", "rate"));
+        assertThat(apart.warnings()).isEmpty();
+        assertThat(apart.sql()).contains(" union all ");
         // MAX is not affected by repeated rows.
         assertThat(compile(List.of("sale_region"), List.of("rate")).warnings()).isEmpty();
         // A SUM over the range-joined table warns too, even when the join was declared one-to-one.

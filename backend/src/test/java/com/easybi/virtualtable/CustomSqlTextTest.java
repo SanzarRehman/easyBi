@@ -38,7 +38,7 @@ class CustomSqlTextTest {
         assertThat(ColumnDiscovery.probe(SQL, MySqlDialect.INSTANCE))
                 .isEqualTo("select * from (\n" + SQL + "\n) as `v` limit 0");
         assertThat(ColumnDiscovery.probe(SQL, SqlServerDialect.INSTANCE))
-                .isEqualTo("select top 0 * from (\n" + SQL + "\n) as [v]");
+                .isEqualTo("select top (0) * from (\n" + SQL + "\n) as [v]");
     }
 
     @Test

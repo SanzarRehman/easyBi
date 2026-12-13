@@ -69,6 +69,7 @@ import { canBuildDatasets, isContributor, isWorkspaceAdmin, readOnlyReason } fro
 import { TermChipsComponent } from '@features/glossary/term-chips.component';
 import { DatasetStatusComponent } from './dataset-status.component';
 import { ManualJoinData, ManualJoinDialogComponent } from './manual-join-dialog.component';
+import { HierarchyEditorComponent } from './hierarchy-editor.component';
 import { DatasetWithJoins } from '@core/api/graph-models';
 import { LineageLinkComponent } from '@features/graph/lineage/lineage-link.component';
 import { DatasetPublisher } from '@features/graph/publish/dataset-publisher.service';
@@ -117,6 +118,7 @@ function optionalNumber(value: unknown): number | null {
     TermChipsComponent,
     LineageLinkComponent,
     UnverifiedJoinsComponent,
+    HierarchyEditorComponent,
     AgoPipe,
     DateTimePipe,
   ],

@@ -38,10 +38,12 @@ public class ReportController {
 
     private final ReportService reports;
     private final LibraryService library;
+    private final DrillThroughService drillThrough;
 
-    public ReportController(ReportService reports, LibraryService library) {
+    public ReportController(ReportService reports, LibraryService library, DrillThroughService drillThrough) {
         this.reports = reports;
         this.library = library;
+        this.drillThrough = drillThrough;
     }
 
     @GetMapping
@@ -121,5 +123,25 @@ public class ReportController {
     public QueryResult run(@AuthenticationPrincipal AppUser user, @PathVariable long id,
                            @RequestBody(required = false) RunRequest body) {
         return reports.run(user, id, body);
+    }
+
+    /**
+     * The reports a point of this report can drill through to (see {@link DrillThroughService}); with
+     * {@code dashboardId}, for the report shown as a tile of that dashboard.
+     */
+    @GetMapping("/{id}/drillthrough-targets")
+    public List<ReportApi.DrillThroughTarget> drillThroughTargets(@AuthenticationPrincipal AppUser user,
+                                                                  @PathVariable long id,
+                                                                  @RequestParam(required = false) Long dashboardId,
+                                                                  @RequestParam(required = false)
+                                                                  VersionChoice version) {
+        return drillThrough.targets(user, id, dashboardId, version);
+    }
+
+    /** The underlying rows of a data point (see {@link ReportApi.DetailsRequest}), with the caller's security. */
+    @PostMapping("/{id}/details")
+    public QueryResult details(@AuthenticationPrincipal AppUser user, @PathVariable long id,
+                               @RequestBody(required = false) ReportApi.DetailsRequest body) {
+        return reports.details(user, id, body);
     }
 }

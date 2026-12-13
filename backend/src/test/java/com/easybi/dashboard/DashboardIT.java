@@ -55,7 +55,7 @@ class DashboardIT extends SemanticTestSupport {
         long id = id(post(admin, "/api/dashboards", dashboard(unique("Sales"), List.of(statusFilter("OPEN")))), 201);
 
         JsonNode detail = body(get(admin, "/api/dashboards/" + id), 200);
-        assertThat(detail.get("version").get("layout").get("tiles")).hasSize(3);
+        assertThat(detail.get("version").get("layout").get("pages").get(0).get("tiles")).hasSize(3);
         assertThat(detail.get("version").get("filters").get(0).get("field").asString()).isEqualTo("status");
         assertThat(detail.get("reports")).hasSize(2);
         assertThat(detail.get("reports").get(0).get("visual").get("type").asString()).isEqualTo("BAR");
@@ -158,7 +158,8 @@ class DashboardIT extends SemanticTestSupport {
         long v1 = versions.get(1).get("id").asLong();
         assertThat(body(post(contributor, "/api/dashboards/" + id + "/versions/" + v1 + "/restore", Map.of()), 200)
                 .get("versionNo").asInt()).isEqualTo(3);
-        assertThat(body(get(contributor, "/api/dashboards/" + id), 200).get("version").get("layout").get("tiles"))
+        assertThat(body(get(contributor, "/api/dashboards/" + id), 200).get("version").get("layout").get("pages")
+                .get(0).get("tiles"))
                 .hasSize(3);
         assertThat(post(contributor, "/api/dashboards/" + id + "/publish", Map.of())).hasStatus(403);
 

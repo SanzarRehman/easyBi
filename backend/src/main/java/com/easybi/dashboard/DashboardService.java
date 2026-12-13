@@ -7,6 +7,7 @@ import com.easybi.dashboard.DashboardApi.DashboardFilter;
 import com.easybi.dashboard.DashboardApi.DashboardRequest;
 import com.easybi.dashboard.DashboardApi.DashboardSummary;
 import com.easybi.dashboard.DashboardApi.Layout;
+import com.easybi.dashboard.DashboardApi.Page;
 import com.easybi.dashboard.DashboardApi.Tile;
 import com.easybi.dashboard.DashboardApi.TileReport;
 import com.easybi.dashboard.DashboardApi.TileType;
@@ -18,6 +19,8 @@ import com.easybi.identity.AppUser;
 import com.easybi.query.QueryDefinition.Operator;
 import com.easybi.report.ReportApi.VersionChoice;
 import com.easybi.report.ReportService;
+import com.easybi.share.ItemAccess;
+import com.easybi.share.ShareApi.ItemType;
 import com.easybi.workspace.WorkspaceAccess;
 import com.easybi.workspace.WorkspaceService.MemberRole;
 import java.util.ArrayList;
@@ -40,6 +43,9 @@ public class DashboardService {
     static final int MAX_TILES = 100;
     static final int MAX_FILTERS = 30;
     static final int MAX_MARKDOWN = 20_000;
+    static final int MAX_PAGES = 20;
+    static final int MAX_PAGE_NAME = 100;
+    private static final java.util.regex.Pattern PAGE_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,60}");
 
     /** A dashboard version the caller may see, with their role. */
     public record Visible(DashboardRow dashboard, VersionView version, MemberRole role) {
@@ -51,13 +57,15 @@ public class DashboardService {
     private final DashboardRepository repository;
     private final ReportService reports;
     private final WorkspaceAccess access;
+    private final ItemAccess items;
     private final AuditService audit;
 
     public DashboardService(DashboardRepository repository, ReportService reports, WorkspaceAccess access,
-                            AuditService audit) {
+                            ItemAccess items, AuditService audit) {
         this.repository = repository;
         this.reports = reports;
         this.access = access;
+        this.items = items;
         this.audit = audit;
     }
 
@@ -70,7 +78,7 @@ public class DashboardService {
 
     public Visible visible(AppUser user, long id, VersionChoice choice) {
         DashboardRow dashboard = repository.find(id).orElseThrow(DashboardService::notFound);
-        MemberRole role = access.require(user, dashboard.workspaceId(), MemberRole.VIEWER, "Dashboard");
+        MemberRole role = items.require(user, ItemType.DASHBOARD, id, dashboard.workspaceId(), MemberRole.VIEWER);
         boolean editor = WorkspaceAccess.canEdit(role);
         Long versionId = editor && choice != VersionChoice.PUBLISHED ? Long.valueOf(dashboard.latestVersionId())
                 : dashboard.publishedVersionId();
@@ -84,22 +92,40 @@ public class DashboardService {
     /** The dashboard with the report spec of every report tile, as the caller may see it (one request, no N+1). */
     public DashboardDetail detail(AppUser user, long id, VersionChoice choice) {
         Visible v = visible(user, id, choice);
-        Set<Long> reportIds = new LinkedHashSet<>();
-        v.version().layout().tiles().stream().filter(t -> t.type() == TileType.REPORT)
-                .forEach(t -> reportIds.add(t.reportId()));
-        List<TileReport> tileReports = new ArrayList<>();
-        for (long reportId : reportIds) {
-            tileReports.add(tileReport(user, reportId, v.reportVersions()));
-        }
+        List<TileReport> tileReports = tileReports(user, v);
         DashboardRow d = v.dashboard();
         return new DashboardDetail(d.id(), d.workspaceId(), v.role().name(), v.version(), d.latestVersionNo(),
                 d.publishedVersionNo(), tileReports, d.createdBy(), d.createdAt(), d.updatedBy(), d.updatedAt(),
                 d.publishedBy(), d.publishedAt(), d.key());
     }
 
-    private TileReport tileReport(AppUser user, long reportId, VersionChoice choice) {
+    /**
+     * The published dashboard as a viewer gets it, for a run on behalf of {@code user} (embeds): their data rights,
+     * but never drafts, whatever their own role.
+     */
+    public Visible publishedAsViewer(AppUser user, long id) {
+        Visible v = visible(user, id, VersionChoice.PUBLISHED);
+        if (!v.version().published()) {
+            throw notFound();
+        }
+        return new Visible(v.dashboard(), v.version(), MemberRole.VIEWER);
+    }
+
+    /** The spec of every report tile of a visible dashboard version, once per report. */
+    public List<TileReport> tileReports(AppUser user, Visible v) {
+        Set<Long> reportIds = new LinkedHashSet<>();
+        v.version().layout().tiles().stream().filter(t -> t.type() == TileType.REPORT)
+                .forEach(t -> reportIds.add(t.reportId()));
+        List<TileReport> tileReports = new ArrayList<>();
+        for (long reportId : reportIds) {
+            tileReports.add(tileReport(user, reportId, v.reportVersions(), v.dashboard().workspaceId()));
+        }
+        return tileReports;
+    }
+
+    private TileReport tileReport(AppUser user, long reportId, VersionChoice choice, long workspaceId) {
         try {
-            ReportService.Visible r = reports.visible(user, reportId, choice);
+            ReportService.Visible r = reports.visibleOnDashboard(user, reportId, choice, workspaceId);
             return new TileReport(reportId, true, null, r.version().name(), r.version().description(),
                     r.version().datasetId(), r.version().versionNo(), r.version().visual(), r.version().query());
         } catch (ApiException e) {
@@ -127,7 +153,7 @@ public class DashboardService {
     @Transactional
     public int save(AppUser user, long id, DashboardRequest request) {
         DashboardRow dashboard = repository.find(id).orElseThrow(DashboardService::notFound);
-        access.require(user, dashboard.workspaceId(), MemberRole.CONTRIBUTOR, "Dashboard");
+        items.require(user, ItemType.DASHBOARD, id, dashboard.workspaceId(), MemberRole.CONTRIBUTOR);
         repository.lock(id);
         Validated valid = validate(dashboard.workspaceId(), request, id);
         repository.addVersion(id, valid.name(), valid.description(), valid.layout(), valid.filters(),
@@ -159,14 +185,14 @@ public class DashboardService {
 
     public List<VersionSummary> versions(AppUser user, long id) {
         DashboardRow dashboard = repository.find(id).orElseThrow(DashboardService::notFound);
-        access.require(user, dashboard.workspaceId(), MemberRole.CONTRIBUTOR, "Dashboard");
+        items.require(user, ItemType.DASHBOARD, id, dashboard.workspaceId(), MemberRole.CONTRIBUTOR);
         return repository.versions(id);
     }
 
     @Transactional
     public int restore(AppUser user, long id, long versionId) {
         DashboardRow dashboard = repository.find(id).orElseThrow(DashboardService::notFound);
-        access.require(user, dashboard.workspaceId(), MemberRole.CONTRIBUTOR, "Dashboard");
+        items.require(user, ItemType.DASHBOARD, id, dashboard.workspaceId(), MemberRole.CONTRIBUTOR);
         repository.lock(id);
         VersionView old = repository.version(id, versionId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Version not found"));
@@ -228,7 +254,7 @@ public class DashboardService {
         if (repository.nameTaken(workspaceId, name, dashboardId)) {
             throw new ApiException(HttpStatus.CONFLICT, "A dashboard with that name already exists in the workspace");
         }
-        Layout layout = request.layout() == null ? new Layout(List.of()) : request.layout();
+        Layout layout = validatePages(request.layout());
         validateTiles(workspaceId, layout.tiles());
         List<DashboardFilter> filters = request.filters() == null ? List.of() : List.copyOf(request.filters());
         validateFilters(filters);
@@ -237,9 +263,38 @@ public class DashboardService {
         return new Validated(name, description, layout, filters);
     }
 
+    /**
+     * Checks the pages (1 to {@link #MAX_PAGES}; none means one empty page): unique ids of letters, digits, '-' and
+     * '_' (at most 60), names of 1 to {@link #MAX_PAGE_NAME} characters. Returns the layout with names trimmed.
+     */
+    static Layout validatePages(Layout requested) {
+        if (requested == null || requested.pages().isEmpty()) {
+            return Layout.ofTiles(List.of());
+        }
+        if (requested.pages().size() > MAX_PAGES) {
+            throw bad("A dashboard can have at most " + MAX_PAGES + " pages");
+        }
+        Set<String> ids = new HashSet<>();
+        List<Page> pages = new ArrayList<>();
+        for (Page p : requested.pages()) {
+            if (p == null || p.id() == null || !PAGE_ID.matcher(p.id()).matches()) {
+                throw bad("Every page needs an id of at most 60 letters, digits, '-' or '_'");
+            }
+            if (!ids.add(p.id())) {
+                throw bad("Two pages have the id '" + p.id() + "'");
+            }
+            String name = p.name() == null ? "" : p.name().trim();
+            if (name.isEmpty() || name.length() > MAX_PAGE_NAME) {
+                throw bad("Every page needs a name of at most " + MAX_PAGE_NAME + " characters");
+            }
+            pages.add(new Page(p.id(), name, p.tiles()));
+        }
+        return new Layout(pages);
+    }
+
     private void validateTiles(long workspaceId, List<Tile> tiles) {
         if (tiles.size() > MAX_TILES) {
-            throw bad("A dashboard can have at most " + MAX_TILES + " tiles");
+            throw bad("A dashboard can have at most " + MAX_TILES + " tiles (on all pages)");
         }
         Set<String> ids = new HashSet<>();
         List<Long> reportIds = new ArrayList<>();
@@ -248,7 +303,7 @@ public class DashboardService {
                 throw bad("Every tile needs an id of at most 60 characters");
             }
             if (!ids.add(t.id())) {
-                throw bad("Two tiles have the id '" + t.id() + "'");
+                throw bad("Two tiles have the id '" + t.id() + "' (tile ids are unique across pages)");
             }
             if (t.type() == null) {
                 throw bad("Tile '" + t.id() + "' needs a type (REPORT or TEXT)");
@@ -298,7 +353,7 @@ public class DashboardService {
     }
 
     /** Whether the filter has what its operator needs; one with no selection applies to nothing. */
-    static boolean active(DashboardFilter f) {
+    public static boolean active(DashboardFilter f) {
         boolean noValues = f.values() == null || f.values().isEmpty();
         return f.operator() == Operator.IS_NULL || f.operator() == Operator.IS_NOT_NULL || !noValues;
     }

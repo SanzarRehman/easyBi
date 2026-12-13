@@ -50,10 +50,10 @@ public final class SecuredQueryBuilder {
      */
     public static String relation(TableAccessPlan plan, SqlDialect dialect, String alias) {
         if (plan.virtual()) {
-            return "(\n" + plan.sourceSql() + "\n) as " + dialect.quote(alias == null ? "v" : alias);
+            return "(\n" + plan.sourceSql() + "\n)" + dialect.aliasAs(alias == null ? "v" : alias);
         }
         String table = dialect.table(plan.schema(), plan.table());
-        return alias == null || "v".equals(alias) ? table : table + " as " + dialect.quote(alias);
+        return alias == null || "v".equals(alias) ? table : table + dialect.aliasAs(alias);
     }
 
     /** The row restriction alone, for embedding in larger queries. Adds its parameters to {@code params}. */

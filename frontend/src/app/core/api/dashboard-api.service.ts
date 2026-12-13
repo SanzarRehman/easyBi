@@ -3,13 +3,12 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import {
   Dashboard,
-  DashboardFilter,
   DashboardListItem,
   DashboardRequest,
   DashboardRun,
+  DashboardRunRequest,
   DashboardVersion,
   IdResponse,
-  RunRequest,
   VersionNoResponse,
   VersionSelector,
   VersionSummary,
@@ -71,8 +70,8 @@ export class DashboardApi {
     return this.http.delete<void>(`/api/dashboards/${id}`, { context: writeContext(options) });
   }
 
-  /** Runs every report tile at once; `filters` replace the saved ones for this run. */
-  run(id: number, request: RunRequest<DashboardFilter> = {}): Observable<DashboardRun> {
+  /** Runs every report tile at once; `filters` replace the saved ones; cross-filters and drills are per tile. */
+  run(id: number, request: DashboardRunRequest = {}): Observable<DashboardRun> {
     return this.http.post<DashboardRun>(`/api/dashboards/${id}/run`, request, { context: readContext() });
   }
 }

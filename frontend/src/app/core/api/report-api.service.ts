@@ -2,14 +2,15 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import {
+  DrillThroughTarget,
   IdResponse,
-  QueryFilter,
   QueryResult,
   Report,
+  ReportDetailsRequest,
+  ReportRunRequest,
   ReportListItem,
   ReportRequest,
   ReportVersion,
-  RunRequest,
   VersionNoResponse,
   VersionSelector,
   VersionSummary,
@@ -78,7 +79,21 @@ export class ReportApi {
     return this.http.delete<void>(`/api/reports/${id}`, { context: writeContext(options) });
   }
 
-  run(id: number, request: RunRequest<QueryFilter> = {}): Observable<QueryResult> {
+  /** Reports a point of this report (or of its tile on `dashboardId`) can drill through to. */
+  drillThroughTargets(id: number, dashboardId: number | null = null, version: VersionSelector | null = null): Observable<DrillThroughTarget[]> {
+    return this.http.get<DrillThroughTarget[]>(`/api/reports/${id}/drillthrough-targets`, {
+      params: params({ dashboardId, version }),
+      context: readContext(),
+    });
+  }
+
+  /** Runs the report; `drill` (with the drilled period in `filters`) groups its date dimension by another grain. */
+  run(id: number, request: ReportRunRequest = {}): Observable<QueryResult> {
     return this.http.post<QueryResult>(`/api/reports/${id}/run`, request, { context: readContext() });
+  }
+
+  /** The rows behind a data point: every field the caller may see, at most 500 distinct rows. */
+  details(id: number, request: ReportDetailsRequest = {}): Observable<QueryResult> {
+    return this.http.post<QueryResult>(`/api/reports/${id}/details`, request, { context: readContext() });
   }
 }

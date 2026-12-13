@@ -42,12 +42,15 @@ import java.util.List;
  *   <li><b>having</b> (0..20, optional): conditions on aggregated values, AND-ed.</li>
  *   <li><b>topN</b> (optional): keep the top or bottom N groups, overall or per group, with an optional "Others"
  *       row.</li>
+ *   <li><b>totals</b> (optional): also compute the measures at coarser groupings (subtotals and grand totals of a
+ *       matrix or table), each by its own secured query; see {@link Totals}.</li>
  * </ul>
  * The backend README documents every option ("Query definitions").
  */
 public record QueryDefinition(Long datasetId, List<Dimension> dimensions, List<Measure> measures,
                               List<Filter> filters, List<Sort> sort, Integer limit,
-                              List<CalculatedField> calculatedFields, List<HavingFilter> having, TopN topN) {
+                              List<CalculatedField> calculatedFields, List<HavingFilter> having, TopN topN,
+                              Totals totals) {
 
     public QueryDefinition {
         dimensions = dimensions == null ? List.of() : List.copyOf(dimensions);
@@ -58,10 +61,17 @@ public record QueryDefinition(Long datasetId, List<Dimension> dimensions, List<M
         having = having == null ? List.of() : List.copyOf(having);
     }
 
+    /** A definition without totals. */
+    public QueryDefinition(Long datasetId, List<Dimension> dimensions, List<Measure> measures, List<Filter> filters,
+                           List<Sort> sort, Integer limit, List<CalculatedField> calculatedFields,
+                           List<HavingFilter> having, TopN topN) {
+        this(datasetId, dimensions, measures, filters, sort, limit, calculatedFields, having, topN, null);
+    }
+
     /** A definition without calculated fields, HAVING or top N (the original shape). */
     public QueryDefinition(Long datasetId, List<Dimension> dimensions, List<Measure> measures, List<Filter> filters,
                            List<Sort> sort, Integer limit) {
-        this(datasetId, dimensions, measures, filters, sort, limit, null, null, null);
+        this(datasetId, dimensions, measures, filters, sort, limit, null, null, null, null);
     }
 
     public enum TimeGrain { DAY, WEEK, MONTH, QUARTER, YEAR }
@@ -134,6 +144,20 @@ public record QueryDefinition(Long datasetId, List<Dimension> dimensions, List<M
         }
     }
 
+    /**
+     * Totals to compute besides the rows: each grouping lists dimensions of the query (by result column name, such
+     * as {@code order_date__month}, or by field name) and gets the measures aggregated by those dimensions only, so a
+     * matrix shows subtotals and grand totals that are right for any aggregation (averages, distinct counts, ratios,
+     * percent of total), never sums of the rows. An empty grouping is the grand total. Each grouping runs as its own
+     * query with the same filters and security; at most {@link Subtotals#MAX_GROUPINGS}.
+     */
+    public record Totals(List<List<String>> groupings) {
+        public Totals {
+            groupings = groupings == null ? List.of() : groupings.stream()
+                    .map(g -> g == null ? List.<String>of() : List.copyOf(g)).toList();
+        }
+    }
+
     /** {@code values} holds JSON scalars (strings, numbers, booleans); nulls and nested values are rejected. */
     public record Filter(String field, Operator operator, List<Object> values) {
         public Filter {
@@ -151,10 +175,88 @@ public record QueryDefinition(Long datasetId, List<Dimension> dimensions, List<M
         }
         List<Filter> all = new ArrayList<>(filters);
         all.addAll(extra);
-        return new QueryDefinition(datasetId, dimensions, measures, all, sort, limit, calculatedFields, having, topN);
+        return new QueryDefinition(datasetId, dimensions, measures, all, sort, limit, calculatedFields, having, topN,
+                totals);
+    }
+
+    /** The same query with other (or no) totals. */
+    public QueryDefinition withTotals(Totals newTotals) {
+        return new QueryDefinition(datasetId, dimensions, measures, filters, sort, limit, calculatedFields, having,
+                topN, newTotals);
+    }
+
+    /**
+     * The same query with the time grain of the date dimension on {@code field} replaced (drill down or up). Sort,
+     * modifier and top N references to the old result column ({@code field__month}) follow to the new one. Empty when
+     * no dimension groups {@code field} by a time grain.
+     */
+    public java.util.Optional<QueryDefinition> withTimeGrain(String field, TimeGrain grain) {
+        if (field == null || grain == null) {
+            return java.util.Optional.empty();
+        }
+        TimeGrain old = dimensions.stream().filter(d -> field.equals(d.field()) && d.timeGrain() != null)
+                .map(Dimension::timeGrain).findFirst().orElse(null);
+        if (old == null) {
+            return java.util.Optional.empty();
+        }
+        String from = field + "__" + old.name().toLowerCase(java.util.Locale.ROOT);
+        String to = field + "__" + grain.name().toLowerCase(java.util.Locale.ROOT);
+        java.util.function.UnaryOperator<String> rename = n -> from.equals(n) ? to : n;
+        List<Dimension> dims = dimensions.stream()
+                .map(d -> field.equals(d.field()) && d.timeGrain() == old ? new Dimension(field, grain) : d).toList();
+        List<Measure> ms = measures.stream().map(m -> m.modifier() == null ? m : new Measure(m.field(),
+                m.aggregation(), new Modifier(m.modifier().type(), rename.apply(m.modifier().along()),
+                        m.modifier().partitionBy().stream().map(rename).toList(), m.modifier().periods(),
+                        m.modifier().direction()))).toList();
+        List<Sort> sorts = sort.stream().map(s -> new Sort(rename.apply(s.field()), s.direction())).toList();
+        TopN top = topN == null || topN.partitionBy() == null ? topN : new TopN(topN.field(), topN.aggregation(),
+                topN.n(), topN.direction(), topN.partitionBy().stream().map(rename).toList(), topN.others());
+        Totals renamed = totals == null ? null : new Totals(totals.groupings().stream()
+                .map(g -> g.stream().map(rename).toList()).toList());
+        return java.util.Optional.of(new QueryDefinition(datasetId, dims, ms, filters, sorts, limit,
+                calculatedFields, having, top, renamed));
+    }
+
+    /** The same query returning at most {@code rows} rows. */
+    public QueryDefinition withLimit(Integer rows) {
+        return new QueryDefinition(datasetId, dimensions, measures, filters, sort, rows, calculatedFields, having, topN,
+                totals);
+    }
+
+    /**
+     * The same query with the dimension on {@code field} (one without a time grain) grouped by {@code toField}
+     * instead (a hierarchy drill). Sort, modifier, top N and totals references to {@code field} follow. Empty when no
+     * dimension groups {@code field} without a grain, or when {@code toField} is already another dimension.
+     */
+    public java.util.Optional<QueryDefinition> withDimensionField(String field, String toField) {
+        if (field == null || toField == null
+                || dimensions.stream().noneMatch(d -> field.equals(d.field()) && d.timeGrain() == null)) {
+            return java.util.Optional.empty();
+        }
+        if (field.equals(toField)) {
+            return java.util.Optional.of(this);
+        }
+        if (dimensions.stream().anyMatch(d -> toField.equals(d.field()))) {
+            return java.util.Optional.empty();
+        }
+        java.util.function.UnaryOperator<String> rename = n -> field.equals(n) ? toField : n;
+        List<Dimension> dims = dimensions.stream()
+                .map(d -> field.equals(d.field()) && d.timeGrain() == null ? new Dimension(toField, null) : d).toList();
+        List<Measure> ms = measures.stream().map(m -> m.modifier() == null ? m : new Measure(m.field(),
+                m.aggregation(), new Modifier(m.modifier().type(), rename.apply(m.modifier().along()),
+                        m.modifier().partitionBy().stream().map(rename).toList(), m.modifier().periods(),
+                        m.modifier().direction()))).toList();
+        List<Sort> sorts = sort.stream().map(s -> new Sort(rename.apply(s.field()), s.direction())).toList();
+        TopN top = topN == null ? null : new TopN(topN.field(), topN.aggregation(), topN.n(), topN.direction(),
+                topN.partitionBy().stream().map(rename).toList(), topN.others());
+        Totals renamed = totals == null ? null : new Totals(totals.groupings().stream()
+                .map(g -> g.stream().map(rename).toList()).toList());
+        return java.util.Optional.of(new QueryDefinition(datasetId, dims, ms, filters, sorts, limit,
+                calculatedFields, having, top, renamed));
     }
 
     public QueryDefinition withDatasetId(Long id) {
-        return new QueryDefinition(id, dimensions, measures, filters, sort, limit, calculatedFields, having, topN);
+        return new QueryDefinition(id, dimensions, measures, filters, sort, limit, calculatedFields, having, topN,
+                totals);
     }
 }

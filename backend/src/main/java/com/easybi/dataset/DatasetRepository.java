@@ -9,6 +9,7 @@ import com.easybi.dataset.DatasetModel.DatasetField;
 import com.easybi.dataset.DatasetModel.DatasetTable;
 import com.easybi.dataset.DatasetModel.FieldFormat;
 import com.easybi.dataset.DatasetModel.FieldRole;
+import com.easybi.dataset.DatasetModel.Hierarchy;
 import com.easybi.dataset.DatasetModel.JoinColumn;
 import com.easybi.dataset.DatasetModel.JoinType;
 import com.easybi.dataset.DatasetModel.RangeCondition;
@@ -34,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class DatasetRepository {
 
     private static final TypeReference<List<RangeCondition>> RANGES = new TypeReference<>() { };
+    private static final TypeReference<List<Hierarchy>> HIERARCHIES = new TypeReference<>() { };
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -45,9 +47,11 @@ public class DatasetRepository {
 
     public long insert(long workspaceId, String name, String description, Resolved resolved, long userId) {
         long id = jdbc.sql("""
-                        insert into bi_dataset (workspace_id, name, description, base_table_id, created_by, updated_by)
-                        values (?, ?, ?, ?, ?, ?) returning id""")
-                .params(workspaceId, name, description, resolved.tables().getFirst().tableId(), userId, userId)
+                        insert into bi_dataset (workspace_id, name, description, base_table_id, created_by, updated_by,
+                                                hierarchies)
+                        values (?, ?, ?, ?, ?, ?, cast(? as jsonb)) returning id""")
+                .params(workspaceId, name, description, resolved.tables().getFirst().tableId(), userId, userId,
+                        json.writeValueAsString(resolved.hierarchies()))
                 .query(Long.class).single();
         writeParts(id, resolved);
         return id;
@@ -56,9 +60,10 @@ public class DatasetRepository {
     public void replace(long id, String name, String description, Resolved resolved, long userId) {
         jdbc.sql("""
                         update bi_dataset set name = ?, description = ?, base_table_id = ?, updated_by = ?,
-                               updated_at = now(), revision = revision + 1
+                               updated_at = now(), revision = revision + 1, hierarchies = cast(? as jsonb)
                         where id = ?""")
-                .params(name, description, resolved.tables().getFirst().tableId(), userId, id).update();
+                .params(name, description, resolved.tables().getFirst().tableId(), userId,
+                        json.writeValueAsString(resolved.hierarchies()), id).update();
         jdbc.sql("delete from bi_dataset_calculated_field where dataset_id = ?").param(id).update();
         jdbc.sql("delete from bi_dataset_field where dataset_id = ?").param(id).update();
         jdbc.sql("delete from bi_dataset_table where dataset_id = ?").param(id).update();
@@ -120,7 +125,7 @@ public class DatasetRepository {
         Optional<Header> header = jdbc.sql("""
                         select d.id, d.workspace_id, d.name, d.description, d.status, d.revision, cu.username as created_by,
                                d.created_at, uu.username as updated_by, d.updated_at, pu.username as published_by,
-                               d.published_at
+                               d.published_at, d.hierarchies::text as hierarchies
                         from bi_dataset d
                         join app_user cu on cu.id = d.created_by
                         join app_user uu on uu.id = d.updated_by
@@ -131,11 +136,12 @@ public class DatasetRepository {
                         rs.getString("description"), Status.valueOf(rs.getString("status")), rs.getInt("revision"),
                         rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class),
                         rs.getString("updated_by"), rs.getObject("updated_at", OffsetDateTime.class),
-                        rs.getString("published_by"), rs.getObject("published_at", OffsetDateTime.class)))
+                        rs.getString("published_by"), rs.getObject("published_at", OffsetDateTime.class),
+                        json.readValue(rs.getString("hierarchies"), HIERARCHIES)))
                 .optional();
         return header.map(h -> new Dataset(h.id(), h.workspaceId(), h.name(), h.description(), h.status(),
                 h.revision(), tables(id), fields(id), h.createdBy(), h.createdAt(), h.updatedBy(), h.updatedAt(),
-                h.publishedBy(), h.publishedAt(), calculatedFields(id)));
+                h.publishedBy(), h.publishedAt(), calculatedFields(id), h.hierarchies()));
     }
 
     private List<DatasetTable> tables(long id) {
@@ -268,6 +274,6 @@ public class DatasetRepository {
 
     private record Header(long id, long workspaceId, String name, String description, Status status, int revision,
                           String createdBy, OffsetDateTime createdAt, String updatedBy, OffsetDateTime updatedAt,
-                          String publishedBy, OffsetDateTime publishedAt) {
+                          String publishedBy, OffsetDateTime publishedAt, List<Hierarchy> hierarchies) {
     }
 }

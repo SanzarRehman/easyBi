@@ -27,6 +27,10 @@
               </select>
             </span>
             <span class="eb-spacer"></span>
+            <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" data-test="home-build-dashboard" [disabled]="space() === null" (click)="buildDashboard()"
+              title="Plan a whole dashboard from what you typed">
+              <eb-icon name="dashboard" [size]="14" /> Build a dashboard
+            </button>
             <span class="enter-hint">Enter to send</span>
             <button type="submit" class="send" [disabled]="!question().trim() || space() === null" aria-label="Ask">
               <eb-icon name="arrow-up" [size]="18" [stroke]="2.2" />
@@ -67,6 +71,7 @@
   </section>
 
   <div class="eb-page body">
+    <eb-setup-callout />
     @if (home.error()) {
       <eb-error-state [error]="home.error()" title="Could not load your home page" (retry)="home.reload()" />
     } @else if (home.isLoading() && !view()) {

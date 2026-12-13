@@ -262,11 +262,7 @@ export class ConversationPageComponent {
   }
 
   save(turn: AskTurn): void {
-    void this.actions.saveAsReport(turn);
-  }
-
-  createDataset(turn: AskTurn): void {
-    void this.actions.createDataset(turn);
+    void this.actions.save(turn);
   }
 
   retry(turn: AskTurn): void {

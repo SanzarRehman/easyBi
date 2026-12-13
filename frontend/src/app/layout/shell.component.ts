@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, afterNextRender, inject } from '@angular/core';
+import { DashboardBuildTracker } from '@features/dashboards/ai/build-tracker.service';
 import { RouterOutlet } from '@angular/router';
 import { AiPanelHostComponent } from './ai-panel-host.component';
 import { WhatsNewService } from './help/whats-new.service';
@@ -105,6 +106,8 @@ import { TopbarComponent } from './topbar.component';
 export class ShellComponent {
   protected readonly nav = inject(ShellNav);
   private readonly whatsNew = inject(WhatsNewService);
+  /** Started here so AI dashboard builds are followed on every page (and their end announced). */
+  private readonly builds = inject(DashboardBuildTracker);
 
   constructor() {
     afterNextRender(() => void this.whatsNew.showOnce());

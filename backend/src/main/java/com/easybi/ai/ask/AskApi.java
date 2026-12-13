@@ -87,4 +87,26 @@ public final class AskApi {
             return new Clarification(newId, question, options, paths);
         }
     }
+
+    /**
+     * Saves an Ask answer in one step: the report, and first its proposed dataset when the answer has one.
+     * Exactly one of {@code datasetId} (an existing dataset) and {@code proposedDataset} is set.
+     * {@code datasetName} replaces the proposal's name (blank: keep it). {@code conversationId} names the
+     * conversation the answer came from: a proposal with the same join tree and fields that was already saved from
+     * it (by the same user) is reused instead of created again. {@code query.datasetId} is ignored.
+     */
+    public record SaveRequest(Long workspaceId, Long datasetId, DatasetRequest proposedDataset, String datasetName,
+                              Long conversationId, String reportName, String description, VisualSpec visual,
+                              QueryDefinition query, String note) {
+    }
+
+    /**
+     * EXISTING: the answer's dataset; CREATED: the proposal was saved; REUSED: an earlier save of it was used;
+     * EXTENDED: the proposal was merged into an earlier save of the same dashboard build.
+     */
+    public enum DatasetOutcome { EXISTING, CREATED, REUSED, EXTENDED }
+
+    public record SaveResponse(long reportId, String reportName, long datasetId, String datasetName,
+                               DatasetOutcome dataset) {
+    }
 }

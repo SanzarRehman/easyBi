@@ -98,7 +98,7 @@ import tools.jackson.databind.node.ObjectNode;
 @Service
 public class AskService {
 
-    static final int MAX_QUESTION = 1000;
+    public static final int MAX_QUESTION = 1000;
     static final int MAX_FIELDS_PER_DATASET = 150;
     static final int MAX_DATASETS_SCANNED = 100;
     private static final Pattern OPTION_KEY = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,39}");
@@ -181,7 +181,7 @@ public class AskService {
      */
     public AskResponse ask(AppUser user, AskRequest request, List<PriorTurn> history, List<JoinChoice> choices) {
         ai.admit(user, Feature.ASK);
-        return answer(user, request, history, choices == null ? List.of() : choices, agentSettings, true);
+        return answer(user, request, history, choices == null ? List.of() : choices, agentSettings, true, List.of());
     }
 
     /**
@@ -202,9 +202,20 @@ public class AskService {
      * harness leaves them out unless asked, since an example made from a gold question would answer itself.
      */
     public AskResponse askInBackground(AppUser user, AskRequest request, Boolean useAgent, boolean useExamples) {
+        return askInBackground(user, request, useAgent, useExamples, List.of());
+    }
+
+    /**
+     * As above, for a question that belongs with others (a chart of a dashboard build): the {@code shared} datasets
+     * are offered first, and the model is told to use them when they can answer and, when it proposes a dataset, to
+     * start from their base table, so the proposal can be merged into them.
+     */
+    public AskResponse askInBackground(AppUser user, AskRequest request, Boolean useAgent, boolean useExamples,
+                                       List<Long> shared) {
         ai.requireEnabled(Feature.ASK);
         return answer(user, request, List.of(), List.of(),
-                useAgent == null ? agentSettings : agentSettings.withEnabled(useAgent), useExamples);
+                useAgent == null ? agentSettings : agentSettings.withEnabled(useAgent), useExamples,
+                shared == null ? List.of() : shared);
     }
 
     /** Whether the agent proposes datasets (as configured): what an eval run records as its prompt version. */
@@ -229,8 +240,19 @@ public class AskService {
         return retriever.shortlist(QuestionWords.of(question), max, hints.tableIds(), nearest);
     }
 
+    /**
+     * The datasets of the workspace the caller may read that Ask would offer for {@code text}, best first (word,
+     * glossary and embedding ranking): what the dashboard planner names as context.
+     */
+    public List<Dataset> matchingDatasets(AppUser user, long workspaceId, String text) {
+        AskHints hints = glossary.forQuestion(text);
+        return rankDatasets(user, workspaceId, QuestionWords.of(text), hints.datasetIds(),
+                embeddings.embedQuestion(user.username(), text));
+    }
+
     private AskResponse answer(AppUser user, AskRequest request, List<PriorTurn> history,
-                               List<JoinChoice> choices, AgentProperties agentLimits, boolean useExamples) {
+                               List<JoinChoice> choices, AgentProperties agentLimits, boolean useExamples,
+                               List<Long> shared) {
         if (request == null || request.workspaceId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the workspace to ask in (workspaceId)");
         }
@@ -252,8 +274,9 @@ public class AskService {
                 question));
         List<Map<String, Object>> verified = useExamples && examples != null
                 ? examples.forQuestion(user, workspaceId, question, questionVector) : List.of();
+        List<Dataset> sharedDatasets = readableIn(user, workspaceId, shared);
         String context = context(turns) + AskPrompts.glossary(hints.promptData(), json)
-                + AskPrompts.examples(verified, json) + choices(choices);
+                + AskPrompts.examples(verified, json) + choices(choices) + AskPrompts.shared(sharedDatasets);
 
         if (request.datasetId() != null) {
             Dataset dataset = datasets.readable(user, request.datasetId()).dataset();
@@ -269,8 +292,8 @@ public class AskService {
         }
 
         Optional<QuestionVector> vector = questionVector.get();
-        List<Dataset> candidates = withEarlierDatasets(user, workspaceId, turns,
-                rankDatasets(user, workspaceId, words, hints.datasetIds(), vector));
+        List<Dataset> candidates = withFirst(sharedDatasets, withEarlierDatasets(user, workspaceId, turns,
+                rankDatasets(user, workspaceId, words, hints.datasetIds(), vector)));
         if (!candidates.isEmpty()) {
             Outcome<Draft> outcome = askDatasets(user, question, context, candidates, plans);
             if (outcome.value().dataset() != null) {
@@ -283,7 +306,8 @@ public class AskService {
                     : "None of the datasets you can use in this workspace can answer this question");
         }
         if (agentLimits.enabled()) {
-            return explore(user, workspaceId, question, context, plans, choices, agentLimits, run);
+            return explore(user, workspaceId, question, context, plans, choices, agentLimits, run,
+                    new MetricCheck.Gate(MetricCheck.metrics(hints.terms())));
         }
         List<Long> nearest = vector.map(q -> embeddings.nearestTables(q, embeddings.retrieval().vectorPool()))
                 .orElse(List.of());
@@ -310,10 +334,12 @@ public class AskService {
 
     /** The agent explores the catalog with tools and proposes a dataset; its answer is checked like any other. */
     private AskResponse explore(AppUser user, long workspaceId, String question, String context, Plans plans,
-                                List<JoinChoice> choices, AgentProperties limits, boolean run) {
+                                List<JoinChoice> choices, AgentProperties limits, boolean run,
+                                MetricCheck.Gate metrics) {
         LocalDate today = LocalDate.now(clock);
         AgentSession session = new AgentSession(user, workspaceId, limits, today, catalog, planner);
-        session.interpreter(answer -> pathDraft(user, workspaceId, answer, session.infos(), plans, choices, today));
+        session.interpreter(answer -> pathDraft(user, workspaceId, answer, session.infos(), plans, choices, today,
+                metrics));
         AskAgent.Result result = agent.run(session, context, question);
         return respond(user, new Outcome<>(result.draft(), result.repairs()), run, result.trace());
     }
@@ -377,6 +403,36 @@ public class AskService {
             }
             merged.putIfAbsent(d.id(), d);
         }
+        return List.copyOf(merged.values());
+    }
+
+    /** The datasets of {@code ids} the caller may read in the workspace, in that order. */
+    private List<Dataset> readableIn(AppUser user, long workspaceId, List<Long> ids) {
+        List<Dataset> result = new ArrayList<>();
+        for (Long id : ids) {
+            if (id == null || result.stream().anyMatch(d -> d.id() == id)) {
+                continue;
+            }
+            try {
+                Dataset d = datasets.readable(user, id).dataset();
+                if (d.workspaceId() == workspaceId) {
+                    result.add(d);
+                }
+            } catch (ApiException e) {
+                // no longer readable: not offered
+            }
+        }
+        return result;
+    }
+
+    /** {@code first}, then the other candidates (one more than the usual limit at most per shared dataset). */
+    static List<Dataset> withFirst(List<Dataset> first, List<Dataset> candidates) {
+        if (first.isEmpty()) {
+            return candidates;
+        }
+        Map<Long, Dataset> merged = new LinkedHashMap<>();
+        first.forEach(d -> merged.put(d.id(), d));
+        candidates.forEach(d -> merged.putIfAbsent(d.id(), d));
         return List.copyOf(merged.values());
     }
 
@@ -530,15 +586,30 @@ public class AskService {
                     + "question; try other words, or build a dataset by hand");
         }
         List<Candidate> chosen = pool;
+        Set<Long> metricTables = new HashSet<>();
+        MetricCheck.metrics(hints.terms()).forEach(m -> metricTables.add(m.tableId()));
         if (pool.size() > settings.maxCandidateTables()) {
             chosen = selection.choose(user.username(), context, question, pool, settings.maxChosenTables());
             if (chosen.isEmpty()) {
                 return proposeWithForeignKeys(user, workspaceId, question, context, words, hints, plans,
-                        pool.subList(0, settings.maxCandidateTables()), "The AI assistant's choice of tables "
-                                + "could not be read, so the best matches by search were used");
+                        withTables(pool.subList(0, settings.maxCandidateTables()), pool, metricTables),
+                        "The AI assistant's choice of tables could not be read, so the best matches by search "
+                                + "were used");
             }
+            chosen = withTables(chosen, pool, metricTables);
         }
         return proposeWithPaths(user, workspaceId, question, context, words, hints, plans, chosen, choices);
+    }
+
+    /** {@code chosen} plus the tables of {@code pool} in {@code tables} it lacks (a metric's table is always offered). */
+    static List<Candidate> withTables(List<Candidate> chosen, List<Candidate> pool, Set<Long> tables) {
+        List<Candidate> out = new ArrayList<>(chosen);
+        for (Candidate c : pool) {
+            if (tables.contains(c.id()) && out.stream().noneMatch(o -> o.id() == c.id())) {
+                out.add(c);
+            }
+        }
+        return out;
     }
 
     /** Step two: the model names tables and fields; the join tree follows verified relationships. */
@@ -561,8 +632,9 @@ public class AskService {
                 AskPrompts.PATH_PROPOSAL_SCHEMA, Map.of("candidateTables", infos.keySet().stream().toList(),
                 "joins", "verifiedPaths"), settings.repairRounds(),
                 "The AI assistant could not propose a valid dataset and query");
+        MetricCheck.Gate metrics = new MetricCheck.Gate(MetricCheck.metrics(hints.terms()));
         return RepairLoop.run(ai, request,
-                answer -> pathDraft(user, workspaceId, answer, infos, plans, choices, today));
+                answer -> pathDraft(user, workspaceId, answer, infos, plans, choices, today, metrics));
     }
 
     /**
@@ -571,7 +643,7 @@ public class AskService {
      * the proposed dataset with the caller's security. Used by the single-pass proposal and by the agent.
      */
     private Draft pathDraft(AppUser user, long workspaceId, JsonNode answer, Map<Long, TableInfo> infos, Plans plans,
-                    List<JoinChoice> choices, LocalDate today) {
+                    List<JoinChoice> choices, LocalDate today, MetricCheck.Gate metrics) {
         JsonNode node = answer.path("dataset");
         if (!node.isObject()) {
             throw new Invalid("\"dataset\" must be an object with name, tables and fields");
@@ -605,7 +677,8 @@ public class AskService {
         plan.tables().forEach(t -> byAlias.put(t.alias(), t.tableId()));
         DatasetRequest requestedDataset = withFields(node, workspaceId, plan.tables(), byAlias, plans, answer);
         Resolved resolved = resolver.resolve(requestedDataset);
-        return proposed(user, workspaceId, answer, requestedDataset, resolved, plans, today, plan.warnings());
+        return proposed(user, workspaceId, answer, requestedDataset, resolved, plans, today, plan.warnings(),
+                metrics);
     }
 
     private String tableName(Map<Long, TableInfo> infos, long id) {
@@ -615,7 +688,8 @@ public class AskService {
 
     /** The draft of a proposed dataset once the resolver accepted it: the query compiled against it. */
     private Draft proposed(AppUser user, long workspaceId, JsonNode answer, DatasetRequest requested,
-                           Resolved resolved, Plans plans, LocalDate today, List<String> notes) {
+                           Resolved resolved, Plans plans, LocalDate today, List<String> notes,
+                           MetricCheck.Gate metrics) {
         DatasetRequest proposal = withResolvedNames(requested, resolved);
         Dataset dataset = new Dataset(0, workspaceId, proposal.name(), proposal.description(), Status.DRAFT, 0,
                 resolved.tables(), resolved.fields(), user.username(), OffsetDateTime.now(clock),
@@ -626,6 +700,7 @@ public class AskService {
         warnings.addAll(resolved.warnings());
         warnings.add("This draft uses a proposed dataset; save the dataset to run and save the report");
         Draft draft = draft(answer, null, proposal, query, compiled);
+        warnings.addAll(metrics.check(proposal, query));
         warnings.addAll(draft.warnings());
         return new Draft(null, proposal, query, draft.visual(), draft.title(), draft.explanation(),
                 draft.assumptions(), warnings);
@@ -652,11 +727,12 @@ public class AskService {
                 AskPrompts.proposalSystem(today), message, "report_draft_with_dataset", AskPrompts.PROPOSAL_SCHEMA,
                 Map.of("candidateTables", infos.keySet().stream().toList()), settings.repairRounds(),
                 "The AI assistant could not propose a valid dataset and query");
+        MetricCheck.Gate metrics = new MetricCheck.Gate(MetricCheck.metrics(hints.terms()));
         return RepairLoop.run(ai, request, answer -> {
             DatasetRequest requested = proposal(answer.path("dataset"), workspaceId, infos, plans, answer);
             Resolved resolved = resolver.resolve(requested);
             checkJoins(resolved);
-            return proposed(user, workspaceId, answer, requested, resolved, plans, today, List.of(note));
+            return proposed(user, workspaceId, answer, requested, resolved, plans, today, List.of(note), metrics);
         });
     }
 
@@ -863,6 +939,12 @@ public class AskService {
         }
         ObjectNode query = (ObjectNode) node.deepCopy();
         query.remove("datasetId");
+        // Models often send one sort (or filter, ...) as an object where a list belongs: read it as a list of one.
+        for (String list : List.of("dimensions", "measures", "filters", "sort", "calculatedFields", "having")) {
+            if (query.path(list) instanceof ObjectNode one) {
+                query.putArray(list).add(one);
+            }
+        }
         for (JsonNode d : query.path("dimensions")) {
             if (d instanceof ObjectNode o && blankOrNone(o.path("timeGrain"))) {
                 o.remove("timeGrain");

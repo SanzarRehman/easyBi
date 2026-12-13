@@ -1,0 +1,142 @@
+<div class="eb-page mail-page">
+  <eb-page-header title="Email settings" subtitle="The email server subscriptions and alert emails are sent through. Settings saved here override the server's environment and apply at once." />
+
+  <div class="eb-banner" role="note">
+    <eb-icon name="info" />
+    <div class="eb-banner__body">
+      A field left blank uses the server's environment (the EASYBI_MAIL_* settings).
+      <span class="eb-badge eb-badge--accent">App</span> marks a value saved here, <span class="eb-badge">Env</span> one from the environment.
+      The password is never shown again after it is saved. Email is off while no host is set.
+    </div>
+  </div>
+
+  @if (view.error()) {
+    <eb-error-state [error]="view.error()" title="Could not load the email settings" (retry)="view.reload()" />
+  } @else if (!view.value()) {
+    <eb-skeleton [rows]="6" />
+  } @else {
+    @let v = view.value()!;
+    <section class="eb-card" aria-labelledby="mail-heading" data-test="mail-settings">
+      <div class="eb-card__header">
+        <eb-icon name="mail" />
+        <h2 id="mail-heading">SMTP server</h2>
+        @if (v.effective.enabled) {
+          <span class="eb-badge eb-badge--success" data-test="mail-state"><eb-icon name="check-circle" [size]="11" /> On · {{ v.effective.host }}:{{ v.effective.port }}</span>
+        } @else {
+          <span class="eb-badge" data-test="mail-state">Off: no host</span>
+        }
+        <span class="spacer"></span>
+        @if (v.savedInUi) {
+          <span class="eb-badge eb-badge--accent">Saved in app @if (v.updatedAt) { · {{ v.updatedAt | ebAgo }} } @if (v.updatedBy) { by {{ v.updatedBy }} }</span>
+        } @else {
+          <span class="eb-badge">Environment only</span>
+        }
+      </div>
+      <form class="eb-card__body eb-stack" [formGroup]="form" (ngSubmit)="save()" novalidate>
+        <div class="grid">
+          <div class="eb-field">
+            <label for="mail-host">Host <span class="eb-badge src">{{ source(v, 'host') }}</span></label>
+            <input id="mail-host" class="eb-input" formControlName="host" autocomplete="off" spellcheck="false" [placeholder]="'Environment: ' + environment(v, 'host')" data-test="mail-host" />
+          </div>
+          <div class="eb-field">
+            <label for="mail-port">Port <span class="eb-badge src">{{ source(v, 'port') }}</span></label>
+            <input id="mail-port" class="eb-input" formControlName="port" inputmode="numeric" [placeholder]="'Environment: ' + environment(v, 'port')" />
+          </div>
+          <div class="eb-field">
+            <label for="mail-tls">Encryption <span class="eb-badge src">{{ source(v, 'tls') }}</span></label>
+            <select id="mail-tls" class="eb-select" formControlName="tls">
+              <option value="">Environment ({{ environment(v, 'tls') }})</option>
+              @for (t of tlsModes; track t) {
+                <option [value]="t">{{ tlsLabels[t] }}</option>
+              }
+            </select>
+          </div>
+          <div class="eb-field">
+            <label for="mail-from">From address <span class="eb-badge src">{{ source(v, 'from') }}</span></label>
+            <input id="mail-from" class="eb-input" type="email" formControlName="from" autocomplete="off" [placeholder]="'Environment: ' + environment(v, 'from')" />
+          </div>
+          <div class="eb-field">
+            <label for="mail-username">Username <span class="eb-badge src">{{ source(v, 'username') }}</span></label>
+            <input id="mail-username" class="eb-input" formControlName="username" autocomplete="off" spellcheck="false" [placeholder]="'Environment: ' + environment(v, 'username')" />
+          </div>
+          <div class="eb-field" data-test="mail-password">
+            <span class="eb-field__label">Password</span>
+            @if (replacingPassword()) {
+              <input class="eb-input" type="password" [formControl]="password" autocomplete="new-password" placeholder="Type the new password" aria-label="New SMTP password" data-test="password-input" />
+            } @else {
+              <div class="pw-row">
+                @switch (passwordAction()) {
+                  @case ('CLEAR') {
+                    <span class="eb-subtle">No password will be used</span>
+                  }
+                  @case ('ENVIRONMENT') {
+                    <span class="eb-subtle">{{ v.password.environmentPasswordSet ? "The environment's password will be used" : 'The environment has no password' }}</span>
+                  }
+                  @default {
+                    @if (v.password.passwordSet) {
+                      <span><eb-icon name="lock" [size]="14" /> Set · {{ v.password.source === 'UI' ? 'saved in the app' : 'from the environment' }}</span>
+                    } @else {
+                      <span class="eb-subtle">{{ v.password.source === 'NONE' ? 'Removed in the app' : 'Not set' }}</span>
+                    }
+                  }
+                }
+              </div>
+            }
+            <div class="pw-row">
+              @if (!replacingPassword()) {
+                <button type="button" class="eb-btn eb-btn--sm" (click)="replacingPassword.set(true)" [disabled]="!v.secretKeyConfigured" data-test="password-replace">{{ v.password.passwordSet ? 'Replace' : 'Set password' }}</button>
+              }
+              @if (passwordAction() === 'KEEP' && !replacingPassword()) {
+                @if (v.password.passwordSet) {
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--danger-ghost" (click)="setPasswordAction('CLEAR')" data-test="password-clear">Remove</button>
+                }
+                @if (v.password.source !== 'ENVIRONMENT') {
+                  <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="setPasswordAction('ENVIRONMENT')">Use environment password</button>
+                }
+              } @else {
+                <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost" (click)="setPasswordAction('KEEP')">Undo</button>
+              }
+            </div>
+            @if (!v.secretKeyConfigured) {
+              <span class="eb-field__hint">The server has no EASYBI_SECRET_KEY, so a password cannot be saved here; set EASYBI_MAIL_PASSWORD instead.</span>
+            } @else {
+              <span class="eb-field__hint">Changing the host or port needs the password typed again.</span>
+            }
+          </div>
+        </div>
+
+        @if (error()) {
+          <p class="eb-banner eb-banner--danger" role="alert" data-test="mail-error">{{ error() }}</p>
+        }
+        @if (testResult(); as t) {
+          <p class="eb-banner" [class.eb-banner--danger]="!t.ok" role="status" data-test="test-result">
+            <eb-icon [name]="t.ok ? 'check-circle' : 'x-circle'" />
+            {{ t.ok ? 'Test email sent to ' + t.to + ' in ' + t.millis + ' ms.' : t.message }}
+          </p>
+        }
+
+        <div class="actions">
+          <button type="submit" class="eb-btn eb-btn--primary" [disabled]="saving()" data-test="mail-save">
+            @if (saving()) {
+              <eb-spinner [size]="12" />
+            }
+            Save
+          </button>
+          <button type="button" class="eb-btn" (click)="test()" [disabled]="testing() || !v.effective.enabled" [title]="v.effective.enabled ? 'Sends one email to your own address' : 'Set a host first'" data-test="mail-test">
+            @if (testing()) {
+              <eb-spinner [size]="12" />
+            } @else {
+              <eb-icon name="mail" [size]="14" />
+            }
+            Send test email
+          </button>
+          <span class="spacer"></span>
+          @if (v.savedInUi) {
+            <button type="button" class="eb-btn eb-btn--ghost" (click)="reset()" data-test="mail-reset">Reset to environment</button>
+          }
+        </div>
+        <p class="eb-field__hint">The test email goes to your own address (from your user record or the identity provider). Emails go out from {{ v.effective.from }}.</p>
+      </form>
+    </section>
+  }
+</div>

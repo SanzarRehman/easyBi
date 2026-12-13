@@ -195,9 +195,24 @@ public class ReportRepository {
         return jdbc.sql("""
                         select distinct d.name from bi_dashboard d
                         join bi_dashboard_version v on v.id in (d.latest_version_id, d.published_version_id)
-                        where v.layout -> 'tiles' @> cast(? as jsonb)
+                        where exists (select 1 from bi_layout_tiles(v.layout) t where t @> cast(? as jsonb))
                         order by d.name""")
-                .param("[{\"reportId\": " + reportId + "}]").query(String.class).list();
+                .param("{\"reportId\": " + reportId + "}").query(String.class).list();
+    }
+
+    /**
+     * Reports of the workspace (other than {@code exceptId}) whose latest or published version is marked as a
+     * drill-through target ({@code visual.options.drillThrough}); whether the caller may open them is checked later.
+     */
+    public List<Long> drillThroughCandidates(long workspaceId, long exceptId) {
+        return jdbc.sql("""
+                        select r.id from bi_report r
+                        where r.workspace_id = ? and r.id <> ?
+                          and exists (select 1 from bi_report_version v
+                                      where v.id in (r.latest_version_id, r.published_version_id)
+                                        and v.visual -> 'options' -> 'drillThrough' is not null)
+                        order by lower(r.name), r.id""")
+                .params(workspaceId, exceptId).query(Long.class).list();
     }
 
     public void delete(long id) {

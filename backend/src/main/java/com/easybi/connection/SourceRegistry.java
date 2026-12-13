@@ -14,7 +14,6 @@ import com.easybi.connector.PostgresConnector;
 import com.easybi.connector.TestResult;
 import com.easybi.connector.dialect.PostgresDialect;
 import com.easybi.connector.dialect.SqlDialect;
-import com.easybi.connector.dialect.SqlServerDialect;
 import com.easybi.dataset.DatasetModel.Dataset;
 import com.easybi.datastore.ManagedStore;
 import com.easybi.source.SourceProperties;
@@ -136,9 +135,10 @@ public class SourceRegistry implements DisposableBean {
             boolean autoCommit = c.getAutoCommit();
             c.setAutoCommit(false);
             try {
-                if (!(handle.dialect() instanceof SqlServerDialect)) {
+                String readOnly = handle.dialect().readOnlyTransaction();
+                if (readOnly != null) {
                     try (Statement s = c.createStatement()) {
-                        s.execute("set transaction read only");
+                        s.execute(readOnly);
                     }
                 }
                 return work.run(c, handle.dialect());

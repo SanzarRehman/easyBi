@@ -69,6 +69,24 @@ public interface SqlDialect {
         return "avg(" + expression + ")";
     }
 
+    /**
+     * A table alias after a FROM or JOIN item: {@code  as "x"}. Oracle has no AS before a table alias, so the
+     * compiler never writes one itself.
+     */
+    default String aliasAs(String alias) {
+        return " as " + quote(alias);
+    }
+
+    /** Caps a complete {@code select ...} statement at a fixed number of rows (copies, column probes). */
+    default String limitRows(String select, long rows) {
+        return select + " limit " + rows;
+    }
+
+    /** The statement that makes the current transaction read-only, or null when the engine has none. */
+    default String readOnlyTransaction() {
+        return "set transaction read only";
+    }
+
     /** Caps a complete {@code select ...} statement at {@code :parameter} rows. */
     String limit(String select, String parameter);
 
@@ -96,6 +114,15 @@ public interface SqlDialect {
 
     /** Parts of a date a formula can extract. */
     enum DatePart { YEAR, QUARTER, MONTH, DAY }
+
+    /**
+     * An empty value of the given kind in a select list, typed where the engine needs it: PostgreSQL resolves the
+     * column types of {@code a UNION ALL b UNION ALL c} pairwise, so a column that is NULL in both {@code a} and
+     * {@code b} would become text and then clash with a number in {@code c}.
+     */
+    default String typedNull(DataKind kind) {
+        return "null";
+    }
 
     /** Equality where two NULLs count as equal (joins of aggregated rows on their dimensions). */
     default String nullSafeEquals(String a, String b) {
@@ -165,6 +192,16 @@ public interface SqlDialect {
     /** Number of characters. */
     default String length(String text) {
         return "length(" + text + ")";
+    }
+
+    /** The first {@code count} characters of the text. */
+    default String left(String text, String count) {
+        return "left(" + text + ", " + count + ")";
+    }
+
+    /** The last {@code count} characters of the text. */
+    default String right(String text, String count) {
+        return "right(" + text + ", " + count + ")";
     }
 
     /** Text without leading and trailing spaces. */

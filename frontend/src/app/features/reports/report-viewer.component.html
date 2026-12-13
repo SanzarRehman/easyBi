@@ -11,6 +11,9 @@
     <eb-skeleton [rows]="8" />
   } @else {
     @let r = report.value()!;
+    @if (origin(); as o) {
+      <button type="button" class="eb-btn eb-btn--sm eb-btn--ghost back" (click)="goBack()" data-test="drillthrough-back"><eb-icon name="arrow-left" [size]="14" /> Back to {{ o.label }}</button>
+    }
     <header class="head">
       <div class="titles">
         <h1>{{ r.version.name }}</h1>
@@ -27,7 +30,7 @@
           · updated <span [title]="r.updatedAt | ebDateTime">{{ r.updatedAt | ebAgo }}</span> by {{ r.updatedBy }}
         </p>
       </div>
-      <div class="actions">
+      <div class="actions" data-print-hide>
         <eb-ai-slot [ask]="askContext()" [explain]="explainTarget()" />
         @if (showFollow && followKnown()) {
           <button
@@ -51,9 +54,11 @@
         <eb-lineage-link type="REPORT" [id]="r.id" />
         <button type="button" class="eb-btn eb-btn--sm" (click)="refresh()"><eb-icon name="refresh" [size]="14" /> Refresh</button>
         <button type="button" class="eb-btn eb-btn--sm" (click)="exportCsv()" [disabled]="!run().result?.rows?.length"><eb-icon name="download" [size]="14" /> Export CSV</button>
+        <eb-delivery-menu kind="REPORT" [itemId]="r.id" [itemName]="r.version.name" [target]="exportTarget()" [filters]="exportFilters()" [request]="runRequest()" />
         @if (canEdit()) {
           <button type="button" class="eb-btn eb-btn--sm" (click)="versions()"><eb-icon name="history" [size]="14" /> Versions</button>
           <button type="button" class="eb-btn eb-btn--sm" (click)="duplicate()"><eb-icon name="copy" [size]="14" /> Duplicate</button>
+          <eb-share-button type="REPORT" [itemId]="r.id" [name]="r.version.name" [canAdmin]="canAdmin()" />
         }
         @if (canAdmin()) {
           @if (r.publishedVersionNo) {
@@ -70,6 +75,9 @@
       </div>
     </header>
 
+    @if (urlNote(); as note) {
+      <p class="eb-banner eb-banner--warning" role="status" data-test="drillthrough-note"><eb-icon name="alert" /> {{ note }}</p>
+    }
     <section class="filters" aria-label="Filters">
       @if (savedFilters().length) {
         <p class="eb-subtle saved"><eb-icon name="filter" [size]="12" /> Report filters: {{ savedFilters().join(' · ') }}</p>
@@ -94,15 +102,59 @@
       }
     </section>
 
-    <div class="eb-card visual-card">
-      @if (title(); as t) {
-        <h2 class="chart-title">{{ t }}</h2>
+    <div class="eb-card visual-card" #visualCard>
+      @if (title() || drill() || hasPoints()) {
+        <div class="visual-head">
+          @if (title(); as t) {
+            <h2 class="chart-title">{{ t }}</h2>
+          }
+          @if (trail()) {
+            <span class="trail" data-test="drill-trail"><eb-icon [name]="trailIcon()" [size]="12" /> {{ trail() }}</span>
+          }
+          <span class="eb-spacer"></span>
+          @if (drill()) {
+            <div class="drill" role="group" aria-label="Drill" data-test="drill-toolbar">
+              <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [disabled]="!canUp()" (click)="drillBack()" aria-label="Drill up" title="Drill up" data-test="drill-up">
+                <eb-icon name="arrow-up" [size]="14" />
+              </button>
+              <button
+                type="button"
+                class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon"
+                [class.on]="drillMode()"
+                [attr.aria-pressed]="drillMode()"
+                [disabled]="!canDown() && !drillMode()"
+                (click)="toggleDrillMode()"
+                aria-label="Drill mode: click a point to drill into it"
+                title="Drill mode: click a point to drill into it"
+                data-test="drill-mode"
+              >
+                <eb-icon name="drill-mode" [size]="14" />
+              </button>
+              <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm eb-btn--icon" [disabled]="!canDown()" (click)="expandDrill()" aria-label="Go to the next level" title="Go to the next level" data-test="drill-expand">
+                <eb-icon name="chevrons-down" [size]="14" />
+              </button>
+            </div>
+          }
+          @if (hasPoints()) {
+            <button type="button" class="eb-btn eb-btn--ghost eb-btn--sm" (click)="openPoints()" data-test="report-points"><eb-icon name="list" [size]="14" /> Data points</button>
+          }
+        </div>
       }
       <div class="chart-area" [attr.aria-busy]="run().running">
         @if (run().error; as err) {
           <eb-error-state [error]="err" title="The report could not run" (retry)="refresh()" />
         } @else {
-          <eb-chart [visual]="visual()" [result]="run().result" [loading]="run().running" placeholder="Loading…" />
+          <eb-chart
+            [visual]="chartVisual()"
+            [result]="run().result"
+            [loading]="run().running"
+            placeholder="Loading…"
+            [interactive]="true"
+            [menuFor]="menuFor"
+            [clickOpensMenu]="!drillMode()"
+            (pointClick)="onPointClick($event)"
+            (pointMenu)="onPointMenu($event)"
+          />
         }
       </div>
     </div>

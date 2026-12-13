@@ -37,12 +37,12 @@ test.describe('data sources (mocked writes)', () => {
     expect(tests[0]).toMatchObject({ type: 'POSTGRESQL', config: { host: 'db.example.com', database: 'sales', username: 'bi_reader', port: 5432 }, secrets: { password: 's3cret' } });
     expect(JSON.stringify((tests[0] as { config: unknown }).config)).not.toContain('s3cret');
 
+    // Saving a live database goes on to the guided setup flow, where it is scanned (see setup.spec.ts).
     await page.locator('[data-test="save-connection"]').click();
-    await expect(page.locator('#wizard-load-heading')).toContainText('“E2E Sales” is connected');
+    await expect(page.getByText('“E2E Sales” is connected. Next, scan it and prepare it for questions.')).toBeVisible();
+    await expect(page).toHaveURL(/\/setup\/901$/);
     expect(creates[0]).toMatchObject({ name: 'E2E Sales', type: 'POSTGRESQL', secrets: { password: 's3cret' } });
-    await page.getByRole('button', { name: /Scan tables now/ }).click();
-    await expect(page.getByRole('link', { name: /Follow the scan/ })).toHaveAttribute('href', '/scans?connectionId=901');
-    expect(scans).toHaveLength(1);
+    expect(scans).toHaveLength(0);
   });
 
   test('CSV upload → preview → column overrides → import → result', async ({ page }) => {

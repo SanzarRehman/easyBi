@@ -41,6 +41,11 @@ services:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:7474 || exit 1"]
       interval: 5s
       retries: 40
+  # Catches every email EasyBI sends in local dev (subscriptions, alerts, the test email); nothing leaves the
+  # laptop. The dev profile points EasyBI at it (SMTP localhost:51025, no TLS). Inbox: http://localhost:58025.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:51025:1025", "127.0.0.1:58025:8025"]
 
 volumes:
   platform-pg: {}

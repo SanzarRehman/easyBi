@@ -6,7 +6,7 @@ import { Router, provideRouter } from '@angular/router';
 import { AiStatusService } from '@core/ai/ai-status.service';
 import { DashboardApi } from '@core/api/dashboard-api.service';
 import { DatasetApi } from '@core/api/dataset-api.service';
-import { Dashboard, DashboardRequest, ReportListItem, Role } from '@core/api/models';
+import { Dashboard, DashboardRequest, DashboardTile, ReportListItem, Role } from '@core/api/models';
 import { ReportApi } from '@core/api/report-api.service';
 import { AuthService } from '@core/auth/auth.service';
 import { ApiError } from '@core/http/api-error';
@@ -107,7 +107,7 @@ describe('DashboardEditorComponent', () => {
   }
 
   function tiles() {
-    return (editor() as unknown as { tiles: () => Dashboard['version']['layout']['tiles'] }).tiles();
+    return (editor() as unknown as { tiles: () => DashboardTile[] }).tiles();
   }
 
   function status(): string {
@@ -118,7 +118,7 @@ describe('DashboardEditorComponent', () => {
     setup();
     await render();
     expect(api.get).toHaveBeenCalledWith(1, 'LATEST');
-    expect(api.run).toHaveBeenCalledWith(1, { version: 'LATEST' });
+    expect(api.run).toHaveBeenCalledWith(1, { version: 'LATEST', pageId: 'page-1' });
     expect((el.querySelector('#dash-edit-name') as HTMLInputElement).value).toBe('Ops overview');
     expect(el.querySelectorAll('.cell').length).toBe(4);
     expect(el.querySelector('.cell')!.getAttribute('aria-label')).toContain('column 1, row 1, 6 columns wide, 4 rows high');
@@ -211,10 +211,10 @@ describe('DashboardEditorComponent', () => {
     expect(api.save.calls.mostRecent().args[0]).toBe(1);
     expect(request.note).toBe('Tidy up');
     expect(request.workspaceId).toBe(5);
-    expect(request.layout.tiles.length).toBe(3);
-    expect(layoutProblems(request.layout.tiles)).toEqual([]);
-    expect(request.layout.tiles.every((t) => t.x + t.w <= 12 && t.h >= 1 && t.h <= 100)).toBeTrue();
-    expect(request.layout.tiles.find((t) => t.type === 'TEXT')!.reportId).toBeNull();
+    expect(request.layout.pages![0].tiles.length).toBe(3);
+    expect(layoutProblems(request.layout.pages![0].tiles)).toEqual([]);
+    expect(request.layout.pages![0].tiles.every((t) => t.x + t.w <= 12 && t.h >= 1 && t.h <= 100)).toBeTrue();
+    expect(request.layout.pages![0].tiles.find((t) => t.type === 'TEXT')!.reportId).toBeNull();
     expect(toast.success).toHaveBeenCalledWith('Saved as version 3.');
     fixture.detectChanges();
     expect(status()).toBe('Saved · version 3');

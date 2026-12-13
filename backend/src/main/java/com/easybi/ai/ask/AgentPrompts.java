@@ -14,7 +14,7 @@ final class AgentPrompts {
     }
 
     /** Recorded with eval runs instead of {@link AskPrompts#VERSION} when the agent answered. */
-    static final String VERSION = "agent-4";
+    static final String VERSION = "agent-5";
 
     static String system(LocalDate today, AgentProperties limits) {
         return """

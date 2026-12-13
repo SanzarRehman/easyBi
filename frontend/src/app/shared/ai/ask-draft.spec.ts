@@ -30,7 +30,8 @@ describe('ask-draft', () => {
   it('accepts known visual types in any case and falls back to TABLE', () => {
     expect(askVisualType('bar')).toBe('BAR');
     expect(askVisualType(' COMBO ')).toBe('COMBO');
-    expect(askVisualType('HEATMAP')).toBe('TABLE');
+    expect(askVisualType('heatmap')).toBe('HEATMAP');
+    expect(askVisualType('SANKEY')).toBe('TABLE');
     expect(askVisualType(null)).toBe('TABLE');
   });
 
@@ -43,6 +44,15 @@ describe('ask-draft', () => {
     expect(options.wells.values).toEqual([{ field: null, aggregation: 'COUNT', timeGrain: null }]);
     expect(options.legend.position).toBe('top'); // valid v1 parts are kept
     expect(options.title).toEqual({ show: true, text: null });
+  });
+
+  it('keeps the newer visual types when the query fits them', () => {
+    const query = { dimensions: [{ field: 'a' }, { field: 'b' }], measures: [{ field: 'n', aggregation: 'SUM' as const }], filters: [], sort: [] };
+    const heat = askWells('HEATMAP', query);
+    expect(heat.type).toBe('HEATMAP');
+    expect(heat.wells.category.map((w) => w.field)).toEqual(['a']);
+    expect(heat.wells.series.map((w) => w.field)).toEqual(['b']);
+    expect(askWells('FUNNEL', query).type).toBe('TABLE'); // a funnel has one stage dimension
   });
 
   it('puts a second dimension on the legend of series charts', () => {

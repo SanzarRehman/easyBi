@@ -63,8 +63,30 @@
   margin-bottom: var(--eb-space-3);
 }
 .chart-title {
-  margin: 0 0 var(--eb-space-2);
+  margin: 0;
   font-size: var(--eb-fs-lg);
+}
+.visual-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eb-space-2);
+  margin-bottom: var(--eb-space-2);
+}
+.trail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--eb-space-1);
+  color: var(--eb-accent-text);
+  font-size: var(--eb-fs-sm);
+}
+.drill {
+  display: inline-flex;
+  gap: 2px;
+  .on {
+    background: var(--eb-accent-subtle);
+    color: var(--eb-accent-text);
+  }
 }
 .chart-area {
   height: clamp(300px, 58vh, 680px);
@@ -74,4 +96,8 @@
   --_bg: var(--eb-accent-subtle);
   --_fg: var(--eb-accent-text);
   border-color: var(--eb-accent-subtle-2);
+}
+
+.back {
+  margin-bottom: var(--eb-space-2);
 }

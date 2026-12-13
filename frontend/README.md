@@ -85,8 +85,8 @@ Nav section "Analytics" (everyone; actions are gated by workspace role, see belo
 | `/reports/new?datasetId=` · `/reports/:id/edit` | Report designer (below) |
 | `/reports/:id` | Report viewer: run with extra filters, latest/published toggle for contributors, CSV export, versions, duplicate, publish/unpublish, delete |
 | `/dashboards` | Dashboards, "New dashboard" |
-| `/dashboards/:id/edit` | Dashboard editor: 12-column grid, report and text tiles, drag/resize (mouse or keyboard), dashboard filters, save versions, publish |
-| `/dashboards/:id` | Dashboard viewer: filters, refresh, tile full screen, versions; one column on narrow screens |
+| `/dashboards/:id/edit[?page=]` | Dashboard editor: 12-column grid, report and text tiles, drag/resize (mouse or keyboard), dashboard filters, save versions, publish; page tabs (add, rename, move, duplicate, delete; "Move to page" on a tile) |
+| `/dashboards/:id[?page=]` | Dashboard viewer: filters, refresh, tile full screen, versions; one column on narrow screens; page tabs when there are several pages (`eb-page-tabs`: arrow keys, Home, End; the URL keeps `?page=`; only the page shown runs) |
 
 Roles: workspace CONTRIBUTOR or ADMIN (or platform admin) edits; publish, unpublish and
 delete need workspace ADMIN. VIEWERs see published versions only and never see edit
@@ -96,7 +96,7 @@ controls. Editors that hold unsaved changes ask before leaving (route guard and
 **Report designer** (`features/reports/report-designer.component.*`): fields panel
 (grouped by table, searchable, masked fields marked, hidden fields left out) → wells
 (`eb-well`, CDK drag-drop between wells, plus keyboard: "+" / "Add to…" menu, up/down,
-remove, aggregation and time-grain selects) → visual picker (11 types) → filters
+remove, aggregation and time-grain selects) → visual picker (12 types) → filters
 (`eb-filter-editor`), sort, row limit → Format tab (`eb-format-panel`). The query is
 built from the wells (`shared/query/query-builder.ts`) and run 350 ms after the last
 change; `eb-result-notes` shows row filters, masked fields, warnings, truncation and the
@@ -163,7 +163,8 @@ WellItem = { field: string | null, aggregation?: QueryAggregation | null, timeGr
 ```
 
 Wells per type are in `WELL_SPECS` (e.g. COMBO: Axis, Column values, Line values on the
-right axis; SCATTER: Details, Legend, X and Y). Readers go through `normalizeOptions()`,
+right axis; SCATTER: Details, Legend, X and Y; HEATMAP: X axis, Y axis, Colour). The newer visuals reuse the same four
+well ids with their own labels (see "More visuals" below). Readers go through `normalizeOptions()`,
 which fills defaults and is where migrations go when the version is bumped. When saved
 options do not match the result (older reports), `resolveWells()` falls back to the
 result's column roles.
@@ -174,8 +175,168 @@ first free slot) in `features/dashboards/grid-layout.ts`. Text tiles render a sa
 markdown subset (`shared/text/markdown.ts`: escapes first, headings, lists, bold,
 italic, code, links limited to http(s), mailto and relative URLs).
 
+**Interactions: cross-filtering, drill and details** (Power BI style; nothing is saved; API in `backend/README.md`,
+"Drill, row details and cross-filters"):
+
+- *Data points*: `eb-chart` with `interactive` turns marks into points (`shared/charts/chart-points.ts`: bar or column
+  = category + legend value, pie or donut slice, line or area point, stacked segment, scatter point = detail +
+  legend, funnel stage, treemap box, waterfall step, heat map cell, map country or bubble; in a TABLE each dimension
+  cell is a button; KPI cards and gauges have none; folded "Other" series or slices are not points). A click emits `pointClick` (Ctrl/Cmd = additive); a right-click opens a small point menu (`menuFor`, Esc or
+  a click elsewhere closes it, arrow keys move through it). Points outside `selected` fade (per-item opacity 0.25;
+  table rows dim).
+- *Cross-filtering on dashboards* (`features/dashboards/cross-filter.ts`): a click selects the point on its tile and
+  every other tile is filtered by its dimension values through the run request's `crossFilters`; the backend
+  applies each filter only to tiles whose dataset has a field of that name (the same rule as dashboard filters) and
+  never to the source tile, which highlights the selection instead. One selection per tile: a plain click replaces
+  it (clicking the only selected point again clears it), Ctrl/Cmd-click adds or removes a point (IN); selections of
+  different tiles and the saved dashboard filters are AND-ed. Each selection is a chip in the filter bar ("State: TX
+  ×"); Esc clears them all. A time-grained date becomes a range: `GTE` the period's first day, `LT` the first day after
+  (not BETWEEN, which would drop the last day's times on timestamps); several periods filter from the first to the
+  last ("Mar 2026 – May 2026"). Report-only formulas and the top N "Others" row are left out of the filters. A tile
+  whose dataset lacks (or hides) a selected field says "Not filtered by State: TX" under its title.
+- *Drill* (`shared/query/drill.ts`): a visual whose query groups a date by a time grain (not KPI or scatter) gets a
+  toolbar: drill up, drill mode (a click drills into the point instead of selecting it), go to the next level
+  (YEAR → QUARTER → MONTH → DAY; WEEK → DAY, since weeks do not nest in months). Drilling into a point limits the
+  next level to its period; "next level" keeps the current period. Drill up goes back one level, never above the
+  report's own grain. The trail ("2026 › Q2 2026 › by month") shows under the title. State is per tile on dashboards
+  (sent as `drills`; drilling drops that tile's own selection) and per page in the report viewer (`drill` on the run).
+- *Show details*: from the point menu, `eb-details-dialog` lists the rows behind the point through
+  `POST /api/reports/{id}/details` (every field the user may see, masked values stay masked, at most 500 distinct
+  rows) with the point's values plus the filters that shape the visual (dashboard filters for that tile, other
+  tiles' selections, the drilled period; in the report viewer the filters added there).
+- *Keyboard*: canvas points cannot take focus, so the tile menu ("Data points…") and the report viewer ("Data
+  points") open `eb-points-dialog`: the visual's result as a table whose rows open the same point menu.
+  The URL does not keep selections or drill levels yet.
+- *Dashboard pages* (`features/dashboards/dashboard-pages.ts`, `page-tabs.component.ts`): layouts are read as
+  `pages` (an old `{tiles}` layout is one page "Page 1"); tile ids stay unique across pages. Dashboard filters
+  apply to every page; cross-filters and drills belong to the page shown and start empty on another page.
+- *Hierarchy drill* (`shared/query/hierarchy-drill.ts`, dispatched by `drill.ts`): a dataset's hierarchies are
+  edited in the dataset builder's "Hierarchies" card (`features/datasets/hierarchy-editor.component.ts`,
+  `hierarchy-draft.ts`: name, 2 to 6 dimension levels, add, reorder, remove). A visual grouped (without a grain) by a
+  level that is not the last drills like a date: drill mode or the point menu goes to the next level filtered to the
+  clicked value (EQ), "next level" expands without a value, drill up goes back. The trail reads "All › Furniture ›
+  Chairs" (layers icon). The run sends `drill: {field, hierarchy, level}` and the values as filters. Hierarchies are
+  cut before a level hidden from the user (`datasetHierarchies`); empty and masked values cannot be drilled into.
+- *Drill-through* (`shared/query/drill-through.ts`, `drill-through-nav.service.ts`,
+  `drill-through-targets.service.ts`): the report designer's Data tab has a "Drill-through" section
+  (`designer/drill-through-panel.component.ts`, saved as `visual.options.drillThrough`: fields and "Keep all
+  filters"). The point menu of other reports and dashboard tiles then offers "Drill through → <report>" for the
+  targets `GET /api/reports/{id}/drillthrough-targets` lists whose fields the point carries. It opens
+  `/reports/<target>?filters=<JSON>&from=drillthrough` with the clicked values (plus the source's filters, drill and
+  other tiles' selections when the target keeps them). The report viewer keeps only well-formed filters on fields of
+  its dataset (a note says how many did not apply), and "Back to <source>" returns to the source URL, which takes its
+  filters, selections and drills back. Embeds never offer drill-through.
+
+**Matrix and conditional formatting** (`shared/charts/matrix/`, `shared/charts/conditional-format.ts`):
+
+- *Matrix* (`eb-matrix`): wells Rows (a hierarchy of up to 5 fields), Columns (up to 3, pivoted, optional) and
+  Values (1 to 10 measures). Rows expand and collapse per node, with "Expand all" / "Collapse all"; headers and
+  the first column stick while scrolling; a header button sorts by the row header (A to Z, Z to A, off) or by
+  a value's row total (high to low, low to high, off). Numbers use the field's format. At most 60 column values and 20,000 cells are drawn,
+  with a note when cut. Clicking a row header, a cell or a total cross-filters like a chart point (row path, plus
+  the column path for a cell); right-click opens the same point menu ("Show details").
+- *Totals come from the server*, never summed in the browser: `totalsRequest(type, options)`
+  (`matrix/matrix-totals.ts`) puts `totals.groupings` in the query (`draftQuery`, dashboards and the viewer run the
+  saved query), and the server answers each level through the secured query path (see "Totals and subtotals" in
+  `backend/README.md`). A total the server did not return is shown blank. The same mechanism gives a TABLE its
+  total row (sticky at the bottom).
+- *Options* (optional groups of `VisualOptionsV1`, kept by `normalizeOptions` only when present, no version bump):
+  `matrix: {rowSubtotals, columnTotals, grandTotal}` (all on by default), `table: {totals}` (off by default) and
+  `conditionalFormatting`:
+
+  ```ts
+  conditionalFormatting: {
+    v: 1,
+    items: [                       // TABLE and MATRIX, at most 30; per property the first item that sets it wins
+      { measure: 'amount__sum', kind: 'scale', min: {type: 'auto'|'number', value}, mid: Bound | null,
+        max: Bound, colors: ['#rrggbb', '#rrggbb'] /* or three with a mid */ },
+      { measure, kind: 'rules',     // at most 10 rules, first match wins, `between` inclusive
+        rules: [{op: 'gt'|'gte'|'lt'|'lte'|'eq'|'between'|'blank', value, value2, background, font}] },
+      { measure, kind: 'bars', positive, negative, showValue },
+      { measure, kind: 'icons', set: 'arrows'|'dots', lower, upper, reverse } ],
+    kpi: { target, above, below } | null   // KPI: value >= target uses `above`
+  }
+  ```
+
+  `measure` is a result column name (a plain measure also matches by its field). Formatting applies to TABLE cells
+  and MATRIX value cells, not to totals; automatic bounds and icon thresholds come from the visible rows. The full
+  shape is documented at the top of `conditional-format.ts`. A coloured background gets white or near-black
+  text, whichever contrasts more (WCAG ratio). The KPI rule colours a KPI's value by its target.
+- *Editor*: the Format tab's "Conditional formatting" panel (`eb-cf-panel`, with `eb-cf-color` swatches from the
+  theme or a custom colour) adds, edits and removes items for TABLE, MATRIX and KPI; the preview updates live.
+  The "Totals" fieldset switches row subtotals, column totals and the grand total (matrix) or the total row (table).
+
+**More visuals: gauge, funnel, treemap, waterfall, heat map, map** (one option builder per type in
+`shared/charts/types/`, each with its points for cross-filtering and "Show details"; the designer picks them like
+the others, with icons in `visual-icons.ts`; settings in the Format tab, `eb-visual-type-settings`):
+
+| Type | Wells (`WELL_SPECS`) | Drawing | Points |
+| --- | --- | --- | --- |
+| GAUGE | Value, target, maximum (1–3 measures) | dial from min to max, target marker, colour bands | none (no dimension) |
+| FUNNEL | Stage (1), Value (1) | stages largest first (or the query's order), label "Stage (20%)" = share of the previous stage | the stage |
+| TREEMAP | Groups (1–2, the second nests), Size (1) | boxes, largest first; zero or negative values left out with a note; a click cross-filters (no zoom) | the group, or group + subgroup |
+| WATERFALL | Steps (1), Change (1) | each step floats from the running total; increase, decrease and total colours; optional total bar; dates in date order | the step (not the total) |
+| HEATMAP | X axis (1), Y axis (1), Colour (1) | grid coloured on the theme's sequential scale (`visualMap`) | the cell (x and y) |
+| MAP | Location (1–3), Size or colour (1) | filled countries by value, or bubbles by latitude / longitude | the country (every spelling that matched it) or the point |
+
+- *Settings* (optional groups of `VisualOptionsV1`, no version bump; `shared/charts/visual-settings.ts`):
+
+  ```ts
+  gauge:     { min: number | null, max: number | null, target: number | null,   // null = 0 / from a measure / none
+               secondMeasure: 'target' | 'max',            // the second value of the well; the third is the other
+               bands: [{ to: number, color: '#rrggbb' }] }  // at most 6, ascending; the rest of the dial stays grey
+  funnel:    { sort: 'descending' | 'none' }
+  waterfall: { total: boolean, increase: '#rrggbb' | null, decrease: '#rrggbb' | null, totalColor: '#rrggbb' | null }
+  map:       { kind: 'auto' | 'filled' | 'points' }        // auto: points when two number fields look like lat / lon
+  ```
+
+- *Map* (`types/map.ts`, `types/world-map.ts`): country outlines from **Natural Earth** (public domain; 1:110m plus
+  the small states missing at that scale from 1:50m, simplified to `name`, `iso2`, `iso3`, `alt` and rounded
+  coordinates, 220 kB, 69 kB gzipped) in `public/assets/geo/world-countries.json` (source and licence beside it). The
+  file is fetched only when a map first renders (`WorldMapService`, once per app) and registered with
+  `echarts.registerMap('eb-world')`; no tile servers or keys. A location matches an English name, an alternative
+  name, ISO-2 or ISO-3, ignoring case, accents and punctuation, plus everyday aliases (UK, England, Holland, Czech
+  Republic, Ivory Coast …). Point maps take the number fields named like `lat` / `lon` / `lng` (else the first two)
+  and a label from the remaining field; bubbles are sized by area. Locations that cannot be placed and rows without
+  valid coordinates are counted in a note under the chart (`chart-notes.ts`), which also says "Loading the map…".
+- *Clicks on nested marks*: tree nodes and map regions carry `pointIndex` (their index in the point list), because
+  ECharts numbers them its own way; `markIndex()` in `chart-points.ts` reads it, and `highlightOption()` fades
+  children too. Series without points (forecast, trend lines) are never faded.
+- The AI dashboard planner may suggest these types (`backend/README.md`); Ask's answers use them only when the query
+  fits the wells, else a table (`shared/ai/ask-draft.ts`).
+
+**Reference lines, trend line and forecast** (`shared/charts/analytics-options.ts`, `reference-lines.ts`,
+`chart-analytics.ts`, `forecast.ts`; editor: the Format tab's `eb-analytics-panel`). Optional groups, absent = off:
+
+```ts
+referenceLines: {                 // BAR, COLUMN, LINE, AREA, STACKED_BAR, COMBO, SCATTER; at most 10
+  v: 1,
+  lines: [{ kind: 'constant' | 'average' | 'median' | 'min' | 'max' | 'percentile' | 'band',
+            value, percentile /* 1–99 */, from, to /* band */,
+            measure: string | null,   // result column for dynamic lines; null = the first measure (SCATTER: Y)
+            axis: 'value' | 'x',      // SCATTER: constant lines and bands against X
+            label: string | null,     // null = "Average: 1,234", "P90: …", the value, or "from – to"
+            color: '#rrggbb' | null, style: 'solid' | 'dashed' | 'dotted' }] }
+trendLine: { show: boolean }      // LINE, AREA, COLUMN: one dotted least-squares line per series
+forecast:  { v: 1, show: boolean, horizon: 1–60, confidence: 80 | 95,
+             seasonality: 'auto' | 'none' | 'period', period: number | null, series: string | null }  // LINE, AREA
+```
+
+- Dynamic lines are computed from the rows shown (the visible result; masked measures are skipped). Lines are
+  ECharts `markLine`s and bands `markArea`s on the series of their measure (its axis on a dual-axis COMBO); on BAR
+  and STACKED_BAR they are vertical. The value axis is stretched only when a line lies outside the data.
+- *Forecast*: needs a date grouped by a time grain on the axis (else a note says so). The series (the chosen one,
+  else the first) is laid on every period from the first to the last date, gaps filled by straight lines, then
+  forecast with **Holt-Winters additive** (level, trend, season; smoothing parameters fitted by a grid search on the
+  one-step errors). It falls back to Holt's linear trend with fewer than two seasons (or no seasonality), and to a
+  flat line at the average with a note below 4 points. Seasonality "auto" checks the calendar's own cycle (7 days,
+  52 weeks, 12 months, 4 quarters) by the autocorrelation of the detrended series (at least 0.3). Prediction
+  intervals use the ETS variance formulas, so they widen with the horizon. Drawn as a dashed line from the last
+  actual point with a shaded band (two stacked series with `stackStrategy: 'all'`); all three are named "Forecast"
+  (one legend entry); the tooltip marks the forecast and its range.
+
 **Shared pieces**: `eb-chart` (`shared/charts/chart.component.ts`, the one renderer for
-all 11 types: ECharts for charts, HTML for KPI and table, loading/empty/no-rows states,
+all 18 types: ECharts for charts, HTML for KPI, table and matrix, loading/empty/no-rows states,
 masked badge; option builders in `chart-options.ts`, number/date formatting in
 `value-format.ts`), `eb-filter-editor` (operators per data type, value lookup from the
 dataset values endpoint), `eb-workspace-switcher` + `WorkspaceContext` (remembered
@@ -219,17 +380,34 @@ automatically; actions are explicit:
   (`shared/ai/ask-draft.ts` maps query + visual to wells via `normalizeOptions()`;
   visuals whose fields don't fit fall back to a table). The draft is handed over
   in memory (`AiDraftHandoff`, one-time token in `?aiDraft=`), never via the URL.
-- *Save as report…*: save dialog, then `POST /api/reports` with the note "Created from an AI answer".
-- *Add to dashboard* (dashboard editor only): saves the report, then adds a tile; the dashboard itself stays unsaved.
-- *Create dataset…* when the answer has `proposedDataset`: review dialog (validated by
-  `POST /api/datasets/validate`, name and description editable) → `POST /api/datasets`
-  (draft) → the answer's query is run on the new dataset with `POST /api/query` (no
-  second AI call) → the other actions become available.
+- *Save report…*: one dialog (`save-answer-dialog.component.ts`) with the report name (default: the answer's
+  title) and, when the answer has `proposedDataset`, the dataset name and the workspace (those where the user is
+  a contributor). One call, `POST /api/ai/ask/save`, saves the proposed dataset (as a draft) and the report
+  together, or neither; a dataset already saved from the same conversation with the same tables and fields is
+  reused. The answer's query is then run on the saved dataset with `POST /api/query` (no second AI call) for
+  the preview. Users without dataset-building rights see why they cannot save a proposal.
+- *Add to dashboard* (dashboard editor only): saves the report first when needed (proposals too, in the same
+  one-step call), then adds a tile; the dashboard itself stays unsaved.
 
 **Clarification** (wave 7): when an answer carries `clarification` (`{question, options}`), the answer shows
 the question with one button per option instead of a chart; a click asks again with the option appended
 (`clarifiedQuestion()`: "question (option)"), in the same conversation and scope. Rerun is skipped for such
 answers.
+
+**Dashboards from one request** (`features/dashboards/ai/`, route `/dashboards/ai`, `aiFeatureGuard('ASK')`;
+API `DashboardAiApi` in `core/api/dashboard-ai-api.service.ts`, types in `dashboard-ai-models.ts`). Entry
+points: "Create with AI" on the Dashboards page (contributors, when Ask is on) and "Build a dashboard" in the
+Home composer, which passes the typed text and the composer's space (`?workspaceId=&request=`). Three steps:
+1. *Describe*: a workspace where the user may edit dashboards, and the request → `POST /api/ai/dashboards/plan`.
+2. *Review the plan*: name, description, warnings from the server, then the charts: edit the question, change
+   the visual or the size (Small, Half row, Full row), move up or down, remove, "Add a chart" (up to 8, or the
+   planned count when the server allows more) → `POST /api/ai/dashboards/builds`.
+3. *Build*: the URL gets `?build=<id>` (a reload follows the same build), polled every 2 s with `pollJob`. A
+   progress bar, tokens used of the budget, and every chart with its status (Queued, Running, Done, Failed,
+   Skipped, Cancelled), the reason when it did not work, and the saved report ("new dataset" or "reused
+   dataset"). "Cancel build" while it runs; "Retry" on a failed, skipped or cancelled chart once it has stopped;
+   "Open dashboard" as soon as the dashboard exists; "Build another" starts over. The end is announced with a
+   toast (not when a finished build is opened from its link).
 
 **Explain** (`features/ai/explain/`): summary, highlights, caveats, a follow-up question,
 and what was sent to the provider (`rowsSent` of `rowCount`, or nothing when `dataSent`
@@ -311,7 +489,7 @@ types in `connection-models.ts`) → `/api/connections`.
 | Get data: tiles from `GET /types`, grouped by Databases / Files / Online services, with search; unavailable types are disabled and show `unavailableReason` | `/data/get` | `gallery/` |
 | Connection wizard: name and optional key (derived-key preview), the type's dynamic form, Test connection (latency, version or error), Save; a live source then offers "Scan tables now" | `/data/connections/new/:type`, `/data/connections/:id/edit` | `wizard/` |
 | File import (CSV, Excel): drag-drop upload with progress, read options that re-run the preview, sheet picker, column edits (rename, type, date format, skip), table name, import (202), run polling | `/data/connections/:id/upload[?table=]` | `import/file-import` |
-| REST API import: request from the type's `tableFields`, Preview, column edits, table name, refresh schedule, import, polling | `/data/connections/:id/api-import` | `import/api-import` |
+| Remote import (REST API, Google Sheets, BigQuery, Athena): the table to read from the type's `tableFields` (API path and paging; sheet tab or gid; dataset and table; database and table), Preview, column edits, table name (from the path, table or tab: `tableNameFromRequest`), refresh schedule, import, polling. The intro and buttons say "endpoint" for REST APIs and "table" for the others | `/data/connections/:id/api-import` | `import/api-import` |
 | Connections: status, last test, tables and datasets, origin (server-defined ones are locked), category filter, search (`?q=`); test, scan, edit, enable/disable, delete | `/data/connections` | `list/` |
 | Connection page: summary and settings (secrets only as Set / Not set), actions; import sources get Imported tables (schedule, Refresh now, new version, delete) and Run history tabs (`?tab=`); live databases get Custom SQL tables (`?tab=sql`) and Copies (`?tab=copies`) | `/data/connections/:id` | `detail/` |
 
@@ -347,7 +525,16 @@ and search hits; Metadata scans take `?connectionId=` and show the connection pe
 the feed has `DATA_REFRESH_FAILED` items with a link to the connection (found by the name
 in the item body, as feed items carry no connection id); failed scan objects carry their `connectionId`, so
 retries go straight to it. Connector icons
-(`eb-connector-icon`) are inline SVG drawn with the chart palette tokens.
+(`eb-connector-icon`) are inline SVG drawn with the chart palette tokens: generic pictograms with a short label, never
+vendor logos (`ORA`, `RS`, `SNOW` cylinders for Oracle, Redshift and Snowflake; `BQ` and `ATH` clouds for BigQuery and
+Athena; a `Sheet` grid for Google Sheets).
+
+**More connectors:** Oracle, Redshift and Snowflake are live databases: their tiles open the same wizard (Oracle:
+service name or SID; Snowflake: password or key pair, the PEM key in a secret field) and, once saved, the setup flow.
+BigQuery and Athena sit under Databases but are imported (`importKind()` is `'api'` for any non-file import), and
+Google Sheets is under Online services: after Save they go to the remote import page. Their imported tables are
+refreshed from the source like API tables (`imported-tables.component.ts` treats every kind except `CSV` and `EXCEL`
+as refreshable; the backend's kinds are `REST_API`, `GOOGLE_SHEETS`, `BIGQUERY`, `ATHENA` and `DATABASE`).
 
 ## Business glossary
 
@@ -431,7 +618,7 @@ types in `metadata-io-models.ts`, roles in `core/metadata/metadata-roles.ts`). D
 
 | Screen | Route | Notes |
 |---|---|---|
-| Export | `/metadata/export[?artifact=]` | Cards: Glossary (XLSX or CSV), Catalog annotations (a connection and optional schema → XLSX), Relationships (connection, schema, state → CSV), Knowledge pack (a connection and optional schema → JSON; stewards only, `KNOWLEDGE_EXPORTERS`; others see who can), Environment bundle (sections, every space or chosen ones, members; Access rules only for `PLATFORM_ADMIN` / `DATA_ADMIN`). `?artifact=` marks and focuses a card. Files are saved with the server's name (`Content-Disposition`) through `SAVE_FILE` (`save-file.ts`). Exports refer to connections by key: the page lists the connections behind the catalog schemas with the `connectionKey` of `GET /api/catalog/schemas`. The bundle has a Custom SQL tables section (`VIRTUAL_TABLES`) for `PLATFORM_ADMIN`, `DATA_ADMIN` and `BI_DEVELOPER`; its space picker uses each space's `key` |
+| Export | `/metadata/export[?artifact=]` | Cards: Glossary (XLSX or CSV), Catalog annotations (a connection and optional schema → XLSX), Relationships (connection, schema, state → CSV), Knowledge pack (a connection and optional schema → JSON; stewards only, `KNOWLEDGE_EXPORTERS`; others see who can), Environment bundle (sections, every space or chosen ones, members; Access rules only for `PLATFORM_ADMIN` / `DATA_ADMIN`). `?artifact=` marks and focuses a card. Files are saved with the server's name (`Content-Disposition`) through `SAVE_FILE` (`shared/export/save-file.ts`). Exports refer to connections by key: the page lists the connections behind the catalog schemas with the `connectionKey` of `GET /api/catalog/schemas`. The bundle has a Custom SQL tables section (`VIRTUAL_TABLES`) for `PLATFORM_ADMIN`, `DATA_ADMIN` and `BI_DEVELOPER`; its space picker uses each space's `key` |
 | Import wizard | `/metadata/import[?artifact=]` | What → file (drag-drop, extension checked before upload, hint with the configured limits from `GET /api/metadata/imports/limits`, falling back to "up to 20 MB and 10,000 rows") → options (approve on import for glossary and bundle, members for bundle, the target connection key for a knowledge pack, skip rows with errors) → **Dry run** → plan (counts per action as filter chips, text filter, errors and conflicts first, 50 rows a page) → **Apply** → result. Apply is disabled while rows conflict or fail (unless skipped) and when every row is unchanged ("Nothing to change"). State machine in `import/import-wizard-state.ts`. 400 / 413 show the server's detail, 403 a role message |
 | History | `/metadata/history?artifact=&page=` | Newest first (platform admins see everyone's), 20 a page |
 | Import | `/metadata/history/:id` | File, format, size, options, user, timing, SHA-256, error, stored plan; 404 reads "Import not found" |
@@ -441,6 +628,103 @@ export card, the wizard with the artifact chosen, or its history (import entries
 
 **Downloads with errors:** `apiErrorInterceptor` reads a Blob error body as text, so a failed download keeps its
 ProblemDetail (`The export would have … rows`).
+
+## Export and email delivery
+
+Code in `features/delivery` (shared by the dashboard and report viewers), `features/admin/mail`, and the APIs
+`ExportApi`, `MailApi`, `SubscriptionApi` in `core/api` (types in `delivery-models.ts`).
+
+| Where | What |
+|---|---|
+| Dashboard viewer toolbar | **Export** → Excel (.xlsx), PDF (A4 or Letter landscape), PNG image, Print; **Subscribe** (`eb-delivery-menu`) |
+| Dashboard tile menu (⋯) | **Export data (CSV)** of the rows on screen, **Export data (Excel)** from the server with `tileId` |
+| Report viewer toolbar | Export CSV (as before), plus `eb-delivery-menu` (Excel, PDF, PNG, Print) and **Subscribe** |
+| Routines → **My subscriptions** tab (`/routines?tab=subscriptions`) | Own subscriptions (send now, pause/resume, edit, history with who was skipped and why, delete) and received ones (unsubscribe); an "email is off" notice |
+| Routine dialog | With a condition: **Also email the alert** and recipients; the run history shows the email note |
+| Admin → **Email settings** (`/admin/mail-settings`, `MAIL_SETTINGS_ADMINS` = platform admins) | SMTP host, port, encryption, from, username; write-only password (Replace, Remove, Use environment password); Save, Send test email (to your own address), Reset to environment |
+| Admin → Users → **Email** | Sets the address a user is emailed at (blank: the identity provider's) |
+
+- **Excel** always comes from the server, made with the caller's security and the same request as the screen
+  (filters, selections, drills), so it has every row up to the server's cap, typed cells and an About sheet.
+- **PDF and PNG** are pictures of what is on screen, made in the browser: `PageCaptureService` loads
+  [html-to-image](https://github.com/bubkoo/html-to-image) (MIT, lazy-loaded on first use) to draw the dashboard
+  grid or the report's visual card on a canvas, adds a header (title, export time, filters and selections) and saves
+  a PNG, or cuts the canvas into landscape pages (below a tile where possible, `page-layout.ts`) and writes them with
+  the small built-in PDF writer (`pdf-writer.ts`: JPEG pages and Helvetica text, no PDF library). Elements marked
+  `data-export-hide` are left out. Very large dashboards are scaled down to stay under the browser's canvas limit.
+- **Print** opens the browser's print dialog; `styles/_print.scss` hides the rail, top bar, panels and anything
+  marked `data-print-hide` (the viewer toolbars), lets the page flow and prints landscape.
+- **Subscribe** (`SubscribeDialogComponent`): subject, schedule (hourly, daily, weekly, monthly on a day, a time and
+  a time zone), recipients (`eb-recipients-field`: chips plus the user picker; the caller by default; only workspace
+  editors may add others, the server says so), attach Excel, on schedule. Says when email is off
+  (`GET /api/mail/status`). Each recipient gets only their own data.
+- Feed items of type `DELIVERY_FAILED` ("Email not delivered") tell owners who was skipped and why.
+
+
+## Set up data (guided flow)
+
+One page that takes a connection and schema from "connected" to "ready for questions" (`features/setup`; API
+`SetupApi` in `core/api/setup-api.service.ts`, types in `setup-models.ts`). Guarded by `SETUP_ROLES`
+(`PLATFORM_ADMIN`, `DATA_ADMIN`, `DATA_STEWARD`); everyone else lands on `/denied`.
+
+| Route | Shows |
+|---|---|
+| `/setup` | Overview: a card per connection with its schemas, a progress bar per schema (required steps done of total) and its next step or "Ready". An AI-off banner and, with no connections, a Get data link for admins |
+| `/setup/:connectionId[/:schemaId]` | The flow for one schema (the first in-scope schema with tables when none is given): connection and schema pickers, a summary card (progress, readiness score, next step) and seven step cards |
+| `/setup?schema=ID` | Redirects to the schema's connection and schema (used by the Knowledge page) |
+
+**Steps:** Connect, Scan, Describe with AI, Review, Relationships, Business terms (optional), Ready. Each card shows
+its state (Done, In progress, Needs attention, Not started, Unavailable), the server's message, its counts and its
+actions. The server decides states, messages and the next step (`GET /api/setup/status`); `setup-steps.ts` turns a
+step into actions (`stepActions`). The next step's main action is the primary button. Actions run in place where an
+API exists (test the connection, run a scan, Prepare, check joins) and otherwise deep-link to the existing page
+(Knowledge inbox filtered to the schema, Relationships, preferred paths, Glossary, AI settings, Ask, a new report or
+dashboard). Admin-only actions are disabled for stewards with a hint; Describe with AI is disabled with a link to
+Admin → AI settings when the metadata channel is off. Review has the `aiUse` switch (admins) with an explanation of
+"Approved only".
+
+The page polls every 3 s while a step is in progress (a scan, a description job, a join check) and reloads when the
+tab becomes visible again.
+
+**Entry points:** Data panel → **Set up data**; a new live connection in Get data opens its flow; **Set up** on each
+row of Connections and on a connection's page; **Set up** on the Knowledge page header and on each readiness card;
+a callout on Home (`eb-setup-callout`) for these roles while no schema is ready.
+
+## Sharing and embedding
+
+Share one dashboard or report (`features/share`), and show one inside another site (`features/embed`). API
+`ShareApi` in `core/api/share-api.service.ts`, types and URL helpers in `share-models.ts`. Backend rules:
+backend/README.md, "Sharing and embedding".
+
+- **Share button** (`<eb-share-button type [itemId] [name] [canAdmin]>`): on the dashboard viewer and editor and the
+  report viewer and designer, for those who may edit the item. It opens the **Share dialog** with three tabs:
+  - **People**: who has access (badges "via link" and "guest" for non-members), change Can view / Can edit (edit
+    is disabled for non-members), remove, and add a person with the user picker. Users only (there are no groups).
+  - **Link**: create the organisation link (shown once, with Copy), see who created it and how many opened it,
+    revoke it (with a confirmation naming how many lose access).
+  - **Embed**: the SECURE iframe snippet, always; and for workspace administrators (when the server allows it) a
+    form to create a PUBLIC embed (label, expiry in days, allowed sites), whose snippet is shown once, plus the
+    item's public embeds with status, use count and Revoke.
+- `/share#<token>` (`ShareRedeemComponent`): opens an organisation link, then replaces itself with the item's page;
+  a bad link shows an empty state pointing to Library → Shared with me.
+- **Admin → Public embeds** (`/admin/embed-tokens`, `EMBED_ADMINS` = platform administrators): every public embed
+  on the server, active only by default, with Revoke.
+
+**Embed routes** (outside the shell: no rail, header or AI panel; the only pages the server lets other sites frame):
+
+| Route | Shows |
+|---|---|
+| `/embed/dashboards/:dashboardId[?token=][&page=]` | The published dashboard: title, refresh, page tabs, filter bar, cross-filter chips (Esc clears), date and hierarchy drill and full screen per tile. No links into the app and no "Show details" (`DashboardTileComponent` `[embedded]`) |
+| `/embed/reports/:reportId[?token=]` | The published report as one full-width tile, with drill and full screen |
+| `/embed/signed-in` | Where the sign-in window lands: it tells the embed (`postMessage` on the same origin) and closes |
+
+Without a token (SECURE) the page uses the viewer's own APIs; a signed-out viewer gets **Sign in**, which opens a
+top-level window (identity providers refuse frames) and reloads the embed when it reports back or closes. If the
+frame is still signed out after that (another site, or third-party cookies blocked) it says so and offers **Open in
+EasyBI**. With `?token=` (PUBLIC) it calls only `/api/embed/public/...`, with the token in the `X-Embed-Token`
+header and errors kept silent (never a redirect to sign-in); filters take typed values (no value lookups). An
+invalid, revoked or expired token shows "This embed link is not valid any more". `EmbedBrowser` wraps the window
+APIs so tests can replace it.
 
 ## Design tokens
 
@@ -548,6 +832,12 @@ disabled), fixed with autocomplete; a column report by month with the formula (r
 (percent of total); Top 3 by row count with Others; save, reload (everything comes back); View SQL. `afterAll`
 deletes the report and dataset and archives the workspace.
 
+`interactions.spec.ts` (serial, admin; setup through the API): an `e2e-interactions-…` workspace, a dataset on
+`bpa_final_1.act_ru_task`, a "by text field" and a "per year" column report on one dashboard. Cross-filter from a
+data point (run request `crossFilters`, chip, Esc clears), drill the yearly tile (next level, drill up, drill into
+a year: `drills`), "Show details" (details dialog), and drill in the report viewer. Points are chosen through the
+"Data points" table, since canvas bars cannot be targeted reliably. `afterAll` removes everything.
+
 `signIn()` in `e2e/support.ts` marks the What's new dialog as seen (pass
 `{ whatsNew: true }` to see it). `shell.spec.ts`: sign-in page, rail and section panel,
 phone tab bar and More sheet, theme toggle, What's new once. `library.spec.ts`,
@@ -559,11 +849,15 @@ follow) clean up what they create (`e2e-` prefix) and leave the demo data alone.
 (`/api/conversations…`, `mockConversations`) are answered in the browser
 with `page.route` (`e2e/ai-support.ts`, status mocked before sign-in). The workspace,
 datasets, queries and reports are real, named `e2e-ai-…`, and deleted in `afterAll`.
-Flows: Ask → open in designer → save; Ask with a proposed dataset → create the dataset →
-rerun → save; Explain on a report (follow-up question, Escape returns focus);
+Flows: Ask → open in designer → save; Ask with a proposed dataset → save the dataset and
+report in one step (real `POST /api/ai/ask/save`) → preview; Explain on a report (follow-up question, Escape returns focus);
 descriptions review (approve with edit, reject, approve table, queue empties). The last
 test uses the real backend with AI disabled and checks that no AI control is shown and
 the admin hint lists the env vars.
+
+`dashboard-ai.spec.ts`: "Create with AI" with `/api/ai/dashboards/*` answered in the browser: plan → remove a
+chart → build → progress until "Partly built" with the failed chart's reason → open the (real, `e2e-dai-…`)
+dashboard.
 
 `data-sources.spec.ts`: three tests mock the connection writes with `page.route`
 (`e2e/data-sources-support.ts`; connector types come from the real backend): gallery →
