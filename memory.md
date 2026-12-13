@@ -132,6 +132,19 @@ over the BRD.
   `EASYBI_SOURCE_*` in `deploy/.env`.
 - **Images are built without tests.** Run the tests before deploying.
 
+- **Deployed state (2026-12-13):** the server runs `main` @ a636cf6 (everything through the Power BI parity work,
+  Flyway V37–V42 applied). Owner: "move everything to the server, including the business database, without bpa".
+  - Backup first: `backups/easybi-20261213-090055.sql.gz` (pg_dumpall). The `easybi` database was then replaced by
+    the cleaned laptop copy (one workspace, 16 datasets, 31 reports, 6 dashboards, 6 approved metric terms, 1,655
+    embeddings, no bpa data); Keycloak and `easybi_data` were untouched.
+  - The business source runs as container `easybi-impit-src` (postgres:16-alpine, volume `easybi-impit-src`,
+    network `easybi_default`, no published port, 512 MB) **outside the compose file**: `./deploy.sh down` does not
+    stop it. EasyBI reads it as `easybi_reader` (SELECT only, `default_transaction_read_only`); `EASYBI_SOURCE_*`,
+    `EASYBI_SOURCE_INCLUDE_SCHEMAS`, `EASYBI_GRAPH_SCOPE_SCHEMAS` and `EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS` (all
+    `public`) are set in `deploy/.env`; its admin password is `EASYBI_IMPIT_ADMIN_PASSWORD` there.
+  - AI is off on the server (no provider; the laptop's router is unreachable from it), so Ask and AI dashboards need
+    a provider under Admin → AI settings. There is no embedding model on the server: Ask is keyword-only there.
+    Email is off until SMTP is set. Server-only users (`user.test1`–`10`) are not members of the restored workspace.
 - **Deployed state (2026-12-12, afternoon):** the server runs `main` @ d2e8f51: waves 6 and 7, Neo4j, the security
   fixes, FULL/CROSS/range joins, the `easybi_reader` account, the Keycloak CSS fix, two AI channels, Ask
   clarification, the look-back fix, Admin → AI settings, agentic Ask and knowledge preparation (Flyway V35; all 8
