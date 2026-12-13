@@ -137,11 +137,11 @@ over the BRD.
   - Backup first: `backups/easybi-20261213-090055.sql.gz` (pg_dumpall). The `easybi` database was then replaced by
     the cleaned laptop copy (one workspace, 16 datasets, 31 reports, 6 dashboards, 6 approved metric terms, 1,655
     embeddings, no bpa data); Keycloak and `easybi_data` were untouched.
-  - The business source runs as container `easybi-impit-src` (postgres:16-alpine, volume `easybi-impit-src`,
+  - The business source runs as a separate source container (name in the server memory, not here) (postgres:16-alpine, volume `easybi-impit-src`,
     network `easybi_default`, no published port, 512 MB) **outside the compose file**: `./deploy.sh down` does not
     stop it. EasyBI reads it as `easybi_reader` (SELECT only, `default_transaction_read_only`); `EASYBI_SOURCE_*`,
     `EASYBI_SOURCE_INCLUDE_SCHEMAS`, `EASYBI_GRAPH_SCOPE_SCHEMAS` and `EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS` (all
-    `public`) are set in `deploy/.env`; its admin password is `EASYBI_IMPIT_ADMIN_PASSWORD` there.
+    `public`) are set in `deploy/.env`; its admin password is in the same file.
   - AI is off on the server (no provider; the laptop's router is unreachable from it), so Ask and AI dashboards need
     a provider under Admin → AI settings. There is no embedding model on the server: Ask is keyword-only there.
     Email is off until SMTP is set. Server-only users (`user.test1`–`10`) are not members of the restored workspace.
