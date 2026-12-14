@@ -137,7 +137,7 @@ over the BRD.
   - Backup first: `backups/easybi-20261213-090055.sql.gz` (pg_dumpall). The `easybi` database was then replaced by
     the cleaned laptop copy (one workspace, 16 datasets, 31 reports, 6 dashboards, 6 approved metric terms, 1,655
     embeddings, no bpa data); Keycloak and `easybi_data` were untouched.
-  - The business source runs as a separate source container (name in the server memory, not here) (postgres:16-alpine, volume `easybi-impit-src`,
+  - The business source runs as a separate source container (name in the server memory, not here) (postgres:16-alpine, own volume,
     network `easybi_default`, no published port, 512 MB) **outside the compose file**: `./deploy.sh down` does not
     stop it. EasyBI reads it as `easybi_reader` (SELECT only, `default_transaction_read_only`); `EASYBI_SOURCE_*`,
     `EASYBI_SOURCE_INCLUDE_SCHEMAS`, `EASYBI_GRAPH_SCOPE_SCHEMAS` and `EASYBI_AI_EMBEDDINGS_SCOPE_SCHEMAS` (all
